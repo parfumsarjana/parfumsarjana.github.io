@@ -3,10 +3,12 @@
 Aplikasi kasir: Kasir, Pelanggan, Laporan, Riwayat, dan Pengaturan. Login memakai Firebase Authentication; hak akses dijaga aturan Firestore.
 
 ## Fitur utama
-- **Kasir**: tampilan produk Grid / List (pilihan diingat), paginasi. Keranjang hanya menampilkan item, subtotal, total, dan tombol **Buat Pesanan**; pelanggan, diskon, metode bayar, QRIS, dan kembalian ada di popup pembayaran.
+- **Kasir**: tampilan produk Grid / List (pilihan diingat), semua produk tampil tanpa paginasi. Pelanggan dipilih di atas keranjang (di HP ada di popup keranjang); pilihan promo (dibuat admin di tab Diskon), metode bayar, dan kembalian ada di popup pembayaran. Metode bayar: Tunai, QRIS, Transfer (info rekening BCA tampil saat Transfer dipilih).
+- **Diskon** (khusus admin): buat promo potongan Rp, potongan %, atau bundling (harga paket). Promo aktif dipilih staff di popup pembayaran; satu transaksi satu promo.
+- **Menu kiri**: navigasi berupa panel kiri yang bisa diperbesar (ikon + teks) atau dikecilkan (ikon saja); di HP tetap bar bawah. Gambar profil toko (Pengaturan > Profil Toko, khusus admin) tampil di pojok kiri atas.
 - **Pelanggan**: tambah pelanggan lewat popup; detail pelanggan punya filter tanggal pesanan dan produk.
-- **Riwayat**: filter cabang, kasir, kategori, cari produk/invoice, plus paginasi.
-- **Pengaturan**: Produk (tambah/edit popup, impor & ekspor Excel, edit massal), Kategori, Cabang, Role & Akses, Akun Staff (tambah & edit), Template Struk, QRIS. Semua form tambah berupa popup.
+- **Riwayat** dan **Laporan**: filter lanjutan (cabang, kasir, kategori, cari) hanya tampil untuk akun dengan hak "lengkap"; akses kasir hanya melihat data cabangnya sendiri. Riwayat memakai paginasi.
+- **Pengaturan**: Produk (tambah/edit popup, impor & ekspor Excel, edit massal), Kategori, Cabang, Role & Akses, Akun Staff (tambah & edit), Template Struk. Semua form tambah berupa popup.
 
 ## 1. Buat proyek Firebase
 1. console.firebase.google.com > **Add project**.
@@ -23,7 +25,7 @@ Aplikasi kasir: Kasir, Pelanggan, Laporan, Riwayat, dan Pengaturan. Login memaka
 Saat login ketik `admin` (tanpa @...) dan password; jika ada lebih dari satu cabang aktif, pilih cabang setelahnya.
 
 ## 3. Pasang di GitHub Pages
-1. Unggah `index.html`, `config.js`, `README.md`, `firestore.rules`, dan `qris.png` ke root repository.
+1. Unggah `index.html`, `config.js`, `README.md`, dan `firestore.rules` ke root repository.
 2. **Settings > Pages > Deploy from a branch > main / (root).**
 3. Firebase: **Authentication > Settings > Authorized domains > Add domain** `USERNAME.github.io`.
 4. Buka `https://USERNAME.github.io/NAMA-REPO/`.
@@ -31,7 +33,8 @@ Saat login ketik `admin` (tanpa @...) dan password; jika ada lebih dari satu cab
 ## Catatan
 - **Cabang**: Pengaturan > Cabang. Kode cabang tidak bisa diubah; cabang nonaktif tidak muncul saat memilih cabang.
 - **Role**: Pengaturan > Role & Akses. Admin selalu punya semua akses. Akses lain bisa diaktif/nonaktifkan per role (kasir, pelanggan, laporan, riwayat, batal transaksi, kelola produk/kategori/struk, lihat semua cabang & periode lama). Akses ditegakkan di aplikasi dan di aturan Firestore.
-- **QRIS**: admin bisa mengunggah gambar di Pengaturan > QRIS (disimpan di database). Jika kosong, aplikasi memakai `qris.png` di root.
+- **Transfer**: nomor rekening ditulis di `index.html` (konstanta `BANK`); ubah di sana bila rekening berganti.
+- **Akun kasir dihapus**: riwayat transaksi, laporan, dan stok yang dibuat akun tersebut tetap ada (nama kasir tersimpan di setiap transaksi).
 - **Excel**: kolom `SKU, Nama, Kategori, Harga, Stok` (kolom `ID` dari hasil ekspor juga dikenali). Produk dicocokkan lewat ID, lalu SKU. Gunakan tombol *Unduh template* di popup impor. Ekspor memakai produk terpilih, atau semua hasil filter bila tidak ada yang dipilih. Pustaka SheetJS dimuat dari CDN saat dibutuhkan.
 - **Edit massal**: centang produk di tabel, klik *Edit Massal* (kategori, harga: set / % / Rp, stok: set / tambah).
 - **Template struk**: judul, info toko, teks penutup, lebar kertas 58/80 mm, dan bagian yang ditampilkan. Dipakai untuk nota, WhatsApp, dan cetak.

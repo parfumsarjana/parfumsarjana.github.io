@@ -37,7 +37,7 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    // Pengaturan bersama: kategori, cabang, role, template struk, gambar QRIS.
+    // Pengaturan bersama: kategori, cabang, role, template struk, promo (meta/promos), profil toko (meta/shop).
     match /meta/{d} {
       allow read: if isStaff();
       allow write: if isAdmin()
