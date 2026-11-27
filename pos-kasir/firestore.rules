@@ -61,23 +61,25 @@ service cloud.firestore {
       allow delete: if can('pelanggan_kelola');
       match /purchases/{pid} {
         allow read, create: if isStaff();
-        allow delete: if can('riwayat_batal');
+        allow update: if isAdmin();
+        allow delete: if isAdmin() || can('riwayat_batal');
       }
     }
 
-    // Tanpa hak "lengkap", pengguna hanya boleh membaca data 24 jam terakhir. Hapus transaksi butuh "riwayat_batal".
+    // Tanpa hak "lengkap", pengguna hanya boleh membaca data 24 jam terakhir. Edit transaksi khusus admin; hapus transaksi untuk admin atau pemegang hak "riwayat_batal".
     match /branches/{b}/sales/{id} {
       allow read: if branchOk(b) && (can('lengkap') || recent(resource.data.ts));
       allow create: if branchOk(b);
-      allow delete: if branchOk(b) && can('riwayat_batal');
+      allow update: if isAdmin();
+      allow delete: if isAdmin() || (branchOk(b) && can('riwayat_batal'));
     }
     // Riwayat stok masuk/keluar per cabang. Tidak bisa diubah atau dihapus setelah dibuat.
     match /branches/{b}/stockLogs/{id} {
-      // Penjualan (cat 'penjualan') dicatat otomatis oleh kasir / pembatalan; semua staff boleh input stok di cabang yang ditugaskan.
+      // Penjualan (cat 'penjualan') dicatat otomatis oleh kasir / edit / pembatalan; semua staff boleh input stok di cabang yang ditugaskan.
       allow read: if branchOk(b) && isStaff();
       allow create: if branchOk(b) && request.resource.data.bk == b && request.resource.data.by is string
         && request.resource.data.cat in ['penjualan', 'penyesuaian', 'opname']
-        && (request.resource.data.cat == 'penjualan' ? (can('jual') || can('riwayat_batal')) : isStaff());
+        && (request.resource.data.cat == 'penjualan' ? (can('jual') || can('riwayat_batal') || isAdmin()) : isStaff());
       allow update, delete: if false;
     }
     match /branches/{b}/daily/{id} {

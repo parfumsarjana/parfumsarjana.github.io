@@ -1,0 +1,88 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function userDoc() { return get(/databases/$(database)/documents/users/$(request.auth.uid)); }
+    function role() { return userDoc().data.role; }
+    // Admin = akun Google pemilik (email terverifikasi) ATAU akun di koleksi users dengan role "admin" yang aktif.
+    function isOwner() {
+      return signedIn()
+        && request.auth.token.email == 'samdhiwani123@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+    // Staff = pemilik, atau akun yang terdaftar di koleksi users dan tidak dinonaktifkan.
+    function isStaff() {
+      return isOwner() || (signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && userDoc().data.get('active', true) != false);
+    }
+    function isAdmin() { return isOwner() || (isStaff() && role() == 'admin'); }
+    // Hak akses role kustom disimpan di meta/roles (map: roleId -> {name, perms}). Admin selalu lolos.
+    function can(p) {
+      return isAdmin() || (isStaff()
+        && exists(/databases/$(database)/documents/meta/roles)
+        && get(/databases/$(database)/documents/meta/roles).data.map.get(role(), {}).get('perms', {}).get(p, false) == true);
+    }
+    // Cabang yang ditugaskan ke akun (users/{uid}.branches). Admin / hak "lengkap" boleh semua cabang.
+    function myBranches() { return userDoc().data.get('branches', []); }
+    function branchOk(b) { return can('lengkap') || (isStaff() && myBranches().hasAny([b])); }
+    function stockKeysOk() {
+      return can('lengkap') || request.resource.data.get('stockBy', {}).diff(resource.data.get('stockBy', {})).affectedKeys().hasOnly(myBranches());
+    }
+    function recent(t) { return t > request.time - duration.value(1, 'd'); }
+
+    // Akun. Hanya admin yang boleh membuat/mengubah/menghapus.
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow write: if isAdmin();
+    }
+
+    // Pengaturan bersama: kategori, cabang, role, template struk, promo (meta/promos), profil toko (meta/shop).
+    match /meta/{d} {
+      allow read: if isStaff();
+      allow write: if isAdmin()
+        || (d == 'categories' && (can('kategori_kelola') || can('produk_kelola')))
+        || (d == 'receipt' && can('struk_kelola'));
+    }
+
+    // Pengguna tanpa hak "produk_kelola" hanya boleh mengubah saldo stok per cabang (stockBy) saat penjualan / penyesuaian stok.
+    match /products/{id} {
+      allow read: if isStaff();
+      allow create, delete: if can('produk_kelola');
+      allow update: if can('produk_kelola')
+        || (isStaff() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stock', 'stockBy']) && stockKeysOk())
+        || (can('kategori_kelola') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['category']));
+    }
+
+    match /members/{id} {
+      allow read: if isStaff();
+      allow create: if isStaff() && request.resource.data.keys().hasOnly(['name', 'nameLower', 'phone']);
+      allow update: if can('pelanggan_kelola') || (isStaff() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['spend', 'visits']));
+      allow delete: if can('pelanggan_kelola');
+      match /purchases/{pid} {
+        allow read, create: if isStaff();
+        allow delete: if can('riwayat_batal');
+      }
+    }
+
+    // Tanpa hak "lengkap", pengguna hanya boleh membaca data 24 jam terakhir. Hapus transaksi butuh "riwayat_batal".
+    match /branches/{b}/sales/{id} {
+      allow read: if branchOk(b) && (can('lengkap') || recent(resource.data.ts));
+      allow create: if branchOk(b);
+      allow delete: if branchOk(b) && can('riwayat_batal');
+    }
+    // Riwayat stok masuk/keluar per cabang. Tidak bisa diubah atau dihapus setelah dibuat.
+    match /branches/{b}/stockLogs/{id} {
+      // Penjualan (cat 'penjualan') dicatat otomatis oleh kasir / pembatalan; semua staff boleh input stok di cabang yang ditugaskan.
+      allow read: if branchOk(b) && isStaff();
+      allow create: if branchOk(b) && request.resource.data.bk == b && request.resource.data.by is string
+        && request.resource.data.cat in ['penjualan', 'penyesuaian', 'opname']
+        && (request.resource.data.cat == 'penjualan' ? (can('jual') || can('riwayat_batal')) : isStaff());
+      allow update, delete: if false;
+    }
+    match /branches/{b}/daily/{id} {
+      allow read: if branchOk(b) && (can('lengkap') || recent(resource.data.dayTs));
+      allow create, update: if branchOk(b);
+    }
+  }
+}
