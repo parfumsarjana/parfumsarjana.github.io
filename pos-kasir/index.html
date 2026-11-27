@@ -14,19 +14,19 @@ body.login-mode { --bg: #000000; --panel: #111111; --ink: #ffffff; --mute: #9ca3
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 "Plus Jakarta Sans", system-ui, sans-serif; min-height: 100vh; }
 
-/* ===== Splash / Loading Screen (Minimalis: Gambar Profil, Animasi Loading, Keterangan) ===== */
+/* ===== Splash / Loading Screen ===== */
 #app-loader {
   position: fixed; inset: 0; z-index: 99999; background: #000000; color: #ffffff;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px;
   transition: opacity .35s ease, visibility .35s ease;
 }
 #app-loader.hide { opacity: 0; visibility: hidden; pointer-events: none; }
-#app-loader .ld-logo { display: flex; flex-direction: column; align-items: center; justify-content: center; animation: ldPulse 1.8s ease-in-out infinite; }
-#app-loader .ld-logo img { max-width: 140px; max-height: 100px; object-fit: contain; }
-#app-loader .ld-logo svg { width: 56px; height: 56px; }
+#app-loader .ld-logo { display: flex; flex-direction: column; align-items: center; gap: 12px; animation: ldPulse 1.8s ease-in-out infinite; }
+#app-loader .ld-logo:empty { display: none; }
+#app-loader .ld-logo img { max-width: 140px; max-height: 90px; object-fit: contain; border-radius: 12px; }
 #app-loader .ld-bar { width: 160px; height: 3px; background: #222; border-radius: 99px; overflow: hidden; }
 #app-loader .ld-bar span { display: block; width: 45%; height: 100%; background: var(--acc); border-radius: 99px; animation: ldSlide 1.1s ease-in-out infinite; }
-#app-loader .ld-text { font-size: 12px; color: #9ca3af; letter-spacing: .04em; text-align: center; padding: 0 16px; }
+#app-loader .ld-text { font-size: 12px; color: #9ca3af; letter-spacing: .04em; }
 @keyframes ldSlide { 0% { transform: translateX(-110%); } 100% { transform: translateX(330%); } }
 @keyframes ldPulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(0.96); opacity: .82; } }
 
@@ -57,12 +57,7 @@ label { display: block; font-size: 13px; color: var(--mute); font-weight: 600; m
 .form-row > * { flex: 1; min-width: 140px; }
 .chk { display: flex; align-items: center; gap: 10px; padding: 7px 0; font-weight: 600; color: var(--ink); font-size: 14px; margin: 0; cursor: pointer; }
 
-.chips { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; align-items: center; }
-.date-range-inline { display: inline-flex; align-items: center; gap: 6px; background: var(--soft); border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; }
-.date-range-inline.active { border-color: var(--acc); background: rgba(250, 204, 21, 0.14); }
-.date-range-inline input[type="date"] { border: none; background: transparent; padding: 4px 2px; font-size: 13px; font-weight: 600; width: auto; color: var(--ink); cursor: pointer; }
-.date-range-inline span { font-size: 12px; color: var(--mute); font-weight: 700; }
-
+.chips { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; margin-top: 16px; }
 .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .toolbar input[type=search], .toolbar input[type=text] { flex: 1; min-width: 160px; width: auto; }
@@ -190,9 +185,7 @@ nav button .ic { display: none; }
 
   .chips { flex-wrap: nowrap; overflow-x: auto; margin-left: -2px; padding: 2px 2px 8px; scrollbar-width: none; }
   .chips::-webkit-scrollbar { display: none; }
-  .chips .chip, .chips .date-range-inline { flex: 0 0 auto; }
-  .chips .chip { padding: 8px 14px; }
-  .date-range-inline input[type="date"] { font-size: 13px; padding: 4px; }
+  .chips .chip { flex: 0 0 auto; padding: 8px 14px; }
   #pmethods, #quick-cash { flex-wrap: wrap; overflow: visible; }
   #pmethods .chip { flex: 1 1 calc(50% - 8px); text-align: center; }
   .seg button { padding: 9px 12px; }
@@ -265,7 +258,7 @@ html, body { overscroll-behavior: none; }
   }
   header .brand { order: 1; flex: none; margin: 0 0 6px; padding: 0 2px; }
   header .who { order: 2; flex: none; padding: 10px 12px; border: 1px solid #262626; border-radius: 10px; background: #0b0b0b; }
-  /* Tombol keluar berada tepat di bawah kotak nama dan cabang */
+  /* Tombol keluar pas di bawah nama dan cabang */
   header #out-btn {
     order: 3; display: flex; align-items: center; justify-content: flex-start; gap: 10px;
     padding: 8px 12px; border-color: #262626; color: #d1d5db; flex: none;
@@ -293,8 +286,7 @@ html, body { overscroll-behavior: none; }
   body.side-min header { padding-left: 8px; padding-right: 8px; }
   body.side-min header nav button, body.side-min .side-tg { justify-content: center; padding-left: 0; padding-right: 0; }
   body.side-min header nav button .lb, body.side-min .side-tg .lb, body.side-min .who, body.side-min .brand .mark .wm { display: none; }
-  body.side-min header #out-btn { justify-content: center; padding-left: 0; padding-right: 0; }
-  body.side-min header #out-btn .lb { display: none; }
+  body.side-min header #out-btn { display: none !important; }
   body.side-min .brand .mark { justify-content: center; }
 }
 @media (max-width: 720px) {
@@ -312,17 +304,9 @@ html, body { overscroll-behavior: none; }
 </head>
 <body class="login-mode">
 
-<!-- Animasi Loading Awal & Transisi Login (Hanya Gambar Profil, Animasi Loading & Detail Keterangan) -->
+<!-- Animasi Loading Awal & Transisi Login -->
 <div id="app-loader" role="status" aria-live="polite">
-  <div class="ld-logo">
-    <img id="ld-img" alt="Profil Toko" hidden>
-    <svg id="ld-svg" viewBox="0 0 40 40" fill="none" stroke="#facc15" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <rect x="1.5" y="1.5" width="37" height="37" rx="11"/>
-      <path d="M16.5 10.5h7"/><path d="M18 10.5v3.5M22 10.5v3.5"/>
-      <path d="M13.5 20.5c0-2.2 1.8-4 4-4h5c2.2 0 4 1.8 4 4v7c0 1.7-1.3 3-3 3h-7c-1.7 0-3-1.3-3-3z"/>
-      <path d="M13.5 22.5h13"/>
-    </svg>
-  </div>
+  <div class="ld-logo"><img id="ld-img" alt="Profil Toko" hidden></div>
   <div class="ld-bar"><span></span></div>
   <div class="ld-text" id="ld-text">Memuat aplikasi...</div>
 </div>
@@ -347,18 +331,7 @@ html, body { overscroll-behavior: none; }
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
 import { getFirestore, doc, getDoc as fsGetDoc, getDocs, setDoc, deleteDoc, collection, query, where, orderBy, limit, onSnapshot, writeBatch, increment, Timestamp, documentId, arrayUnion, arrayRemove, deleteField } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
-
-// Konfigurasi Firebase inline (mendukung injeksi window.FIREBASE_CONFIG atau pengaturan langsung)
-const firebaseConfig = window.FIREBASE_CONFIG || {
-  apiKey: "GANTI_DENGAN_API_KEY_ANDA",
-  authDomain: "GANTI_DENGAN_AUTH_DOMAIN_ANDA",
-  projectId: "GANTI_DENGAN_PROJECT_ID_ANDA",
-  storageBucket: "GANTI_DENGAN_STORAGE_BUCKET_ANDA",
-  messagingSenderId: "GANTI_DENGAN_SENDER_ID_ANDA",
-  appId: "GANTI_DENGAN_APP_ID_ANDA"
-};
-const emailDomain = window.EMAIL_DOMAIN || "parfumsarjana.com";
-const adminEmail = window.ADMIN_EMAIL || "admin@parfumsarjana.com";
+import { firebaseConfig, emailDomain, adminEmail } from "./config.js";
 
 const app = initializeApp(firebaseConfig), db = getFirestore(app), auth = getAuth(app);
 
@@ -369,9 +342,12 @@ const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&":"&amp;
 const num = v => typeof v === "number" ? v : (+String(v == null ? "" : v).replace(/[^\d-]/g, "") || 0);
 
 function showLoader(msg = "Memuat data...") {
-  const el = $("#app-loader"), tx = $("#ld-text");
-  const savedLogo = localStorage.getItem("ps_logo_cache");
-  if (savedLogo) { $("#ld-img").src = savedLogo; $("#ld-img").hidden = false; $("#ld-svg").style.display = "none"; }
+  const el = $("#app-loader"), tx = $("#ld-text"), li = $("#ld-img");
+  const savedLogo = S.logo || localStorage.getItem("ps_logo_cache");
+  if (li) {
+    if (savedLogo) { li.src = savedLogo; li.hidden = false; }
+    else { li.hidden = true; li.removeAttribute("src"); }
+  }
   if (tx) tx.textContent = msg;
   if (el) el.classList.remove("hide");
 }
@@ -545,12 +521,6 @@ async function loadData() {
   const tab = S.tab;
   if (tab !== "laporan" && tab !== "riwayat") return;
   const [f, t] = getRange(S.all ? S.vRange : "hari");
-  if (isNaN(f) || isNaN(t) || t <= f) {
-    toast("Rentang tanggal tidak valid");
-    if (tab === "laporan") S.daily = []; else S.sales = [];
-    view();
-    return;
-  }
   const br = S.all ? S.fBranch : S.me.branch;
   const keys = (br === "Semua" || !br ? S.branches.map(b => b.key) : [(S.branches.find(b => b.name === br) || {}).key]).filter(Boolean);
   if (tab === "laporan") S.daily = null; else S.sales = null;
@@ -632,13 +602,13 @@ function go(t) {
   else { view(); if (t === "pengaturan" && S.setTab === "staff") loadStaff(); }
 }
 function getRange(k) {
-  if (k === "custom" && S.vFrom && S.vTo) {
-    const f = new Date(S.vFrom + "T00:00:00").getTime();
-    const t = new Date(S.vTo + "T00:00:00").getTime() + 864e5;
-    return [f, t];
-  }
   const t = new Date(); t.setHours(0,0,0,0);
   const d = t.getTime(), y = t.getFullYear(), m = t.getMonth();
+  if (k === "custom") {
+    const f = S.vFrom ? new Date(S.vFrom + "T00:00:00").getTime() : d;
+    const to = S.vTo ? new Date(S.vTo + "T00:00:00").getTime() + 864e5 : f + 864e5;
+    return [f, Math.max(f + 864e5, to)];
+  }
   if (k === "hari") return [d, d + 864e5];
   if (k === "kemarin") return [d - 864e5, d];
   if (k === "7") return [d - 6 * 864e5, d + 864e5];
@@ -760,27 +730,1962 @@ function toggleSide() { const m = document.body.classList.toggle("side-min"); lo
 function applyLogo() {
   const i = $("#shop-logo"), p = $("#shop-ph");
   if (i) { i.hidden = !S.logo; p.hidden = !!S.logo; if (S.logo) i.src = S.logo; }
-  const li = $("#ld-img"), ls = $("#ld-svg");
-  if (li && ls) {
-    li.hidden = !S.logo;
-    ls.style.display = S.logo ? "none" : "block";
-    if (S.logo) li.src = S.logo;
-  }
+  const li = $("#ld-img");
+  if (li) { li.hidden = !S.logo; if (S.logo) li.src = S.logo; else li.removeAttribute("src"); }
 }
 window.addEventListener("resize", setHdr);
-// ... existing code ... -->
-showLoader("Memeriksa sesi login...");
-// Ambil gambar profil toko terbaru dari Firestore agar langsung muncul di layar loading
-fsGetDoc(doc(db, "meta", "shop")).then(snap => {
-  const logo = (snap.exists() && snap.data().logo) || "";
-  S.logo = logo;
-  try {
-    if (logo) localStorage.setItem("ps_logo_cache", logo);
-    else localStorage.removeItem("ps_logo_cache");
-  } catch {}
-  applyLogo();
-}).catch(() => {});
 
+function renderCats() {
+  const e = $("#cats"); if (!e) return;
+  e.innerHTML = ["Semua", ...S.cats.map(c => c.id)].map(c => `<button class="chip" data-cat="${esc(c)}" aria-pressed="${S.cat === c}">${esc(c)}</button>`).join("");
+}
+function renderGrid() {
+  const el = $("#grid"); if (!el) return;
+  const q = S.q.toLowerCase();
+  const list = S.products.filter(p => (S.cat === "Semua" || p.category === S.cat) && (!q || (p.name + " " + (p.sku || "")).toLowerCase().includes(q)));
+  const stok = p => { const v = stockOf(p); return `Stok: ${v}${isBibit(p) ? " ml" : ""}${v <= 0 ? " (tetap bisa dibeli)" : ""}`; };
+  if (!list.length) el.innerHTML = `<div class="empty">Produk tidak ditemukan.</div>`;
+  else if (S.vm === "grid") el.innerHTML = `<div class="grid">${list.map(p => `
+      <button class="item" data-add="${p.id}"><b>${esc(p.name)}</b><small>${esc(p.category || "-")} · ${stok(p)}</small><span class="p">${rp(p.price)}${isBibit(p) ? " / ml" : ""}</span></button>`).join("")}</div>`;
+  else el.innerHTML = `<div class="plist">${list.map(p => `
+      <button class="prow" data-add="${p.id}"><span><b>${esc(p.name)}</b><small>${esc(p.sku ? p.sku + " · " : "")}${esc(p.category || "-")} · ${stok(p)}</small></span><span class="p">${rp(p.price)}${isBibit(p) ? " / ml" : ""}</span><span class="plus">+</span></button>`).join("")}</div>`;
+}
+function getCartData() {
+  const lines = Object.entries(S.cart).map(([id, qty]) => { const p = S.products.find(x => x.id === id); return p ? { ...p, stock: stockOf(p), qty } : null; }).filter(Boolean);
+  const sub = lines.reduce((a, l) => a + Math.round(l.price * l.qty), 0);
+  const promo = (S.promos || []).find(p => p.id === S.promo && p.active !== false) || null;
+  const disc = Math.min(Math.max(calcPromo(promo, lines, sub), 0), sub);
+  return { lines, sub, disc, promo, total: sub - disc };
+}
+function calcPromo(p, lines, sub) {
+  if (!p) return 0;
+  if (p.type === "bundle") {
+    if (!p.items || !p.items.length) return 0;
+    let n = Infinity, base = 0;
+    for (const it of p.items) { const l = lines.find(x => x.id === it.id); if (!l) return 0; n = Math.min(n, Math.floor(l.qty / it.qty)); base += l.price * it.qty; }
+    return n > 0 && isFinite(n) ? Math.max(0, Math.round((base - p.value) * n)) : 0;
+  }
+  if (sub < (p.min || 0)) return 0;
+  return p.type === "persen" ? Math.round(sub * p.value / 100) : p.value;
+}
+const cartLines = d => d.lines.length ? d.lines.map(l => {
+  const editing = S.editQtyId === l.id;
+  const bibit = isBibit(l);
+  const qtyControl = editing
+    ? `<input type="number" class="qty-inp" step="${bibit ? "any" : "1"}" min="0" inputmode="${bibit ? "decimal" : "numeric"}" data-qtyinp="${l.id}" value="${l.qty}">`
+    : `<span class="qty-val" data-editqty="${l.id}" title="Klik untuk ubah jumlah">${l.qty}${bibit ? " ml" : ""}</span>`;
+  return `
+    <div class="line">
+      <div class="line-top">
+        <b>${esc(l.name)}</b>
+        <span class="qty">
+          <button data-dec="${l.id}" aria-label="Kurangi">−</button>
+          ${qtyControl}
+          <button data-add="${l.id}" aria-label="Tambah">+</button>
+        </span>
+      </div>
+      <div class="line-bot">
+        <span class="unit-p">${rp(l.price)}${bibit ? " / ml" : ""}</span>
+        <span class="sub-p">${rp(l.price * l.qty)}</span>
+      </div>
+    </div>`;
+}).join("") : `<div class="empty">Keranjang kosong.</div>`;
+
+function promoOptionsHTML(d) {
+  return `<option value="">Tanpa promo</option>` + (S.promos || []).filter(p => p.active !== false).map(p => {
+    const v = Math.min(calcPromo(p, d.lines, d.sub), d.sub);
+    return `<option value="${esc(p.id)}" ${S.promo === p.id ? "selected" : ""}>${esc(p.name)} — ${v ? "potong " + rp(v) : "belum memenuhi syarat"}</option>`;
+  }).join("");
+}
+
+function renderCart() {
+  const d = getCartData(), n = d.lines.reduce((a, l) => a + (isBibit(l) ? 1 : l.qty), 0), html = cartLines(d);
+  const pOpts = promoOptionsHTML(d);
+  document.querySelectorAll(".promo-sel").forEach(sel => { sel.innerHTML = pOpts; });
+
+  const it = $("#items-section");
+  if (it) {
+    it.innerHTML = html;
+    $("#disc").textContent = d.disc ? "− " + rp(d.disc) : "Rp 0";
+    $("#sub").textContent = rp(d.sub);
+    $("#total").textContent = rp(d.total);
+  }
+  const mn = $("#mbar-n");
+  if (mn) { mn.textContent = n ? n + " item di keranjang" : "Keranjang kosong"; $("#mbar-t").textContent = rp(d.total); const bd = $("#mbar-b"); bd.hidden = !n; bd.textContent = n > 99 ? "99+" : n; }
+  const cp = $("#cp-items");
+  if (cp) {
+    cp.innerHTML = html;
+    $("#cp-disc").textContent = d.disc ? "− " + rp(d.disc) : "Rp 0";
+    $("#cp-sub").textContent = rp(d.sub);
+    $("#cp-total").textContent = rp(d.total);
+  }
+  if (S.editQtyId) {
+    const inp = document.querySelector(`input[data-qtyinp="${S.editQtyId}"]`);
+    if (inp) { inp.focus(); inp.select(); }
+  }
+}
+
+function commitCartQty(id, rawVal) {
+  const p = S.products.find(x => x.id === id);
+  const bibit = isBibit(p);
+  const v = bibit ? Math.round((+rawVal || 0) * 10) / 10 : Math.round(+rawVal || 0);
+  if (v > 0) S.cart[id] = v;
+  else delete S.cart[id];
+  S.editQtyId = null;
+  renderCart();
+}
+
+function openCartPop() {
+  modal(`<h2 style="display:flex; justify-content:space-between; align-items:center">Keranjang <button class="btn sm" data-clr="1" style="border:none; color:var(--bad); background:transparent">Kosongkan</button></h2>
+    <div class="mem-section"></div>
+    <div id="cp-items" class="cart-pop-items"></div>
+    <div style="border-top:2px solid var(--line); margin-top:12px; padding-top:12px">
+      <div class="form-group" style="margin-bottom:10px">
+        <label style="font-size:12px; margin-bottom:4px">Promo / Diskon</label>
+        <select class="promo-sel" style="padding:8px 10px; font-size:13px"></select>
+      </div>
+      <div class="row" style="padding:3px 0; color:var(--warn)"><span>Diskon</span><b id="cp-disc">Rp 0</b></div>
+      <div class="row" style="padding:3px 0"><span>Subtotal</span><b id="cp-sub">Rp 0</b></div>
+      <div class="row big"><span>Total</span><b id="cp-total">Rp 0</b></div>
+    </div>
+    <div class="dlg-actions"><button class="btn" data-close="1">Tutup</button><button class="btn pri" data-mk="1">Buat Pesanan</button></div>`);
+  renderCart(); renderMemberSelection();
+}
+
+// ---------- POPUP PEMBAYARAN (Tanpa input diskon karena sudah di keranjang) ----------
+function openPayment() {
+  const d = getCartData();
+  if (!d.lines.length) return toast("Keranjang kosong!");
+  modal(`
+    <h2>Pembayaran</h2>
+    <div class="row"><span>Subtotal</span><b id="psub"></b></div>
+    ${d.disc ? `<div class="row" style="color:var(--warn)"><span>Diskon${d.promo ? " (" + esc(d.promo.name) + ")" : ""}</span><b id="pdisc"></b></div>` : ""}
+    <div class="row big"><span>Total</span><b id="ptotal"></b></div>
+    <label style="margin-top:12px">Metode Pembayaran</label>
+    <div class="chips" id="pmethods" style="margin-top:0"></div>
+    <div id="pay-info"></div>
+    <div id="cash-input">
+      <label>Uang Diterima (Rp)</label>
+      <input id="paid" type="number" min="0" value="${S.paid}" placeholder="Masukkan nominal">
+      <div id="quick-cash" class="chips" style="margin-top:8px"></div>
+    </div>
+    <div class="row" style="margin:16px 0 0; background:var(--soft); padding:12px; border-radius:8px; border:1px solid var(--line)">
+      <span>Kembalian</span><b id="chg" style="font-size:18px">Rp 0</b>
+    </div>
+    <div class="dlg-actions">
+      <button class="btn" data-close="1">Batal</button>
+      <button class="btn pri" id="pay" style="flex:1; padding:12px">Bayar</button>
+    </div>`, true);
+  renderPay();
+}
+function renderPay() {
+  if (!$("#ptotal")) return;
+  const d = getCartData();
+  $("#psub").textContent = rp(d.sub);
+  if ($("#pdisc")) $("#pdisc").textContent = "− " + rp(d.disc);
+  $("#ptotal").textContent = rp(d.total);
+  $("#pmethods").innerHTML = METHODS.map(m => `<button class="chip" data-m="${m}" aria-pressed="${S.method === m}">${m}</button>`).join("");
+  $("#cash-input").style.display = S.method === "Tunai" ? "block" : "none";
+  const qe = $("#pay-info");
+  qe.innerHTML = S.method === "Transfer"
+    ? `<div style="margin:12px 0 4px; padding:12px; border:1px solid var(--line); border-radius:8px; background:var(--soft)"><small style="color:var(--mute)">Transfer ke</small><b style="display:block; font-size:18px; margin:2px 0">${esc(BANK.bank)} ${esc(BANK.no)}</b><span>a.n. ${esc(BANK.nama)}</span></div>`
+    : "";
+  if (S.method === "Tunai" && d.total > 0) {
+    const q = [d.total, Math.ceil(d.total/50000)*50000, Math.ceil(d.total/100000)*100000].filter((v,i,a) => a.indexOf(v) === i);
+    $("#quick-cash").innerHTML = q.map(v => `<button class="chip" data-q="${v}">${rp(v)}</button>`).join("");
+  } else $("#quick-cash").innerHTML = "";
+  updateChange(d.total);
+}
+function updateChange(totalAmt) {
+  const el = $("#chg"); if (!el) return;
+  const paid = S.method === "Tunai" ? (+S.paid || 0) : totalAmt;
+  if (paid >= totalAmt) { el.textContent = rp(paid - totalAmt); el.style.color = "inherit"; }
+  else { el.textContent = "Kurang " + rp(totalAmt - paid); el.style.color = "var(--bad)"; }
+}
+function renderMemberSelection() {
+  const html = S.member
+    ? `<div class="row" style="background:var(--soft); border:1px solid var(--acc); border-radius:8px; padding:10px; margin-bottom:16px">
+        <div><b style="display:block; font-size:14px">${esc(S.member.name)}</b><small style="color:var(--mute)">${esc(S.member.phone || "Pelanggan")}</small></div>
+        <button class="btn sm" data-nomem="1">Ganti</button></div>`
+    : `<div style="margin-bottom:16px; background:var(--panel); padding:12px; border-radius:8px; border:1px solid var(--line)">
+      <div class="row" style="margin-bottom:8px"><label style="margin:0">Pelanggan (opsional)</label>
+        <button class="btn sm" data-newmem="1" style="border:none; font-weight:800; padding:0">+ Baru</button></div>
+      <input data-mq="1" placeholder="Cari nama atau no. HP (4 digit akhir juga bisa)" autocomplete="off" style="font-size:13px; padding:8px">
+      <div class="mres"></div></div>`;
+  document.querySelectorAll(".mem-section").forEach(el => { el.innerHTML = html; });
+  if (!S.member) renderMRes();
+}
+let mt;
+function searchMem(v) {
+  clearTimeout(mt);
+  mt = setTimeout(async () => {
+    if (!v.trim()) { S.mres = []; renderMRes(); return; }
+    try {
+      S.mres = (await findMembers(v)).slice(0, 5);
+      if (!S.mres.length) toast("Pelanggan tidak ditemukan. Klik + Baru untuk mendaftarkan.");
+      renderMRes();
+    } catch(e) { toast("Gagal mencari: " + errMsg(e)); }
+  }, 250);
+}
+function renderMRes() {
+  const h = S.mres.map((m,i) => `
+    <button class="item" style="min-height:0; width:100%; margin-top:8px; flex-direction:row; justify-content:space-between; padding:10px" data-pick="${i}">
+      <b style="font-size:13px">${esc(m.name)}</b><small>${esc(m.phone)}</small></button>`).join("");
+  document.querySelectorAll(".mres").forEach(e => { e.innerHTML = h; });
+}
+
+function openNewMember(after) {
+  modal(`<h2>Pelanggan Baru</h2>
+    <div class="form-group"><label>Nama Lengkap</label><input id="nm-name"></div>
+    <div class="form-group"><label>No. WhatsApp</label><input id="nm-phone" type="tel" placeholder="08xxxxxxxxxx"></div>
+    <div class="dlg-actions"><button class="btn" data-close="1">Batal</button><button class="btn pri" id="nm-save">Simpan</button></div>`, false, "dlg2");
+  $("#nm-save").onclick = async () => {
+    const name = $("#nm-name").value.trim(), phone = $("#nm-phone").value.replace(/\D/g, "");
+    if (!name || phone.length < 8) return toast("Nama dan No. WhatsApp (min. 8 digit) wajib diisi!");
+    try {
+      const ref = getDoc("members", phone), ex = await fsGetDoc(ref);
+      let m;
+      if (ex.exists()) { m = { id: phone, ...ex.data() }; toast("Nomor sudah terdaftar atas nama " + ex.data().name); }
+      else { await setDoc(ref, { name, nameLower: name.toLowerCase(), phone }); memInval(); m = { id: phone, name, phone }; toast("Pelanggan disimpan"); }
+      $("#dlg2").close(); after(m);
+    } catch(e) { toast("Gagal: " + errMsg(e)); }
+  };
+}
+
+async function processCheckout() {
+  const d = getCartData();
+  if (!d.lines.length) return toast("Keranjang kosong!");
+  const paid = S.method === "Tunai" ? (+S.paid || 0) : d.total;
+  if (paid < d.total) return toast("Uang diterima kurang!");
+  $("#pay").disabled = true; $("#pay").textContent = "Memproses...";
+  try {
+    const now = Date.now(), bk = S.me.bk, day = dkey(now), by = S.me.displayName || S.me.username;
+    const saleId = "INV" + day.slice(2).replace(/-/g, "") + "-" + Math.random().toString(36).slice(2, 6).toUpperCase();
+    const items = d.lines.map(l => ({ id: l.id, name: l.name, c: l.category || "", price: l.price, qty: l.qty, ...(isBibit(l) ? { u: "ml" } : {}), note: r2(l.stock - l.qty) < 0 ? "stok minus" : null }));
+    const m = S.member ? { id: S.member.id, name: S.member.name, phone: S.member.phone } : null;
+    const sale = { ts: ts(now), day, branch: S.me.branch, bk, by, member: m, items, subtotal: d.sub, discount: d.disc, promo: d.disc > 0 ? { id: d.promo.id, name: d.promo.name } : null, total: d.total, method: S.method, paid, change: paid - d.total };
+    const b = writeBatch(db);
+    b.set(doc(db, "branches", bk, "sales", saleId), sale);
+    d.lines.forEach((l, i) => {
+      b.update(getDoc("products", l.id), { ["stockBy." + bk]: increment(-l.qty) });
+      b.set(doc(db, "branches", bk, "stockLogs", "L" + saleId + "-" + i), { ts: ts(now), bk, branch: S.me.branch, pid: l.id, pname: l.name, sku: l.sku || "", type: "out", qty: l.qty, before: l.stock, after: r2(l.stock - l.qty), by, note: "Penjualan " + saleId, src: "penjualan", cat: "penjualan", ref: saleId });
+    });
+    b.set(doc(db, "branches", bk, "daily", day + "_" + by), dd(now, by, 1, d.total, d.lines.reduce((a, l) => a + l.qty, 0), S.method, items.map(i => ({...i, q: i.qty}))), { merge: true });
+    if (m) {
+      b.set(getDoc("members", m.id), { spend: increment(d.total), visits: increment(1) }, { merge: true });
+      b.set(doc(db, "members", m.id, "purchases", saleId), sale);
+    }
+    await b.commit(); memInval();
+    S.cart = {}; S.promo = null; S.paid = ""; S.member = null; S.mres = []; S.q = ""; S.method = "Tunai";
+    showNota({ id: saleId, ...sale, ts: now });
+    vKasir();
+  } catch(e) {
+    toast("Gagal: " + errMsg(e));
+    if ($("#pay")) { $("#pay").disabled = false; $("#pay").textContent = "Bayar"; }
+  }
+}
+
+function voidSale(id) {
+  const s = S.salesMap[id];
+  if (!s) return;
+  if (!S.admin && !can("riwayat_batal")) return toast("Anda tidak punya izin menghapus/membatalkan transaksi");
+  customConfirm(`Hapus transaksi ${id}? Stok produk akan dikembalikan otomatis.`, async () => {
+    try {
+      const bk = bkOf(s), by = s.by, actor = S.me.displayName || S.me.username, n = s.items.reduce((a, i) => a + i.qty, 0);
+      if (!bk) return toast("Cabang transaksi tidak ditemukan");
+      const items = s.items.map(i => ({ id: i.id, name: i.name, c: i.c, price: i.price, q: i.qty }));
+      const b = writeBatch(db);
+      b.delete(doc(db, "branches", bk, "sales", id));
+      s.items.forEach((i, k) => {
+        const p = S.products.find(x => x.id === i.id); if (!p) return; const bf = stockOf(p, bk);
+        b.update(getDoc("products", i.id), { ["stockBy." + bk]: increment(i.qty) });
+        b.set(doc(db, "branches", bk, "stockLogs", "V" + id + "-" + k), { ts: ts(Date.now()), bk, branch: brName(bk), pid: i.id, pname: i.name, sku: p.sku || "", type: "in", qty: i.qty, before: bf, after: r2(bf + i.qty), by: actor, note: "Hapus transaksi " + id, src: "penjualan", cat: "penjualan", ref: id });
+      });
+      b.set(doc(db, "branches", bk, "daily", s.day + "_" + by), dd(s.ts, by, -1, s.total, n, s.method, items), { merge: true });
+      if (s.member) {
+        b.set(getDoc("members", s.member.id), { spend: increment(-s.total), visits: increment(-1) }, { merge: true });
+        b.delete(doc(db, "members", s.member.id, "purchases", id)); memInval();
+      }
+      await b.commit();
+      if ($("#dlg").open) $("#dlg").close();
+      toast("Transaksi dihapus"); loadData();
+    } catch(e) { toast("Gagal menghapus: " + errMsg(e)); }
+  });
+}
+
+// ---------- EDIT TRANSAKSI (KHUSUS ADMIN) ----------
+function openEditTx(id) {
+  if (!S.admin) return toast("Hanya admin yang dapat mengedit transaksi");
+  const s = S.salesMap[id];
+  if (!s) return;
+  S.editTx = {
+    orig: s,
+    method: s.method || "Tunai",
+    discount: s.discount || 0,
+    paid: s.paid || s.total,
+    items: s.items.map(i => ({ ...i }))
+  };
+  renderEditTxModal();
+}
+function renderEditTxModal() {
+  const et = S.editTx; if (!et) return;
+  const sub = et.items.reduce((a, i) => a + Math.round(i.price * i.qty), 0);
+  const disc = Math.min(Math.max(+et.discount || 0, 0), sub);
+  const total = sub - disc;
+  const paid = et.method === "Tunai" ? (+et.paid || 0) : total;
+  const chg = paid - total;
+
+  modal(`<h2>Edit Transaksi ${esc(et.orig.id)}</h2>
+    <p style="color:var(--mute); margin-top:-8px; font-size:13px">Cabang: <b>${esc(et.orig.branch)}</b> · Kasir: <b>${esc(et.orig.by)}</b></p>
+    <div class="form-group">
+      <label>Tambah Produk ke Transaksi</label>
+      <div style="display:flex; gap:8px">
+        <select id="etx-add-sel" style="flex:1">
+          <option value="">-- Pilih produk --</option>
+          ${S.products.map(p => `<option value="${esc(p.id)}">${esc(p.name)} (${rp(p.price)})</option>`).join("")}
+        </select>
+        <button class="btn sm pri" id="etx-add-btn">+ Tambah</button>
+      </div>
+    </div>
+    <div class="wrap" style="max-height:36vh; overflow-y:auto; margin-bottom:14px">
+      <table>
+        <thead><tr><th>Produk</th><th class="n">Harga</th><th style="width:90px">Qty</th><th class="n">Subtotal</th><th></th></tr></thead>
+        <tbody>
+          ${et.items.length ? et.items.map((it, idx) => `
+            <tr>
+              <td><b>${esc(it.name)}</b></td>
+              <td class="n">${rp(it.price)}</td>
+              <td><input type="number" step="${it.u === "ml" ? "any" : "1"}" min="0.1" data-etxqty="${idx}" value="${it.qty}" style="padding:6px; text-align:center"></td>
+              <td class="n"><b>${rp(it.price * it.qty)}</b></td>
+              <td style="text-align:right"><button class="btn sm del" data-etxdel="${idx}">✕</button></td>
+            </tr>`).join("") : `<tr><td colspan="5" class="empty">Minimal 1 produk harus ada.</td></tr>`}
+        </tbody>
+      </table>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label>Metode Pembayaran</label>
+        <select id="etx-method">${METHODS.map(m => `<option value="${m}" ${et.method === m ? "selected" : ""}>${m}</option>`).join("")}</select>
+      </div>
+      <div class="form-group">
+        <label>Diskon (Rp)</label>
+        <input type="number" id="etx-disc" min="0" value="${disc}">
+      </div>
+      <div class="form-group" id="etx-paid-wrap" style="${et.method === "Tunai" ? "" : "display:none"}">
+        <label>Uang Diterima (Rp)</label>
+        <input type="number" id="etx-paid" min="0" value="${paid}">
+      </div>
+    </div>
+    <div style="background:var(--soft); padding:12px; border-radius:8px; border:1px solid var(--line)">
+      <div class="row" style="padding:2px 0"><span>Subtotal</span><b>${rp(sub)}</b></div>
+      <div class="row" style="padding:2px 0"><span>Diskon</span><b>− ${rp(disc)}</b></div>
+      <div class="row big" style="padding:4px 0"><span>Total Baru</span><b>${rp(total)}</b></div>
+      <div class="row" style="padding:2px 0"><span>Kembalian</span><b style="color:${chg < 0 ? "var(--bad)" : "inherit"}">${chg < 0 ? "Kurang " + rp(-chg) : rp(chg)}</b></div>
+    </div>
+    <div class="dlg-actions">
+      <button class="btn" data-close="1">Batal</button>
+      <button class="btn pri" id="etx-save">Simpan Perubahan</button>
+    </div>`, true);
+}
+
+async function saveEditTx() {
+  if (!S.admin || !S.editTx) return;
+  const et = S.editTx, orig = et.orig;
+  const items = et.items.filter(i => i.qty > 0).map(i => ({ ...i, qty: i.u === "ml" ? Math.round(i.qty * 10) / 10 : Math.round(i.qty) }));
+  if (!items.length) return toast("Transaksi minimal memiliki 1 produk. Gunakan tombol Hapus jika ingin membatalkan.");
+  const sub = items.reduce((a, i) => a + Math.round(i.price * i.qty), 0);
+  const disc = Math.min(Math.max(+et.discount || 0, 0), sub);
+  const total = sub - disc;
+  const paid = et.method === "Tunai" ? (+et.paid || 0) : total;
+  if (paid < total) return toast("Uang diterima kurang dari total baru!");
+
+  const btn = $("#etx-save"); btn.disabled = true; btn.textContent = "Menyimpan...";
+  try {
+    const bk = bkOf(orig);
+    if (!bk) throw new Error("Cabang transaksi tidak ditemukan");
+    const actor = S.me.displayName || S.me.username;
+    const now = Date.now();
+    const b = writeBatch(db);
+
+    const updatedSale = {
+      ...orig,
+      ts: ts(orig.ts),
+      items,
+      subtotal: sub,
+      discount: disc,
+      promo: disc > 0 ? orig.promo : null,
+      total,
+      method: et.method,
+      paid,
+      change: paid - total,
+      editedBy: actor,
+      editedAt: ts(now)
+    };
+    delete updatedSale.id;
+    b.set(doc(db, "branches", bk, "sales", orig.id), updatedSale);
+
+    // Hitung selisih stok per produk
+    const oldMap = {}, newMap = {};
+    orig.items.forEach(i => { oldMap[i.id] = (oldMap[i.id] || 0) + i.qty; });
+    items.forEach(i => { newMap[i.id] = (newMap[i.id] || 0) + i.qty; });
+    const allPids = new Set([...Object.keys(oldMap), ...Object.keys(newMap)]);
+    let logIdx = 0;
+    allPids.forEach(pid => {
+      const diffQty = r2((newMap[pid] || 0) - (oldMap[pid] || 0)); // positif = terjual lebih banyak -> stok berkurang
+      if (!diffQty) return;
+      const p = S.products.find(x => x.id === pid);
+      if (!p) return;
+      const bf = stockOf(p, bk);
+      b.update(getDoc("products", pid), { ["stockBy." + bk]: increment(-diffQty) });
+      b.set(doc(db, "branches", bk, "stockLogs", "E" + orig.id + "-" + now + "-" + (logIdx++)), {
+        ts: ts(now), bk, branch: brName(bk), pid, pname: p.name, sku: p.sku || "",
+        type: diffQty > 0 ? "out" : "in", qty: Math.abs(diffQty),
+        before: bf, after: r2(bf - diffQty), by: actor,
+        note: "Edit transaksi " + orig.id, src: "penjualan", cat: "penjualan", ref: orig.id
+      });
+    });
+
+    // Sesuaikan agregat laporan harian (kurangi data lama, tambah data baru)
+    const oldN = orig.items.reduce((a, i) => a + i.qty, 0);
+    const newN = items.reduce((a, i) => a + i.qty, 0);
+    const dailyRef = doc(db, "branches", bk, "daily", orig.day + "_" + orig.by);
+    b.set(dailyRef, dd(orig.ts, orig.by, -1, orig.total, oldN, orig.method, orig.items.map(i => ({ ...i, q: i.qty }))), { merge: true });
+    b.set(dailyRef, dd(orig.ts, orig.by, 1, total, newN, et.method, items.map(i => ({ ...i, q: i.qty }))), { merge: true });
+
+    // Sesuaikan data member jika ada
+    if (orig.member) {
+      const diffTotal = total - orig.total;
+      if (diffTotal !== 0) {
+        b.set(getDoc("members", orig.member.id), { spend: increment(diffTotal) }, { merge: true });
+      }
+      b.set(doc(db, "members", orig.member.id, "purchases", orig.id), updatedSale);
+      memInval();
+    }
+
+    await b.commit();
+    $("#dlg").close();
+    toast("Transaksi berhasil diperbarui");
+    loadData();
+  } catch (e) {
+    toast("Gagal menyimpan perubahan: " + errMsg(e));
+    if (btn) { btn.disabled = false; btn.textContent = "Simpan Perubahan"; }
+  }
+}
+
+// ==========================================
+// VIEW: PELANGGAN
+// ==========================================
+function vPelanggan() {
+  if (S.viewMember) return renderPelangganDetail();
+  $("#view").innerHTML = `
+    <div class="panel">
+      <div class="row" style="margin-bottom:20px; flex-wrap:wrap">
+        <h2 style="margin:0">Daftar Pelanggan</h2>
+        <div class="toolbar">${can("pelanggan_kelola") ? `<button class="btn" data-memexp="1">⬇ Ekspor Excel</button>` : ""}<button class="btn pri" data-newmemtab="1">+ Pelanggan Baru</button></div>
+      </div>
+      <div class="form-group" style="max-width:400px">
+        <input type="search" id="p-search" placeholder="Cari nama atau no. HP (mis. 4 digit terakhir)" value="${esc(S.pSearch)}">
+      </div>
+      <div class="wrap"><table>
+        <thead><tr><th>Nama</th><th>No. WhatsApp</th><th class="n">Belanja</th></tr></thead>
+        <tbody id="plist"></tbody></table></div>
+      <div id="ppager"></div>
+    </div>`;
+  renderPList();
+}
+function renderPList() {
+  const e = $("#plist"); if (!e) return;
+  const { items, pager } = paginate(S.members, "plist");
+  e.innerHTML = items.length ? items.map(m => `
+    <tr data-viewmem="${esc(m.id)}" style="cursor:pointer">
+      <td><b>${esc(m.name)}</b></td><td>${esc(m.phone || "-")}</td>
+      <td class="n">${rp(m.spend)}${m.visits ? " · " + m.visits + "x" : ""}</td></tr>`).join("") : `<tr><td colspan="3" class="empty">Belum ada pelanggan.</td></tr>`;
+  $("#ppager").innerHTML = pager;
+}
+let pt;
+function searchPelanggan() {
+  clearTimeout(pt);
+  pt = setTimeout(async () => {
+    try { S.members = await findMembers(S.pSearch); S.pg.plist = 1; renderPList(); } catch(e) { toast("Gagal mencari: " + errMsg(e)); }
+  }, 300);
+}
+async function loadMembers() {
+  view();
+  try { S.members = await findMembers(S.pSearch); } catch(e) { toast("Gagal memuat pelanggan: " + errMsg(e)); }
+  if (S.tab === "pelanggan" && !S.viewMember) renderPList();
+}
+async function openMember(id) {
+  S.viewMember = S.members.find(m => m.id === id) || null;
+  if (!S.viewMember) return;
+  S.purchases = null; S.hf = { from: "", to: "", prod: "" }; S.pg.hist = 1; view();
+  try {
+    const s = await getDocs(query(collection(db, "members", id, "purchases"), orderBy("ts", "desc"), limit(200)));
+    S.purchases = s.docs.map(d => ({...d.data(), id: d.id, ts: d.data().ts.toMillis()}));
+    S.purchases.forEach(x => S.salesMap[x.id] = x);
+  } catch(e) { S.purchases = []; toast("Gagal memuat riwayat: " + errMsg(e)); }
+  if (S.viewMember && S.viewMember.id === id) { if (S.tab === "pelanggan") renderHist(); }
+}
+function renderPelangganDetail() {
+  const m = S.viewMember;
+  $("#view").innerHTML = `
+    <div class="panel">
+      <button class="btn sm" data-closemem="1" style="margin-bottom:16px">← Kembali</button>
+      <div class="row">
+        <div><h2 style="margin:0">${esc(m.name)}</h2><span style="color:var(--mute)">${esc(m.phone || "-")}</span></div>
+        ${can("pelanggan_kelola") ? `<div class="toolbar"><button class="btn" data-memexp1="1">⬇ Ekspor Riwayat</button><button class="btn" data-editmem="${esc(m.id)}">Edit Data</button></div>` : ""}
+      </div>
+      <div class="stats" style="margin:24px 0">
+        <div class="stat"><span>Total Transaksi</span><b>${m.visits || 0}</b></div>
+        <div class="stat"><span>Total Pembelanjaan</span><b>${rp(m.spend)}</b></div>
+      </div>
+      <h3 style="font-size:16px; margin:0 0 12px">Riwayat Pesanan</h3>
+      <div class="filterbox"><div class="form-row" style="flex-wrap:wrap">
+        <div class="form-group" style="margin:0"><label>Dari tanggal</label><input type="date" id="hf-from" value="${esc(S.hf.from)}"></div>
+        <div class="form-group" style="margin:0"><label>Sampai tanggal</label><input type="date" id="hf-to" value="${esc(S.hf.to)}"></div>
+        <div class="form-group" style="margin:0"><label>Produk</label><input id="hf-prod" placeholder="Nama produk..." value="${esc(S.hf.prod)}"></div>
+      </div></div>
+      <div id="hist-sum" style="color:var(--mute); margin-bottom:8px"></div>
+      <div class="wrap"><table>
+        <thead><tr><th>Waktu</th><th>Invoice</th><th>Item</th><th class="n">Total</th></tr></thead>
+        <tbody id="hist-body"></tbody></table></div>
+      <div id="hist-pager"></div>
+    </div>`;
+  renderHist();
+}
+function renderHist() {
+  const body = $("#hist-body"); if (!body) return;
+  const P = S.purchases;
+  if (!P) { body.innerHTML = `<tr><td colspan="4" class="empty">Memuat…</td></tr>`; $("#hist-pager").innerHTML = ""; $("#hist-sum").textContent = ""; return; }
+  const f = S.hf, from = f.from ? new Date(f.from + "T00:00:00").getTime() : 0, to = f.to ? new Date(f.to + "T00:00:00").getTime() + 864e5 : Infinity, pq = f.prod.trim().toLowerCase();
+  const list = P.filter(s => s.ts >= from && s.ts < to && (!pq || s.items.some(i => String(i.name).toLowerCase().includes(pq))));
+  const { items, pager } = paginate(list, "hist");
+  $("#hist-sum").textContent = `${list.length} transaksi · ${rp(list.reduce((a, s) => a + s.total, 0))}` + (P.length >= 200 ? " (200 transaksi terbaru dimuat)" : "");
+  body.innerHTML = items.length ? items.map(s => `
+    <tr data-shownota="${esc(s.id)}" style="cursor:pointer">
+      <td>${new Date(s.ts).toLocaleString("id-ID")}</td><td><b>${esc(s.id)}</b></td>
+      <td><div style="max-width:300px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis">${s.items.map(i => esc(i.name)).join(", ")}</div></td>
+      <td class="n"><b>${rp(s.total)}</b></td></tr>`).join("") : `<tr><td colspan="4" class="empty">Tidak ada transaksi sesuai filter.</td></tr>`;
+  $("#hist-pager").innerHTML = pager;
+}
+function editMemberModal(id) {
+  const m = S.viewMember && S.viewMember.id === id ? S.viewMember : S.members.find(x => x.id === id);
+  if (!m) return;
+  modal(`<h2>Edit Pelanggan</h2>
+    <div class="form-group"><label>Nama Lengkap</label><input id="fm-name" value="${esc(m.name)}"></div>
+    <div class="form-group"><label>No. WhatsApp (tidak bisa diubah)</label><input value="${esc(m.phone)}" type="tel" disabled></div>
+    <div class="dlg-actions">
+      ${can("pelanggan_kelola") ? `<button class="btn del" id="fm-del" data-mid="${esc(m.id)}">Hapus</button>` : ""}
+      <button class="btn" data-close="1">Batal</button>
+      <button class="btn pri" id="fm-save" data-mid="${esc(m.id)}">Simpan</button>
+    </div>`);
+}
+async function saveMember(id) {
+  const name = $("#fm-name").value.trim();
+  if (!name) return toast("Nama wajib diisi");
+  try {
+    await setDoc(getDoc("members", id), { name, nameLower: name.toLowerCase() }, { merge: true }); memInval();
+    if (S.viewMember && S.viewMember.id === id) S.viewMember.name = name;
+    toast("Tersimpan"); $("#dlg").close();
+    S.members = await findMembers(S.pSearch); view();
+  } catch(e) { toast("Gagal: " + errMsg(e)); }
+}
+function delMember(id) {
+  customConfirm("Hapus pelanggan ini? Riwayat belanjanya tidak akan tampil lagi.", async () => {
+    try {
+      await deleteDoc(getDoc("members", id)); memInval(); $("#dlg").close(); toast("Dihapus");
+      S.viewMember = null; S.members = await findMembers(S.pSearch); view();
+    } catch(e) { toast("Gagal: " + errMsg(e)); }
+  });
+}
+
+// ==========================================
+// VIEW: LAPORAN
+// ==========================================
+function rangeBar() {
+  const [rf, rt] = getRange(S.all ? S.vRange : "hari");
+  const fVal = S.vRange === "custom" && S.vFrom ? S.vFrom : dkey(rf);
+  const tVal = S.vRange === "custom" && S.vTo ? S.vTo : dkey(rt - 864e5);
+  return `<div class="chips" style="margin-bottom:24px; align-items:center">
+    ${S.all ? RANGES.map(([k,l]) => `<button class="chip" data-vrange="${k}" aria-pressed="${S.vRange === k}">${l}</button>`).join("") + `
+      <div style="display:inline-flex; align-items:center; gap:6px; flex:0 0 auto; background:var(--soft); padding:4px 8px; border-radius:8px; border:1px solid ${S.vRange === "custom" ? "var(--acc)" : "var(--line)"}">
+        <input type="date" id="vr-from" value="${esc(fVal)}" aria-label="Dari tanggal" style="width:auto; padding:4px 8px; font-size:13px; border-radius:6px">
+        <span style="color:var(--mute); font-size:12px">s/d</span>
+        <input type="date" id="vr-to" value="${esc(tVal)}" aria-label="Sampai tanggal" style="width:auto; padding:4px 8px; font-size:13px; border-radius:6px">
+      </div>` : "<b>Hari ini</b>"}
+    <button class="chip" data-expview="1" style="margin-left:auto">⬇ Ekspor Excel</button><button class="chip" data-refresh="1">Muat ulang</button></div>`;
+}
+function branchSelect() {
+  return `<div class="form-group" style="margin:0"><label>Cabang</label>
+    <select id="flt-branch">
+      <option value="Semua" ${S.fBranch === "Semua" ? "selected" : ""}>Semua Cabang</option>
+      ${S.branches.map(b => `<option value="${esc(b.name)}" ${S.fBranch === b.name ? "selected" : ""}>${esc(b.name)}</option>`).join("")}
+    </select></div>`;
+}
+function bindBranchFilter() {
+  const el = $("#flt-branch");
+  if (el) el.onchange = e => { S.fBranch = e.target.value; loadData(); };
+}
+const okItem = p => (S.fCat === "Semua" || p.c === S.fCat) && (!S.fProd || String(p.n).toLowerCase().includes(S.fProd.toLowerCase()));
+function reportCalc() {
+  let docs = S.daily || [];
+  if (S.fKasir !== "Semua") docs = docs.filter(x => x.by === S.fKasir);
+  const itemFilter = S.fCat !== "Semua" || !!S.fProd, byItem = {}, pm = {};
+  let totalRev = 0, totalItems = 0, count = 0;
+  docs.forEach(x => {
+    if (!itemFilter) {
+      totalRev += x.revenue || 0; count += x.count || 0; totalItems += x.qty || 0;
+      Object.entries(x.methods || {}).forEach(([m, v]) => pm[m] = (pm[m] || 0) + v);
+    }
+    Object.values(x.prod || {}).forEach(p => {
+      if (!okItem(p)) return;
+      byItem[p.n] = byItem[p.n] || { q: 0, r: 0 };
+      byItem[p.n].q += p.q; byItem[p.n].r += p.r;
+      if (itemFilter) { totalRev += p.r; totalItems += p.q; }
+    });
+  });
+  const all = Object.entries(byItem).filter(e => e[1].q > 0).sort((a, b) => b[1].r - a[1].r);
+  return { docs, itemFilter, pm, totalRev, totalItems, count, all, top: all.slice(0, 10), methods: Object.entries(pm).filter(e => e[1] > 0) };
+}
+function vLaporan() {
+  if (!S.daily) { $("#view").innerHTML = `<div class="panel"><h2>Laporan Penjualan</h2>${rangeBar()}<div class="empty">Memuat…</div></div>`; return; }
+  const { itemFilter, totalRev, totalItems, count, top, methods } = reportCalc();
+  const kasirList = [...new Set(S.daily.map(x => x.by))];
+  $("#view").innerHTML = `
+    <div class="panel">
+      <h2>Laporan Penjualan ${S.all ? "" : "— " + esc(S.me.branch)}</h2>
+      ${rangeBar()}
+      ${S.all ? `<div class="filterbox">
+        <h3>Filter Lanjutan</h3>
+        <div class="form-row" style="flex-wrap:wrap">
+          ${S.all ? branchSelect() : ""}
+          <div class="form-group" style="margin:0"><label>Kasir</label>
+            <select id="flt-kasir"><option value="Semua">Semua Kasir</option>
+              ${kasirList.map(k => `<option value="${esc(k)}" ${S.fKasir === k ? "selected" : ""}>${esc(k)}</option>`).join("")}</select></div>
+          <div class="form-group" style="margin:0"><label>Kategori</label>
+            <select id="flt-cat"><option value="Semua">Semua Kategori</option>
+              ${S.cats.map(c => `<option value="${esc(c.id)}" ${S.fCat === c.id ? "selected" : ""}>${esc(c.id)}</option>`).join("")}</select></div>
+          <div class="form-group" style="margin:0"><label>Cari Produk</label><input id="flt-prod" placeholder="Nama produk..." value="${esc(S.fProd)}"></div>
+        </div>
+      </div>` : ""}
+      <div class="stats">
+        <div class="stat"><span>Pendapatan ${itemFilter ? "Kotor" : "Bersih"}</span><b>${rp(totalRev)}</b></div>
+        <div class="stat"><span>Total Transaksi</span><b>${itemFilter ? "-" : count}</b></div>
+        <div class="stat"><span>Produk Terjual</span><b>${totalItems}</b></div>
+      </div>
+      <h3 style="font-size:16px; margin:24px 0 12px">Produk Terlaris</h3>
+      <div style="background:var(--soft); border-radius:12px; padding:16px; border:1px solid var(--line)">
+        ${top.length ? top.map(([n, v]) => `
+          <div class="row" style="padding:10px 0; border-bottom:1px solid var(--line)">
+            <div><b style="display:block">${esc(n)}</b><span style="color:var(--mute); font-size:13px">${v.q} Terjual</span></div><b>${rp(v.r)}</b></div>`).join("") : `<div class="empty" style="padding:10px">Tidak ada penjualan sesuai filter.</div>`}
+      </div>
+      ${methods.length ? `<h3 style="font-size:16px; margin:24px 0 12px">Metode Pembayaran</h3>
+      <div style="background:var(--soft); border-radius:12px; padding:16px; border:1px solid var(--line)">
+        ${methods.map(([m, v]) => `<div class="row"><span>${esc(m)}</span><b>${rp(v)}</b></div>`).join("")}</div>` : ""}
+    </div>`;
+  bindBranchFilter();
+  [["flt-kasir", "fKasir"], ["flt-cat", "fCat"]].forEach(([id, key]) => { const el = $("#" + id); if (el) el.onchange = e => { S[key] = e.target.value; view(); }; });
+  const pSearch = $("#flt-prod");
+  if (pSearch) {
+    pSearch.oninput = e => { S.fProd = e.target.value; };
+    pSearch.onchange = () => view();
+    pSearch.onkeydown = e => { if (e.key === "Enter") view(); };
+  }
+}
+
+// ==========================================
+// VIEW: RIWAYAT
+// ==========================================
+function filteredSales() {
+  let a = S.sales || [];
+  if (S.rK !== "Semua") a = a.filter(x => x.by === S.rK);
+  if (S.rC !== "Semua") a = a.filter(x => x.items.some(i => i.c === S.rC));
+  if (S.rP.trim()) { const q = S.rP.trim().toLowerCase(); a = a.filter(x => x.id.toLowerCase().includes(q) || x.items.some(i => String(i.name).toLowerCase().includes(q))); }
+  return a;
+}
+function vRiwayat() {
+  const kasir = [...new Set((S.sales || []).map(x => x.by))];
+  $("#view").innerHTML = `
+    <div class="panel">
+      <h2>Riwayat Transaksi ${S.all ? "" : "— " + esc(S.me.branch)}</h2>
+      ${rangeBar()}
+      ${S.all ? `<div class="filterbox"><h3>Filter</h3><div class="form-row" style="flex-wrap:wrap">
+        ${S.all ? branchSelect() : ""}
+        <div class="form-group" style="margin:0"><label>Kasir</label>
+          <select id="rw-k"><option value="Semua">Semua Kasir</option>${kasir.map(k => `<option value="${esc(k)}" ${S.rK === k ? "selected" : ""}>${esc(k)}</option>`).join("")}</select></div>
+        <div class="form-group" style="margin:0"><label>Kategori</label>
+          <select id="rw-c"><option value="Semua">Semua Kategori</option>${S.cats.map(c => `<option value="${esc(c.id)}" ${S.rC === c.id ? "selected" : ""}>${esc(c.id)}</option>`).join("")}</select></div>
+        <div class="form-group" style="margin:0"><label>Cari Produk / Invoice</label><input id="rw-p" placeholder="Nama produk atau invoice..." value="${esc(S.rP)}"></div>
+      </div></div>` : ""}
+      <div class="wrap"><table>
+        <thead><tr><th>Waktu</th><th>Invoice</th>${S.all ? "<th>Cabang</th>" : ""}<th>Kasir</th><th>Pembeli</th><th>Metode</th><th class="n">Total</th>${S.admin ? "<th>Aksi</th>" : ""}</tr></thead>
+        <tbody id="rw-body"></tbody></table></div>
+      <div id="rw-pager"></div>
+      <p style="font-size:12px; color:var(--mute); margin-top:12px; text-align:center">Klik baris transaksi untuk melihat nota. Memuat maksimal 300 transaksi terbaru per cabang.</p>
+    </div>`;
+  bindBranchFilter(); renderRwBody();
+}
+function renderRwBody() {
+  const body = $("#rw-body"); if (!body) return;
+  const cols = (S.all ? 7 : 6) + (S.admin ? 1 : 0);
+  if (!S.sales) { body.innerHTML = `<tr><td colspan="${cols}" class="empty">Memuat…</td></tr>`; $("#rw-pager").innerHTML = ""; return; }
+  const { items, pager } = paginate(filteredSales(), "rw");
+  body.innerHTML = items.length ? items.map(s => `
+    <tr data-shownota="${esc(s.id)}" style="cursor:pointer">
+      <td><div style="font-size:13px">${new Date(s.ts).toLocaleString("id-ID")}</div></td>
+      <td><b>${esc(s.id)}</b>${s.items.some(i => i.note) ? ' <span class="tag bad">stok minus</span>' : ""}${s.editedBy ? ' <span class="tag">diedit</span>' : ""}</td>
+      ${S.all ? `<td>${esc(s.branch)}</td>` : ""}
+      <td>${esc(s.by)}</td><td>${s.member ? esc(s.member.name) : "-"}</td>
+      <td><span class="tag" style="background:var(--panel); border:1px solid var(--line)">${esc(s.method)}</span></td>
+      <td class="n"><b>${rp(s.total)}</b></td>
+      ${S.admin ? `<td style="white-space:nowrap"><button class="btn sm" data-edittx="${esc(s.id)}">Edit</button> <button class="btn sm del" data-void="${esc(s.id)}">Hapus</button></td>` : ""}
+    </tr>`).join("") : `<tr><td colspan="${cols}" class="empty">Tidak ada transaksi sesuai filter.</td></tr>`;
+  $("#rw-pager").innerHTML = pager;
+}
+
+// ==========================================
+// VIEW: PENGATURAN
+// ==========================================
+function vPengaturan() {
+  const tabs = settingTabs();
+  if (!tabs.length) return go("kasir");
+  if (!tabs.some(t => t[0] === S.setTab)) S.setTab = tabs[0][0];
+  $("#view").innerHTML = `
+    <h2 style="font-size:24px">Pengaturan Sistem</h2>
+    <div class="chips" style="margin-top:0; margin-bottom:20px">
+      ${tabs.map(([k,l]) => `<button class="chip" data-settab="${k}" aria-pressed="${S.setTab === k}">${l}</button>`).join("")}
+    </div>
+    <div id="set-content"></div>`;
+  ({ produk: rSetProduk, kategori: rSetKategori, diskon: rSetDiskon, cabang: rSetCabang, role: rSetRole, staff: rSetStaff, struk: rSetStruk, profil: rSetProfil })[S.setTab]();
+}
+
+// ---------- Produk ----------
+function prodFiltered() {
+  const q = S.pfQ.trim().toLowerCase();
+  return S.products.filter(p => (S.pfCat === "Semua" || (S.pfCat === "Tanpa Kategori" ? !p.category : p.category === S.pfCat)) && (!q || (p.name + " " + (p.sku || "")).toLowerCase().includes(q)));
+}
+function rSetProduk() {
+  const fl = ["Semua", ...S.cats.map(c => c.id), "Tanpa Kategori"];
+  $("#set-content").innerHTML = `
+    <div class="panel">
+      <div class="toolbar" style="margin-bottom:12px">
+        <input type="search" id="pf-q" placeholder="Cari nama atau SKU..." value="${esc(S.pfQ)}">
+        <button class="btn pri" data-newprod="1">+ Tambah Produk</button>
+        <button class="btn" data-impxl="1">⬆ Impor Excel</button>
+        <button class="btn" data-expxl="1">⬇ Ekspor Excel</button>
+        <button class="btn" data-massedit="1" id="mass-btn">Edit Massal</button>
+        <button class="btn del" data-massdel="1" id="massdel-btn">Hapus Terpilih</button>
+      </div>
+      <div class="chips" style="margin-top:0">${fl.map(c => `<button class="chip" data-pfcat="${esc(c)}" aria-pressed="${S.pfCat === c}">${esc(c)}</button>`).join("")}</div>
+      <div class="wrap"><table>
+        <thead><tr><th style="width:36px"><input type="checkbox" id="sel-all" title="Pilih semua hasil filter"></th><th>Nama & SKU</th><th>Kategori</th><th class="n">Harga</th><th>Stok per Cabang</th><th>Aksi</th></tr></thead>
+        <tbody id="ptbody"></tbody></table></div>
+      <div id="sprod-pager"></div>
+      <p style="font-size:12px; color:var(--mute); margin:12px 0 0">Stok tiap cabang hanya ditampilkan di sini. Untuk menambah / mengurangi stok, gunakan tab Stok.</p>
+    </div>`;
+  renderProdTable();
+}
+function updSelUI() {
+  const n = S.sel.size, m = $("#mass-btn"), d = $("#massdel-btn");
+  if (m) { m.textContent = n ? `Edit Massal (${n})` : "Edit Massal"; m.disabled = !n; }
+  if (d) { d.textContent = n ? `Hapus Terpilih (${n})` : "Hapus Terpilih"; d.disabled = !n; }
+  const all = $("#sel-all"), f = prodFiltered();
+  if (all) { all.checked = f.length > 0 && f.every(p => S.sel.has(p.id)); }
+}
+function renderProdTable() {
+  const tb = $("#ptbody"); if (!tb) return;
+  const list = prodFiltered();
+  const { items, pager } = paginate(list, "sprod");
+  tb.innerHTML = items.length ? items.map(p => `
+    <tr>
+      <td><input type="checkbox" data-sel="${p.id}" ${S.sel.has(p.id) ? "checked" : ""}></td>
+      <td><b>${esc(p.name)}</b><br><small style="color:var(--mute)">${esc(p.sku)}</small>${isBibit(p) ? `<br><span class="tag">bibit · ${p.gPerMl} g/ml · botol ${p.bottleG || 0} g</span>` : ""}</td>
+      <td>${esc(p.category || "-")}</td><td class="n">${rp(p.price)}</td>
+      <td style="font-size:13px">${stockInfoHTML(p)}</td>
+      <td><button class="btn sm" data-editprod="${p.id}">Edit</button><button class="btn sm del" data-delprod="${p.id}" style="margin-left:4px">Hapus</button></td>
+    </tr>`).join("") : `<tr><td colspan="6" class="empty">Tidak ada produk pada filter ini.</td></tr>`;
+  $("#sprod-pager").innerHTML = pager;
+  updSelUI();
+}
+function openProductForm(id) {
+  const e = id ? S.products.find(p => p.id === id) : { name: "", sku: "", category: "", price: "" };
+  if (!e) return;
+  modal(`<h2>${id ? "Edit Produk" : "Tambah Produk"}</h2>
+    <div class="form-group"><label>Nama Parfum</label><input id="fp-name" value="${esc(e.name)}"></div>
+    <div class="form-group"><label>SKU / Kode</label><input id="fp-sku" value="${esc(e.sku)}"></div>
+    <div class="form-group"><label>Kategori</label><select id="fp-cat"><option value="">Tanpa Kategori</option>
+      ${S.cats.map(c => `<option value="${esc(c.id)}" ${e.category === c.id ? "selected" : ""}>${esc(c.id)}</option>`).join("")}</select></div>
+    <div class="form-group"><label>Harga (Rp)</label><input type="number" id="fp-price" value="${esc(e.price)}"></div>
+    <div class="form-group" style="border:1px solid var(--line); border-radius:8px; padding:12px"><label style="color:var(--ink)">Pengaturan Bibit (opsional, kosongkan jika bukan bibit)</label>
+      <div class="form-row"><div><label>1 ml = berapa gram</label><input type="number" step="any" min="0" id="fp-gml" placeholder="mis. 0.85" value="${esc(e.gPerMl || "")}"></div>
+      <div><label>Berat botol kosong (gram)</label><input type="number" step="any" min="0" id="fp-bot" placeholder="mis. 35" value="${esc(e.bottleG || "")}"></div></div>
+      <small style="color:var(--mute)">Jika diisi, stok bibit dihitung dalam ml dan saat Stok Opname cukup isi berat timbangan (gram).</small></div>
+    <div class="form-group"><label>Stok per cabang (info saja)</label>${id ? `<div style="display:flex; gap:16px; flex-wrap:wrap">${stockInfoHTML(e)}</div>` : `<div style="color:var(--mute)">Stok awal 0 di semua cabang.</div>`}<small style="color:var(--mute)">Ubah stok lewat tab Stok.</small></div>
+    <div class="dlg-actions"><button class="btn" data-close="1">Batal</button><button class="btn pri" id="fp-save" data-pid="${esc(id || "")}">Simpan</button></div>`);
+}
+async function saveProduct(id) {
+  const name = $("#fp-name").value.trim(), price = +$("#fp-price").value;
+  if (!name || $("#fp-price").value === "" || isNaN(price)) return toast("Data wajib diisi dengan benar.");
+  try {
+    const gml = +$("#fp-gml").value || 0, bot = +$("#fp-bot").value || 0;
+    if (gml < 0 || bot < 0) return toast("Pengaturan bibit tidak boleh negatif.");
+    if (bot > 0 && !gml) return toast("Isi '1 ml = berapa gram' jika berat botol diisi.");
+    await setDoc(getDoc("products", id || "P" + Date.now()), { name, sku: $("#fp-sku").value.trim(), category: $("#fp-cat").value, price, gPerMl: gml > 0 ? gml : deleteField(), bottleG: gml > 0 ? bot : deleteField() }, { merge: true });
+    $("#dlg").close(); toast("Tersimpan"); view();
+  } catch(e) { toast("Gagal: " + errMsg(e)); }
+}
+function delProduct(id) {
+  customConfirm("Hapus produk ini permanen?", async () => {
+    try { await deleteDoc(getDoc("products", id)); S.sel.delete(id); toast("Dihapus"); view(); } catch(e) { toast("Gagal: " + errMsg(e)); }
+  });
+}
+function delSelected() {
+  const ids = [...S.sel]; if (!ids.length) return;
+  customConfirm(`Hapus ${ids.length} produk terpilih secara permanen?`, async () => {
+    try { await chunked(ids, (b, id) => b.delete(getDoc("products", id))); S.sel.clear(); toast("Produk dihapus"); view(); } catch(e) { toast("Gagal: " + errMsg(e)); }
+  });
+}
+async function chunked(arr, fn) {
+  for (let i = 0; i < arr.length; i += 400) {
+    const b = writeBatch(db); arr.slice(i, i + 400).forEach((x, j) => fn(b, x, i + j)); await b.commit();
+  }
+}
+
+// Edit massal
+function openMassEdit() {
+  const n = S.sel.size; if (!n) return toast("Pilih produk terlebih dahulu");
+  modal(`<h2>Edit Massal (${n} produk)</h2>
+    <p style="color:var(--mute); margin-top:-8px">Kosongkan / pilih "tidak diubah" untuk bagian yang tidak ingin diubah.</p>
+    <div class="form-group"><label>Kategori</label><select id="me-cat"><option value="__keep">(tidak diubah)</option><option value="__none">Tanpa Kategori</option>
+      ${S.cats.map(c => `<option value="${esc(c.id)}">${esc(c.id)}</option>`).join("")}</select></div>
+    <div class="form-row">
+      <div class="form-group"><label>Harga</label><select id="me-pm"><option value="keep">(tidak diubah)</option><option value="set">Ubah menjadi (Rp)</option><option value="pct">Naik/turun (%)</option><option value="add">Naik/turun (Rp)</option></select></div>
+      <div class="form-group"><label>Nilai harga</label><input type="number" id="me-pv" placeholder="mis. 10 atau -5"></div>
+    </div>
+    <div class="dlg-actions"><button class="btn" data-close="1">Batal</button><button class="btn pri" id="me-save">Terapkan</button></div>`);
+}
+async function applyMassEdit() {
+  const cat = $("#me-cat").value, pm = $("#me-pm").value, pvS = $("#me-pv").value;
+  if (pm !== "keep" && pvS === "") return toast("Isi nilai harga");
+  if (cat === "__keep" && pm === "keep") return toast("Tidak ada perubahan yang dipilih");
+  const pv = +pvS, list = S.products.filter(p => S.sel.has(p.id));
+  const btn = $("#me-save"); btn.disabled = true; btn.textContent = "Memproses...";
+  try {
+    await chunked(list, (b, p) => {
+      const u = {};
+      if (cat !== "__keep") u.category = cat === "__none" ? "" : cat;
+      if (pm === "set") u.price = Math.max(0, Math.round(pv));
+      else if (pm === "pct") u.price = Math.max(0, Math.round(p.price * (1 + pv / 100)));
+      else if (pm === "add") u.price = Math.max(0, Math.round(p.price + pv));
+      b.update(getDoc("products", p.id), u);
+    });
+    $("#dlg").close(); toast(`${list.length} produk diperbarui`); view();
+  } catch(e) { toast("Gagal: " + errMsg(e)); btn.disabled = false; btn.textContent = "Terapkan"; }
+}
+
+// Excel
+let XLSXM = null;
+async function xl() {
+  if (XLSXM) return XLSXM;
+  let m;
+  try { m = await import("https://cdn.sheetjs.com/xlsx-0.20.3/package/xlsx.mjs"); }
+  catch { m = await import("https://cdn.jsdelivr.net/npm/xlsx@0.18.5/+esm"); }
+  return XLSXM = m.utils ? m : m.default;
+}
+async function exportProducts() {
+  try {
+    const X = await xl();
+    const src = S.sel.size ? S.products.filter(p => S.sel.has(p.id)) : prodFiltered();
+    const rows = src.map(p => { const o = { ID: p.id, SKU: p.sku || "", Nama: p.name, Kategori: p.category || "", Harga: p.price }; S.branches.forEach(b => o["Stok " + brShort(b) + " (info)"] = stockOf(p, b.key)); return o; });
+    const ws = X.utils.json_to_sheet(rows.length ? rows : [{ ID: "", SKU: "", Nama: "", Kategori: "", Harga: "" }]);
+    ws["!cols"] = [{ wch: 18 }, { wch: 14 }, { wch: 32 }, { wch: 16 }, { wch: 12 }, { wch: 14 }, { wch: 14 }];
+    const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, "Produk");
+    X.writeFile(wb, "produk-" + dkey(Date.now()) + ".xlsx");
+    toast(`${rows.length} produk diekspor` + (S.sel.size ? " (terpilih)" : ""));
+  } catch(e) { toast("Gagal ekspor: " + errMsg(e)); }
+}
+async function downloadTemplate() {
+  try {
+    const X = await xl();
+    const ws = X.utils.json_to_sheet([{ SKU: "PRF-001", Nama: "Contoh Parfum A", Kategori: "Pria", Harga: 75000 }]);
+    ws["!cols"] = [{ wch: 14 }, { wch: 32 }, { wch: 16 }, { wch: 12 }];
+    const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, "Produk");
+    X.writeFile(wb, "template-impor-produk.xlsx");
+  } catch(e) { toast("Gagal: " + errMsg(e)); }
+}
+function openImport() {
+  S.imp = null;
+  modal(`<h2>Impor Produk dari Excel</h2>
+    <p style="color:var(--mute); margin-top:-8px">Kolom: <b>SKU, Nama, Kategori, Harga</b> (kolom ID dari hasil ekspor juga dikenali; kolom stok diabaikan, ubah stok lewat tab Stok). Baris dicocokkan lewat ID, lalu SKU.</p>
+    <button class="btn sm" data-tpl="1" style="margin-bottom:14px">Unduh template</button>
+    <div class="form-group"><label>File (.xlsx, .xls, .csv)</label><input type="file" id="imp-file" accept=".xlsx,.xls,.csv"></div>
+    <div class="form-group"><label>Jika produk sudah ada</label><select id="imp-mode"><option value="update">Perbarui data produk tersebut</option><option value="skip">Lewati (hanya tambah produk baru)</option></select></div>
+    <div id="imp-prev"></div>
+    <div class="dlg-actions"><button class="btn" data-close="1">Batal</button><button class="btn pri" id="imp-go" disabled>Impor</button></div>`, true);
+}
+async function parseImport(file) {
+  const prev = $("#imp-prev"); prev.innerHTML = `<div class="empty" style="padding:10px">Membaca file…</div>`; $("#imp-go").disabled = true;
+  try {
+    const X = await xl();
+    const wb = X.read(await file.arrayBuffer(), { type: "array" });
+    const raw = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "" });
+    const alias = { id: ["id", "idproduk"], sku: ["sku", "kode", "kodesku"], name: ["nama", "namaproduk", "name", "produk", "namaparfum"], category: ["kategori", "category"], price: ["harga", "price", "hargajual"] };
+    const rows = new Map(), errs = [];
+    raw.forEach((r, i) => {
+      const o = {};
+      Object.entries(r).forEach(([k, v]) => { const nk = String(k).toLowerCase().replace(/[^a-z]/g, ""); for (const f in alias) if (alias[f].includes(nk)) o[f] = v; });
+      const name = String(o.name || "").trim(), sku = String(o.sku || "").trim(), id = String(o.id || "").trim();
+      if (!name && !sku && !id && o.price === undefined) return;
+      if (!name) return errs.push(`Baris ${i + 2}: nama kosong`);
+      if (o.price === undefined || o.price === "") return errs.push(`Baris ${i + 2} (${name}): harga kosong`);
+      const price = num(o.price);
+      if (price < 0) return errs.push(`Baris ${i + 2} (${name}): harga negatif`);
+      rows.set(id || (sku ? "sku:" + sku.toLowerCase() : "row" + i), { id, sku, name, category: String(o.category || "").trim(), price });
+    });
+    const byId = new Map(S.products.map(p => [p.id, p])), bySku = new Map(S.products.filter(p => p.sku).map(p => [String(p.sku).toLowerCase(), p]));
+    const list = [...rows.values()].map(r => ({ ...r, ex: byId.get(r.id) || (r.sku && bySku.get(r.sku.toLowerCase())) || null }));
+    S.imp = { list, errs };
+    const nNew = list.filter(r => !r.ex).length, nEx = list.length - nNew;
+    prev.innerHTML = `<div class="stat" style="margin-bottom:10px"><span>Hasil pembacaan</span><b style="font-size:16px">${list.length} baris valid · ${nNew} baru · ${nEx} sudah ada</b></div>
+      ${errs.length ? `<div style="color:var(--bad); font-size:13px; margin-bottom:10px">${errs.length} baris dilewati:<br>${errs.slice(0, 5).map(esc).join("<br>")}${errs.length > 5 ? "<br>…" : ""}</div>` : ""}
+      ${list.length ? `<div class="wrap" style="max-height:220px; overflow:auto"><table><thead><tr><th>SKU</th><th>Nama</th><th>Kategori</th><th class="n">Harga</th><th>Status</th></tr></thead><tbody>
+        ${list.slice(0, 10).map(r => `<tr><td>${esc(r.sku)}</td><td>${esc(r.name)}</td><td>${esc(r.category)}</td><td class="n">${rp(r.price)}</td><td>${r.ex ? "Ada" : "Baru"}</td></tr>`).join("")}
+      </tbody></table></div>${list.length > 10 ? `<small style="color:var(--mute)">Menampilkan 10 dari ${list.length} baris.</small>` : ""}` : ""}`;
+    $("#imp-go").disabled = !list.length;
+  } catch(e) { prev.innerHTML = `<div style="color:var(--bad)">Gagal membaca file: ${esc(errMsg(e))}</div>`; }
+}
+async function runImport() {
+  if (!S.imp || !S.imp.list.length) return;
+  const skip = $("#imp-mode").value === "skip", btn = $("#imp-go");
+  const list = S.imp.list.filter(r => !(skip && r.ex));
+  if (!list.length) return toast("Tidak ada produk baru untuk diimpor");
+  btn.disabled = true; btn.textContent = "Mengimpor...";
+  try {
+    const base = Date.now();
+    await chunked(list, (b, r, i) => {
+      const data = { name: r.name, sku: r.sku, category: r.category, price: r.price };
+      b.set(getDoc("products", r.ex ? r.ex.id : "P" + base + "x" + i), data, { merge: true });
+    });
+    const newCats = [...new Set(list.map(r => r.category).filter(c => c && !S.cats.some(x => x.id === c)))];
+    if (newCats.length) await setDoc(doc(db, "meta", "categories"), { list: arrayUnion(...newCats) }, { merge: true });
+    $("#dlg").close(); toast(`${list.length} produk berhasil diimpor`); view();
+  } catch(e) { toast("Gagal impor: " + errMsg(e)); btn.disabled = false; btn.textContent = "Impor"; }
+}
+
+// ---------- Kategori ----------
+function rSetKategori() {
+  $("#set-content").innerHTML = `
+    <div class="panel" style="max-width:600px">
+      <div class="row" style="margin-bottom:16px"><h3 style="margin:0">Manajemen Kategori</h3><button class="btn pri" data-newcat="1">+ Tambah Kategori</button></div>
+      ${S.cats.length ? S.cats.map(c => `
+        <div class="row" style="padding:12px; border:1px solid var(--line); border-radius:8px; margin-bottom:8px">
+          <div style="min-width:0"><b style="word-break:break-word">${esc(c.id)}</b><br><small style="color:var(--mute)">${S.products.filter(p => p.category === c.id).length} produk</small></div>
+          <div style="display:flex; gap:6px; flex-shrink:0"><button class="btn sm" data-editcat="${esc(c.id)}">Edit</button><button class="btn sm del" data-delcat="${esc(c.id)}">Hapus</button></div></div>`).join("") : `<div class="empty">Belum ada kategori.</div>`}
+    </div>`;
+}
+function openCatForm(old = "") {
+  const n = old ? S.products.filter(p => p.category === old).length : 0;
+  modal(`<h2>${old ? "Edit Kategori" : "Tambah Kategori"}</h2><div class="form-group"><label>Nama Kategori</label><input id="fc-name" maxlength="40" value="${esc(old)}"></div>
+    ${old ? `<p style="color:var(--mute); font-size:13px; margin:-4px 0 0">${n} produk dengan kategori ini akan ikut berpindah ke nama baru. Riwayat laporan lama tetap memakai nama lama.</p>` : ""}
+    <div class="dlg-actions"><button class="btn" data-close="1">Batal</button><button class="btn pri" id="fc-add" data-old="${esc(old)}">${old ? "Simpan" : "Tambah"}</button></div>`);
+  setTimeout(() => { const i = $("#fc-name"); if (i) { i.focus(); i.select(); } }, 50);
+}
+async function renameKategori(old, id) {
+  if (id === old) { $("#dlg").close(); return; }
+  if (S.cats.some(c => c.id.toLowerCase() === id.toLowerCase() && c.id !== old)) return toast("Nama kategori sudah ada");
+  const btn = $("#fc-add"); if (btn) { btn.disabled = true; btn.textContent = "Menyimpan..."; }
+  try {
+    const inUse = S.products.filter(p => p.category === old);
+    for (let i = 0; i < inUse.length; i += 450) {
+      const b = writeBatch(db);
+      inUse.slice(i, i + 450).forEach(p => b.update(getDoc("products", p.id), { category: id }));
+      await b.commit();
+    }
+    const list = S.cats.map(c => c.id === old ? id : c.id);
+    await setDoc(doc(db, "meta", "categories"), { list }, { merge: true });
+    if (S.pfCat === old) S.pfCat = id;
+    if (S.cat === old) S.cat = id;
+    if (S.rC === old) S.rC = id;
+    if (S.fCat === old) S.fCat = id;
+    $("#dlg").close(); toast("Kategori diperbarui"); view();
+  } catch(e) { toast("Gagal: " + errMsg(e)); if (btn) { btn.disabled = false; btn.textContent = "Simpan"; } }
+}
+async function saveKategori(old = "") {
+  const id = $("#fc-name").value.trim();
+  if (!id || id.length > 40) return toast("Nama kategori wajib diisi (maks. 40 huruf)");
+  if (old) return renameKategori(old, id);
+  if (S.cats.some(c => c.id.toLowerCase() === id.toLowerCase())) return toast("Nama kategori sudah ada");
+  try { await setDoc(doc(db, "meta", "categories"), { list: arrayUnion(id) }, { merge: true }); $("#dlg").close(); toast("Ditambahkan"); view(); }
+  catch(e) { toast("Gagal: " + errMsg(e)); }
+}
+function delKategori(id) {
+  const inUse = S.products.filter(p => p.category === id);
+  customConfirm(`Hapus kategori ${id}?` + (inUse.length ? ` ${inUse.length} produk akan menjadi tanpa kategori.` : ""), async () => {
+    try {
+      const b = writeBatch(db);
+      inUse.forEach(p => b.update(getDoc("products", p.id), { category: "" }));
+      b.set(doc(db, "meta", "categories"), { list: arrayRemove(id) }, { merge: true });
+      await b.commit();
+      if (S.pfCat === id) S.pfCat = "Semua";
+      if (S.cat === id) S.cat = "Semua";
+      toast("Dihapus"); view();
+    } catch(e) { toast("Gagal: " + errMsg(e)); }
+  });
+}
+
+// ---------- Diskon & Promo (di dalam Pengaturan) ----------
+function promoDesc(p) {
+  const m = p.min ? ` · min. belanja ${rp(p.min)}` : "";
+  if (p.type === "persen") return `Potongan ${p.value}%${m}`;
+  if (p.type === "bundle") return "Bundling: " + (p.items || []).map(i => `${i.qty}× ${(S.products.find(x => x.id === i.id) || {}).name || "(produk dihapus)"}`).join(" + ") + ` = ${rp(p.value)}`;
+  return `Potongan ${rp(p.value)}${m}`;
+}
+function rSetDiskon() {
+  $("#set-content").innerHTML = `<div class="panel">
+    <div class="row" style="margin-bottom:16px"><h3 style="margin:0">Diskon & Promo</h3><button class="btn pri" data-newpromo="1">+ Promo Baru</button></div>
+    ${S.promos.length ? S.promos.map(p => `<div class="row" style="padding:12px; border:1px solid var(--line); border-radius:8px; margin-bottom:8px; gap:12px; flex-wrap:wrap">
+      <div style="min-width:0"><b>${esc(p.name)}</b> <span class="tag">${p.active === false ? "nonaktif" : "aktif"}</span><div style="color:var(--mute); font-size:13px">${esc(promoDesc(p))}</div></div>
+      <div class="toolbar"><button class="btn sm" data-promoact="${esc(p.id)}">${p.active === false ? "Aktifkan" : "Nonaktifkan"}</button><button class="btn sm" data-editpromo="${esc(p.id)}">Edit</button><button class="btn sm del" data-delpromo="${esc(p.id)}">Hapus</button></div></div>`).join("") : `<div class="empty">Belum ada promo.</div>`}
+    <p style="font-size:12px; color:var(--mute); margin:12px 0 0">Promo aktif muncul sebagai pilihan di keranjang kasir. Satu transaksi memakai satu promo.</p></div>`;
+}
+async function savePromos(list) {
+  try { await setDoc(doc(db, "meta", "promos"), { list }); S.promos = list; toast("Promo disimpan"); if (S.tab === "pengaturan" && S.setTab === "diskon") rSetDiskon(); }
+  catch(e) { toast("Gagal: " + errMsg(e)); }
+}
+function pmRow(it = {}) {
+  return `<div class="row pm-row" style="gap:8px; margin-bottom:8px"><select class="pm-pid" style="flex:1; min-width:0">${S.products.map(p => `<option value="${esc(p.id)}" ${p.id === it.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select><input class="pm-q" type="number" min="1" value="${it.qty || 1}" style="width:70px"><button class="btn sm del" data-pbrm="1">✕</button></div>`;
+}
+function pmAddRow() { $("#pm-rows").insertAdjacentHTML("beforeend", pmRow()); }
+function pmSync() {
+  const t = $("#pm-type").value;
+  $("#pm-bundle").style.display = t === "bundle" ? "block" : "none";
+  $("#pm-minw").style.display = t === "bundle" ? "none" : "block";
+  $("#pm-vl").textContent = t === "persen" ? "Besar potongan (%)" : t === "bundle" ? "Harga paket (Rp)" : "Besar potongan (Rp)";
+}
+function openPromoForm(id) {
+  const p = S.promos.find(x => x.id === id) || { type: "nominal", active: true, items: [] };
+  modal(`<h2>${id ? "Edit Promo" : "Promo Baru"}</h2>
+    <div class="form-group"><label>Nama promo</label><input id="pm-name" value="${esc(p.name || "")}"></div>
+    <div class="form-group"><label>Jenis</label><select id="pm-type">${[["nominal", "Potongan harga (Rp)"], ["persen", "Potongan persen (%)"], ["bundle", "Bundling (harga paket)"]].map(([k, l]) => `<option value="${k}" ${p.type === k ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+    <div id="pm-bundle" style="display:none"><label>Produk dalam paket (jumlah per paket)</label><div id="pm-rows">${(p.items || []).map(i => pmRow(i)).join("")}</div><button class="btn sm" data-pbadd="1" style="margin-bottom:16px">+ Produk</button></div>
+    <div class="form-group"><label id="pm-vl"></label><input id="pm-val" type="number" min="0" value="${p.value || ""}"></div>
+    <div class="form-group" id="pm-minw"><label>Minimal belanja (Rp, opsional)</label><input id="pm-min" type="number" min="0" value="${p.min || ""}"></div>
+    <div class="dlg-actions"><button class="btn" data-close="1">Batal</button><button class="btn pri" id="pm-save" data-pid="${esc(id)}">Simpan</button></div>`);
+  if (!(p.items || []).length) pmAddRow();
+  pmSync();
+}
+function savePromoForm(id) {
+  const name = $("#pm-name").value.trim(), type = $("#pm-type").value, value = +$("#pm-val").value || 0, min = +$("#pm-min").value || 0;
+  if (!name || value <= 0) return toast("Nama promo dan besar potongan wajib diisi");
+  if (type === "persen" && value > 100) return toast("Persen maksimal 100");
+  let items = [];
+  if (type === "bundle") {
+    const m = {};
+    document.querySelectorAll(".pm-row").forEach(r => { const pid = r.querySelector(".pm-pid").value, q = Math.max(1, Math.round(+r.querySelector(".pm-q").value || 1)); if (pid) m[pid] = (m[pid] || 0) + q; });
+    items = Object.entries(m).map(([pid, qty]) => ({ id: pid, qty }));
+    if (!items.length) return toast("Pilih minimal 1 produk");
+  }
+  const old = S.promos.find(x => x.id === id);
+  const np = { id: id || "P" + Date.now().toString(36), name, type, value, min: type === "bundle" ? 0 : min, items, active: old ? old.active !== false : true };
+  savePromos(id ? S.promos.map(x => x.id === id ? np : x) : [...S.promos, np]);
+  $("#dlg").close();
+}
+
+// ---------- Cabang ----------
+function rSetCabang() {
+  $("#set-content").innerHTML = `
+    <div class="panel" style="max-width:800px">
+      <div class="row" style="margin-bottom:16px"><h3 style="margin:0">Daftar Cabang</h3><button class="btn pri" data-newbr="1">+ Tambah Cabang</button></div>
+      <div class="wrap"><table><thead><tr><th>Nama Cabang</th><th>Alamat</th><th>Kode</th><th>Status</th><th>Aksi</th></tr></thead><tbody>
+        ${S.branches.map(b => `<tr><td><b>${esc(b.name)}</b></td><td style="min-width:160px; color:${b.address ? "inherit" : "var(--mute)"}">${esc(b.address || "belum diisi")}</td><td>${esc(b.key)}</td><td>${b.active === false ? "Nonaktif" : "Aktif"}</td>
+          <td><button class="btn sm" data-editbr="${esc(b.key)}">Edit</button></td></tr>`).join("")}
+      </tbody></table></div>
+      <p style="font-size:12px; color:var(--mute); margin-top:12px">Kode cabang tidak bisa diubah agar data transaksi tetap terhubung. Cabang nonaktif tidak muncul saat memilih cabang di login, tetapi datanya tetap tersimpan.</p>
+    </div>`;
+}
+function openBranchForm(key) {
+  const b = key ? S.branches.find(x => x.key === key) : { name: "", active: true };
+  if (!b) return;
+  modal(`<h2>${key ? "Edit Cabang" : "Tambah Cabang"}</h2>
+    <div class="form-group"><label>Nama Cabang</label><input id="fb-name" value="${esc(b.name)}"></div>
+    <div class="form-group"><label>Alamat Cabang (tampil di struk)</label><textarea id="fb-addr" maxlength="200" placeholder="Jl. ..., Kota">${esc(b.address || "")}</textarea></div>
+    <label class="chk"><input type="checkbox" id="fb-active" ${b.active === false ? "" : "checked"}> Cabang aktif</label>
+    <div class="dlg-actions"><button class="btn" data-close="1">Batal</button><button class="btn pri" id="fb-save" data-key="${esc(key || "")}">Simpan</button></div>`);
+}
+async function saveBranch(key) {
+  const name = $("#fb-name").value.trim(), active = $("#fb-active").checked, address = $("#fb-addr").value.trim();
+  if (!name) return toast("Nama cabang wajib diisi");
+  if (S.branches.some(b => b.name.toLowerCase() === name.toLowerCase() && b.key !== key)) return toast("Nama cabang sudah dipakai");
+  let list;
+  if (key) list = S.branches.map(b => b.key === key ? { ...b, name, active, address } : b);
+  else {
+    let k = name.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 12) || "cabang", n = 1, base = k;
+    while (S.branches.some(b => b.key === k)) k = base + (++n);
+    list = [...S.branches, { key: k, name, active, address }];
+  }
+  if (!list.some(b => b.active !== false)) return toast("Minimal satu cabang harus aktif");
+  try { await setDoc(doc(db, "meta", "branches"), { list }); S.branches = list; $("#dlg").close(); toast("Tersimpan"); view(); }
+  catch(e) { toast("Gagal: " + errMsg(e)); }
+}
+
+// ---------- Role ----------
+function rSetRole() {
+  const rows = Object.entries(S.roles);
+  $("#set-content").innerHTML = `
+    <div class="panel" style="max-width:800px">
+      <div class="row" style="margin-bottom:16px"><h3 style="margin:0">Role & Hak Akses</h3><button class="btn pri" data-newrole="1">+ Tambah Role</button></div>
+      <div class="wrap"><table><thead><tr><th>Role</th><th>Akses Aktif</th><th>Aksi</th></tr></thead><tbody>
+        <tr><td><b>Admin</b> <span class="tag">Google</span></td><td>Semua akses (tidak dapat diubah). Akun Google ${esc(adminEmail)} selalu admin; akun lain bisa dijadikan admin lewat Akun Staff.</td><td></td></tr>
+        ${rows.map(([id, r]) => `<tr><td><b>${esc(r.name)}</b><br><small style="color:var(--mute)">${esc(id)}</small></td>
+          <td>${PERMS.filter(([k]) => r.perms && r.perms[k]).map(([, l]) => esc(l)).join(", ") || "<i>Tidak ada</i>"}</td>
+          <td><button class="btn sm" data-editrole="${esc(id)}">Edit</button></td></tr>`).join("")}
+      </tbody></table></div>
+    </div>`;
+}
+function openRoleForm(id) {
+  const r = id ? S.roles[id] : { name: "", perms: {} };
+  if (!r) return;
+  modal(`<h2>${id ? "Edit Role" : "Tambah Role"}</h2>
+    <div class="form-group"><label>Nama Role</label><input id="fr-name" value="${esc(r.name)}" maxlength="30"></div>
+    <label>Hak akses (centang = aktif)</label>
+    <div style="border:1px solid var(--line); border-radius:8px; padding:6px 12px">
+      ${PERMS.map(([k, l]) => `<label class="chk"><input type="checkbox" data-perm="${k}" ${r.perms && r.perms[k] ? "checked" : ""}> ${esc(l)}</label>`).join("")}
+    </div>
+    <div class="dlg-actions"><button class="btn" data-close="1">Batal</button><button class="btn pri" id="fr-save" data-rid="${esc(id || "")}">Simpan</button></div>`, true);
+}
+async function saveRole(id) {
+  const name = $("#fr-name").value.trim();
+  if (!name) return toast("Nama role wajib diisi");
+  if (Object.entries(S.roles).some(([k, r]) => k !== id && r.name.toLowerCase() === name.toLowerCase()) || name.toLowerCase() === "admin") return toast("Nama role sudah dipakai");
+  const perms = {}; document.querySelectorAll("#dlg [data-perm]").forEach(c => perms[c.dataset.perm] = c.checked);
+  if (!id) {
+    let k = name.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 20) || "role", n = 1, base = k;
+    while (k === "admin" || S.roles[k]) k = base + (++n);
+    id = k;
+  }
+  try {
+    await setDoc(doc(db, "meta", "roles"), { map: { [id]: { name, perms } } }, { merge: true });
+    S.roles = { ...S.roles, [id]: { name, perms } };
+    $("#dlg").close(); toast("Tersimpan"); nav(); view();
+  } catch(e) { toast("Gagal: " + errMsg(e)); }
+}
+
+// ---------- Staff ----------
+function rSetStaff() {
+  const { items, pager } = paginate(S.staff, "sstaff");
+  $("#set-content").innerHTML = `
+    <div class="panel" style="max-width:900px">
+      <div class="row" style="margin-bottom:16px"><h3 style="margin:0">Daftar Akun</h3><button class="btn pri" data-newstaff="1">+ Tambah Akun</button></div>
+      <div class="wrap"><table>
+        <thead><tr><th>Username</th><th>Nama</th><th>Role</th><th>Cabang</th><th>Status</th><th>Aksi</th></tr></thead>
+        <tbody>
+          ${items.map(s => { const me = s.id === S.me.uid; return `
+            <tr><td><b>${esc(s.username)}</b>${me ? " (Anda)" : ""}</td><td>${esc(s.nama || "-")}</td>
+              <td><span class="tag" style="background:${s.role === "admin" ? "var(--acc)" : "var(--soft)"}">${esc(roleName(s.role))}</span></td>
+              <td>${s.role === "admin" ? "Semua" : (s.branches || []).map(brName).join(", ") || "<i>belum ada</i>"}</td>
+              <td>${s.active === false ? "Nonaktif" : "Aktif"}</td>
+              <td><button class="btn sm" data-editstaff="${esc(s.id)}">Edit</button>${me ? "" : ` <button class="btn sm del" data-delstaff="${esc(s.id)}">Hapus</button>`}</td></tr>`; }).join("") || `<tr><td colspan="6" class="empty">Memuat…</td></tr>`}
+        </tbody></table></div>
+      ${pager}
+      <p style="font-size:12px; color:var(--mute); margin:12px 0 0">Password tidak disimpan di database dan tidak bisa dilihat kembali. Untuk mengganti password, hapus akunnya di Firebase Console (Authentication) lalu buat ulang di sini.</p>
+    </div>`;
+}
+function roleOptions(sel) {
+  return [["admin", "Admin"], ...Object.entries(S.roles).map(([k, r]) => [k, r.name])].map(([k, n]) => `<option value="${esc(k)}" ${sel === k ? "selected" : ""}>${esc(n)}</option>`).join("");
+}
+function openStaffForm(id) {
+  const s = id ? S.staff.find(x => x.id === id) : { username: "", nama: "", role: "kasir", active: true };
+  if (!s) return;
+  const me = id && id === S.me.uid;
+  modal(`<h2>${id ? "Edit Akun" : "Tambah Akun"}</h2>
+    <div class="form-group"><label>Username ${id ? "(tidak bisa diubah)" : "(huruf kecil/angka)"}</label><input id="fs-user" autocomplete="off" value="${esc(s.username)}" ${id ? "disabled" : ""}></div>
+    <div class="form-group"><label>Nama Lengkap (opsional)</label><input id="fs-nama" value="${esc(s.nama || "")}"></div>
+    ${id ? "" : `<div class="form-group"><label>Password (min. 6 karakter)</label><input id="fs-pass" type="password" autocomplete="new-password"></div>`}
+    <div class="form-group"><label>Role</label><select id="fs-role" ${me ? "disabled" : ""}>${roleOptions(s.role)}</select></div>
+    <div class="form-group"><label>Cabang yang boleh diakses</label><div style="border:1px solid var(--line); border-radius:8px; padding:6px 12px">${S.branches.map(b => `<label class="chk"><input type="checkbox" data-sbr="${esc(b.key)}" ${(s.branches || []).includes(b.key) ? "checked" : ""}> ${esc(b.name)}</label>`).join("")}</div><small style="color:var(--mute)">Dipakai database untuk membatasi data. Admin dan role dengan akses "semua cabang" tidak dibatasi.</small></div>
+    ${id ? `<label class="chk"><input type="checkbox" id="fs-active" ${s.active === false ? "" : "checked"} ${me ? "disabled" : ""}> Akun aktif</label>` : ""}
+    <div class="dlg-actions"><button class="btn" data-close="1">Batal</button><button class="btn pri" id="fs-save" data-sid="${esc(id || "")}">${id ? "Simpan" : "Buat Akun"}</button></div>`);
+}
+async function saveStaff(id) {
+  const nama = $("#fs-nama").value.trim(), role = $("#fs-role").value, branches = [...document.querySelectorAll("#dlg [data-sbr]")].filter(c => c.checked).map(c => c.dataset.sbr);
+  if (id) {
+    const patch = { nama, branches }; if (id !== S.me.uid) { patch.role = role; patch.active = $("#fs-active").checked; }
+    try {
+      await setDoc(getDoc("users", id), patch, { merge: true });
+      if (id === S.me.uid) {
+        S.me.nama = nama;
+        S.me.displayName = nama || S.me.username;
+        $("#who-name").textContent = S.me.displayName;
+        $("#who-name").title = S.me.displayName;
+      }
+      $("#dlg").close(); toast("Akun diperbarui"); loadStaff();
+    } catch(e) { toast("Gagal: " + errMsg(e)); }
+    return;
+  }
+  const username = $("#fs-user").value.trim().toLowerCase(), password = $("#fs-pass").value;
+  if (!/^[a-z0-9._-]{3,20}$/.test(username)) return toast("Username 3-20 karakter: huruf kecil, angka, titik, strip");
+  if (password.length < 6) return toast("Password minimal 6 karakter");
+  let secAuth;
+  try {
+    secAuth = getAuth(initializeApp(firebaseConfig, "sec" + Date.now()));
+    const cr = await createUserWithEmailAndPassword(secAuth, username + "@" + emailDomain, password);
+    await setDoc(getDoc("users", cr.user.uid), { username, nama, role, branches, active: true });
+    $("#dlg").close(); toast("Akun dibuat"); await loadStaff();
+  } catch(e) { toast(e.code === "auth/email-already-in-use" ? "Username sudah dipakai" : "Gagal: " + errMsg(e)); }
+  finally { if (secAuth) signOut(secAuth).catch(() => {}); }
+}
+function delStaff(id) {
+  const s = S.staff.find(x => x.id === id);
+  if (!s || id === S.me.uid) return;
+  customConfirm(`Hapus akun ${s.username}? Akun ini tidak bisa login lagi. Riwayat transaksi yang pernah dibuat akun ini tetap tersimpan.`, async () => {
+    try { await deleteDoc(getDoc("users", id)); toast("Dihapus"); loadStaff(); } catch(e) { toast("Gagal: " + errMsg(e)); }
+  });
+}
+
+// ---------- Template struk ----------
+function rSetStruk() {
+  const t = S.receipt;
+  $("#set-content").innerHTML = `
+    <div class="pos" style="grid-template-columns:1fr 360px">
+      <div class="panel">
+        <h3 style="margin-top:0">Template Struk</h3>
+        <div class="form-group"><label>Judul / Nama Toko</label><input id="rc-title" value="${esc(t.title)}"></div>
+        <div class="form-group"><label>Alamat / Info Toko (di bawah judul)</label><textarea id="rc-sub" placeholder="Alamat, telepon, Instagram...">${esc(t.sub)}</textarea></div>
+        <div class="form-group"><label>Teks Penutup</label><textarea id="rc-footer">${esc(t.footer)}</textarea></div>
+        <div class="form-group"><label>Lebar Kertas (cetak)</label>
+          <select id="rc-paper"><option value="58" ${t.paper === "58" ? "selected" : ""}>58 mm</option><option value="80" ${t.paper === "80" ? "selected" : ""}>80 mm</option></select></div>
+        <label>Tampilkan pada struk</label>
+        <div style="border:1px solid var(--line); border-radius:8px; padding:6px 12px; margin-bottom:16px">
+          ${RC_TOGGLES.map(([k, l]) => `<label class="chk"><input type="checkbox" id="rc-${k}" ${t[k] ? "checked" : ""}> ${esc(l)}</label>`).join("")}
+        </div>
+        <div style="display:flex; gap:10px"><button class="btn pri" id="rc-save">Simpan Template</button><button class="btn" id="rc-reset">Kembalikan Default</button></div>
+      </div>
+      <div class="panel"><h3 style="margin-top:0">Pratinjau</h3><div class="rc-box" id="rc-prev"></div></div>
+    </div>`;
+  updRcPrev();
+}
+function readRc() {
+  const t = { title: $("#rc-title").value, sub: $("#rc-sub").value, footer: $("#rc-footer").value, paper: $("#rc-paper").value };
+  RC_TOGGLES.forEach(([k]) => t[k] = $("#rc-" + k).checked);
+  return t;
+}
+function updRcPrev() {
+  const e = $("#rc-prev"); if (!e) return;
+  e.innerHTML = receiptHTML({ id: "INV261101-AB12", ts: Date.now(), branch: S.me.branch, bk: S.me.bk, by: S.me.displayName || S.me.username, member: { name: "Nama Pelanggan", phone: "08123456789" },
+    items: [{ name: "Parfum Contoh A", price: 75000, qty: 2 }, { name: "Parfum Contoh B", price: 50000, qty: 1 }], discount: 10000, total: 190000, method: "Tunai", paid: 200000, change: 10000 }, readRc());
+}
+async function saveRc() {
+  const t = readRc();
+  if (!t.title.trim()) return toast("Judul struk wajib diisi");
+  try { await setDoc(doc(db, "meta", "receipt"), t); S.receipt = { ...DEF_RECEIPT, ...t }; toast("Template struk disimpan"); }
+  catch(e) { toast("Gagal: " + errMsg(e)); }
+}
+
+// ---------- Profil Toko ----------
+function rSetProfil() {
+  $("#set-content").innerHTML = `<div class="panel" style="max-width:560px">
+    <h3 style="margin-top:0">Gambar Profil Toko</h3>
+    <p style="color:var(--mute)">Tampil di pojok kiri atas panel menu dan layar loading awal. Gambar tampil sesuai proporsi aslinya dan ikut mengecil saat panel menu diperkecil.</p>
+    <div style="margin:16px 0">${S.logo ? `<img src="${esc(S.logo)}" alt="" style="max-width:240px; max-height:160px; width:auto; height:auto; object-fit:contain; background:#000; padding:10px; border-radius:12px; border:1px solid var(--line)">` : `<div class="empty">Belum ada gambar.</div>`}</div>
+    <div class="form-group"><label>Unggah gambar (PNG / JPG)</label><input type="file" id="lg-file" accept="image/*"></div>
+    ${S.logo ? `<button class="btn del" id="lg-del">Hapus gambar</button>` : ""}</div>`;
+}
+function fileToLogo(file) {
+  return new Promise((res, rej) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const MAX = 480, k = Math.min(1, MAX / Math.max(img.width, img.height)), w = Math.max(1, Math.round(img.width * k)), h = Math.max(1, Math.round(img.height * k));
+      const c = document.createElement("canvas"); c.width = w; c.height = h; c.getContext("2d").drawImage(img, 0, 0, w, h);
+      URL.revokeObjectURL(url);
+      let d = c.toDataURL("image/png");
+      if (d.length > 700000) d = c.toDataURL("image/webp", 0.85);
+      res(d);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error("Gambar tidak dapat dibaca")); };
+    img.src = url;
+  });
+}
+async function uploadLogo(f) {
+  try {
+    const data = await fileToLogo(f);
+    await setDoc(doc(db, "meta", "shop"), { logo: data });
+    S.logo = data;
+    try { localStorage.setItem("ps_logo_cache", data); } catch {}
+    applyLogo(); toast("Gambar profil toko disimpan"); rSetProfil();
+  } catch(e) { toast("Gagal: " + errMsg(e)); }
+}
+
+// ==========================================
+// EXPORT (Excel): laporan, riwayat, pelanggan
+// ==========================================
+const fmtDT = ms => { const d = new Date(ms); return dkey(ms) + " " + [d.getHours(), d.getMinutes(), d.getSeconds()].map(n => String(n).padStart(2, "0")).join(":"); };
+const brName = k => (S.branches.find(b => b.key === k) || {}).name || k;
+function addSheet(X, wb, name, rows, empty) {
+  const ws = X.utils.json_to_sheet(rows.length ? rows : [empty]);
+  ws["!cols"] = Object.keys(rows[0] || empty).map(k => ({ wch: Math.max(11, Math.min(34, String(k).length + 6)) }));
+  X.utils.book_append_sheet(wb, ws, name);
+}
+async function exportLaporan() {
+  if (!S.daily) return toast("Data belum dimuat");
+  try {
+    const X = await xl(), R = reportCalc(), wb = X.utils.book_new(), [f, t] = getRange(S.all ? S.vRange : "hari");
+    const per = (S.all ? (S.vRange === "custom" ? "Rentang Tanggal" : (RANGES.find(r => r[0] === S.vRange) || ["", ""])[1]) : "Hari ini") + " (" + dkey(f) + " s/d " + dkey(t - 864e5) + ")";
+    const ring = [["Laporan Penjualan", "PARFUM SARJANA"], ["Periode", per], ["Cabang", S.all ? (S.fBranch === "Semua" ? "Semua Cabang" : S.fBranch) : S.me.branch],
+      ["Kasir", S.fKasir], ["Kategori", S.fCat], ["Cari Produk", S.fProd || "-"], ["Diekspor", new Date().toLocaleString("id-ID")], [],
+      [R.itemFilter ? "Pendapatan Kotor" : "Pendapatan Bersih", R.totalRev], ["Total Transaksi", R.itemFilter ? "-" : R.count], ["Produk Terjual", R.totalItems]];
+    const ws = X.utils.aoa_to_sheet(ring); ws["!cols"] = [{ wch: 22 }, { wch: 40 }]; X.utils.book_append_sheet(wb, ws, "Ringkasan");
+    addSheet(X, wb, "Produk Terjual", R.all.map(([n, v], i) => ({ No: i + 1, Produk: n, Terjual: v.q, Pendapatan: v.r })), { No: "", Produk: "", Terjual: "", Pendapatan: "" });
+    addSheet(X, wb, "Metode Bayar", R.methods.map(([m, v]) => ({ Metode: m, Pendapatan: v })), { Metode: "", Pendapatan: "" });
+    const hari = R.docs.map(x => {
+      let rev = x.revenue || 0, q = x.qty || 0, c = x.count || 0;
+      if (R.itemFilter) { rev = 0; q = 0; c = "-"; Object.values(x.prod || {}).forEach(p => { if (okItem(p)) { rev += p.r; q += p.q; } }); }
+      return { Tanggal: x.day, Cabang: brName(x.bk), Kasir: x.by, Transaksi: c, "Produk Terjual": q, Pendapatan: rev };
+    }).sort((a, b) => a.Tanggal.localeCompare(b.Tanggal));
+    addSheet(X, wb, "Harian", hari, { Tanggal: "", Cabang: "", Kasir: "", Transaksi: "", "Produk Terjual": "", Pendapatan: "" });
+    X.writeFile(wb, `laporan-${dkey(f)}_${dkey(t - 864e5)}.xlsx`); toast("Laporan diekspor");
+  } catch (e) { toast("Gagal ekspor: " + errMsg(e)); }
+}
+async function exportRiwayat() {
+  if (!S.sales) return toast("Data belum dimuat");
+  const list = filteredSales(); if (!list.length) return toast("Tidak ada transaksi untuk diekspor");
+  try {
+    const X = await xl(), wb = X.utils.book_new(), [f, t] = getRange(S.all ? S.vRange : "hari");
+    addSheet(X, wb, "Transaksi", list.map(s => ({ Invoice: s.id, Waktu: fmtDT(s.ts), Cabang: s.branch, Kasir: s.by, Pelanggan: s.member ? s.member.name : "", "No. WhatsApp": s.member ? s.member.phone || "" : "", Metode: s.method, "Jumlah Item": s.items.reduce((a, i) => a + i.qty, 0), Diskon: s.discount || 0, Total: s.total, Bayar: s.paid, Kembalian: s.change, Catatan: s.items.some(i => i.note) ? "stok minus" : "" })));
+    addSheet(X, wb, "Detail Item", list.flatMap(s => s.items.map(i => ({ Invoice: s.id, Waktu: fmtDT(s.ts), Cabang: s.branch, Kasir: s.by, Produk: i.name, Kategori: i.c || "", Harga: i.price, Qty: i.qty, "Total Item": i.price * i.qty }))));
+    X.writeFile(wb, `riwayat-${dkey(f)}_${dkey(t - 864e5)}.xlsx`); toast(list.length + " transaksi diekspor");
+  } catch (e) { toast("Gagal ekspor: " + errMsg(e)); }
+}
+const purchaseRows = (s, m) => (s.items || []).map(i => ({ Invoice: s.id, Waktu: fmtDT(s.ts), "No. WhatsApp": m.phone || m.id, Pelanggan: m.name || "", Cabang: s.branch || "", "Kode Cabang": s.bk || bkOf(s) || "", Kasir: s.by || "", Metode: s.method || "", Produk: i.name, "ID Produk": i.id || "", Kategori: i.c || "", Harga: i.price, Qty: i.qty, "Diskon Invoice": s.discount || 0, "Total Invoice": s.total, Bayar: s.paid, Kembalian: s.change }));
+const HEMPTY = { Invoice: "", Waktu: "", "No. WhatsApp": "", Pelanggan: "", Cabang: "", "Kode Cabang": "", Kasir: "", Metode: "", Produk: "", "ID Produk": "", Kategori: "", Harga: "", Qty: "", "Diskon Invoice": "", "Total Invoice": "", Bayar: "", Kembalian: "" };
+async function exportMembers() {
+  try {
+    const X = await xl(), list = (S.pSearch.trim() ? S.members : await allMembers()).slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    if (!list.length) return toast("Belum ada pelanggan");
+    const wb = X.utils.book_new(), hist = [], todo = list.filter(m => (m.visits || 0) > 0); let done = 0, i = 0;
+    toast("Mengambil riwayat pesanan…");
+    await Promise.all(Array.from({ length: Math.min(8, todo.length) }, async () => {
+      while (i < todo.length) {
+        const m = todo[i++], sn = await getDocs(query(collection(db, "members", m.id, "purchases"), orderBy("ts", "desc")));
+        sn.docs.forEach(d => hist.push(...purchaseRows({ ...d.data(), id: d.id, ts: d.data().ts.toMillis() }, m)));
+        if (++done % 10 === 0) toast(`Mengambil riwayat… ${done}/${todo.length}`);
+      }
+    }));
+    addSheet(X, wb, "Pelanggan", list.map(m => ({ "No. WhatsApp": m.phone || m.id, Nama: m.name, "Total Belanja": m.spend || 0, "Jumlah Transaksi": m.visits || 0 })));
+    addSheet(X, wb, "Riwayat Pesanan", hist, HEMPTY);
+    X.writeFile(wb, "pelanggan-" + dkey(Date.now()) + ".xlsx"); toast(`${list.length} pelanggan, ${new Set(hist.map(h => h.Invoice)).size} transaksi diekspor`);
+  } catch (e) { toast("Gagal ekspor: " + errMsg(e)); }
+}
+async function exportMemberHistory() {
+  const m = S.viewMember; if (!m || !S.purchases) return toast("Riwayat belum dimuat");
+  const f = S.hf, from = f.from ? new Date(f.from + "T00:00:00").getTime() : 0, to = f.to ? new Date(f.to + "T00:00:00").getTime() + 864e5 : Infinity, pq = f.prod.trim().toLowerCase();
+  const list = S.purchases.filter(s => s.ts >= from && s.ts < to && (!pq || s.items.some(i => String(i.name).toLowerCase().includes(pq))));
+  try { const X = await xl(), wb = X.utils.book_new(); addSheet(X, wb, "Riwayat Pesanan", list.flatMap(s => purchaseRows(s, m)), HEMPTY); X.writeFile(wb, `riwayat-${String(m.name).replace(/\W+/g, "-")}-${dkey(Date.now())}.xlsx`); toast(list.length + " transaksi diekspor"); }
+  catch (e) { toast("Gagal ekspor: " + errMsg(e)); }
+}
+
+// ==========================================
+// VIEW: STOK
+// ==========================================
+const stkBrs = () => S.all ? S.branches.filter(b => b.active !== false) : S.branches.filter(b => b.key === S.me.bk);
+const KAT = { penjualan: "Penjualan", penyesuaian: "Penyesuaian", opname: "Stok Opname" };
+const KATSTYLE = { penjualan: "background:#dbeafe; color:#1e40af", penyesuaian: "", opname: "background:#fef3c7; color:#92400e" };
+const katOf = x => x.cat || "penyesuaian";
+const SRC = { manual: "", massal: "massal", migrasi: "migrasi" };
+function stkInit() { if (!S.stk.from) { S.stk.from = dkey(Date.now() - 29 * 864e5); S.stk.to = dkey(Date.now()); } if (!S.all) S.stk.br = S.me.bk; }
+function vStok() {
+  stkInit();
+  const st = S.stk, adm = can("stok_kelola");
+  const brSel = S.all ? `<div class="form-group" style="margin:0"><label>Cabang</label><select id="sk-br"><option value="Semua">Semua Cabang</option>${S.branches.map(b => `<option value="${esc(b.key)}" ${st.br === b.key ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select></div>` : "";
+  const nLeg = S.admin ? S.products.filter(p => typeof p.stock === "number").length : 0;
+  $("#view").innerHTML = `
+    <div class="panel">
+      <h2>Riwayat Stok ${S.all ? "" : "— " + esc(S.me.branch)}</h2>
+      <div class="toolbar" style="margin-bottom:14px">
+        <button class="btn pri" data-stkadd="in">＋ Stok Masuk</button><button class="btn" data-stkadd="out">－ Stok Keluar</button><button class="btn" data-opname="1">📋 Opname</button>
+        ${adm ? `<button class="btn" data-stkexp="1">⬇ Ekspor</button>` : ""}
+      </div>
+      ${nLeg ? `<div class="filterbox" style="border-color:var(--warn)"><b>${nLeg} produk masih memakai stok lama (belum dipisah per cabang).</b>
+        <div style="color:var(--mute); margin:4px 0 10px">Migrasikan sekali agar stok lama masuk ke salah satu cabang.</div><button class="btn pri sm" data-stkmig="1">Migrasikan stok lama</button></div>` : ""}
+      <div class="filterbox"><div class="form-row" style="flex-wrap:wrap">
+        <div class="form-group" style="margin:0"><label>Dari tanggal</label><input type="date" id="sk-from" value="${esc(st.from)}"></div>
+        <div class="form-group" style="margin:0"><label>Sampai tanggal</label><input type="date" id="sk-to" value="${esc(st.to)}"></div>
+        ${brSel}
+        <div class="form-group" style="margin:0"><label>Produk</label><input id="sk-prod" list="sk-pl" placeholder="Nama / SKU..." value="${esc(st.prod)}"></div>
+        <div class="form-group" style="margin:0"><label>Jenis</label><select id="sk-type"><option value="">Semua</option><option value="in" ${st.type === "in" ? "selected" : ""}>Masuk</option><option value="out" ${st.type === "out" ? "selected" : ""}>Keluar</option></select></div>
+        <div class="form-group" style="margin:0"><label>Kategori</label><select id="sk-kat"><option value="">Semua</option>${Object.entries(KAT).map(([k, l]) => `<option value="${k}" ${st.kat === k ? "selected" : ""}>${l}</option>`).join("")}</select></div></div>
+        <datalist id="sk-pl">${S.products.map(p => `<option value="${esc(p.name)}">`).join("")}</datalist></div>
+      <div id="sk-sum" style="color:var(--mute); margin-bottom:8px"></div>
+      <div class="wrap"><table><thead><tr><th>Waktu</th>${S.all ? "<th>Cabang</th>" : ""}<th>Produk</th><th>Kategori</th><th>Jenis</th><th class="n">Jumlah</th><th class="n">Stok</th><th>Oleh</th><th>Catatan</th></tr></thead><tbody id="sk-body"></tbody></table></div><div id="sk-pager"></div>
+    </div>`;
+  renderStkBody();
+}
+async function loadStock() {
+  stkInit();
+  const st = S.stk;
+  st.logs = null; view();
+  const f = new Date(st.from + "T00:00:00").getTime(), t = new Date(st.to + "T00:00:00").getTime() + 864e5;
+  if (isNaN(f) || isNaN(t) || t <= f) { toast("Rentang tanggal tidak valid"); st.logs = []; return view(); }
+  const keys = S.all ? (st.br && st.br !== "Semua" ? [st.br] : S.branches.map(b => b.key)) : [S.me.bk];
+  try {
+    const r = await Promise.all(keys.map(k => getDocs(query(collection(db, "branches", k, "stockLogs"), where("ts", ">=", ts(f)), where("ts", "<", ts(t)), orderBy("ts", "desc"), limit(1000)))));
+    st.logs = r.flatMap((sn, i) => sn.docs.map(d => ({ ...d.data(), id: d.id, bk: d.data().bk || keys[i], ts: d.data().ts.toMillis() }))).sort((a, b) => b.ts - a.ts);
+    S.pg.slog = 1;
+  } catch (e) { toast("Gagal memuat: " + errMsg(e)); st.logs = []; }
+  if (S.tab === "stok") view();
+}
+function stkFiltered() {
+  const st = S.stk, q = st.prod.trim().toLowerCase();
+  return (st.logs || []).filter(x => (!st.type || x.type === st.type) && (!st.kat || katOf(x) === st.kat) && (!q || (String(x.pname) + " " + (x.sku || "")).toLowerCase().includes(q)));
+}
+function renderStkBody() {
+  const body = $("#sk-body"); if (!body) return;
+  if (!S.stk.logs) { body.innerHTML = `<tr><td colspan="9" class="empty">Memuat…</td></tr>`; $("#sk-pager").innerHTML = ""; return; }
+  const list = stkFiltered(), { items, pager } = paginate(list, "slog");
+  const sum = t => list.filter(x => x.type === t).reduce((a, x) => a + x.qty, 0);
+  $("#sk-sum").textContent = `${list.length} catatan · Masuk +${sum("in")} · Keluar −${sum("out")}` + (S.stk.logs.length >= 1000 ? " (maks. 1000 terbaru per cabang, persempit tanggal)" : "");
+  body.innerHTML = items.length ? items.map(x => `<tr>
+    <td style="white-space:nowrap">${fmtDT(x.ts)}</td>${S.all ? `<td>${esc(brName(x.bk))}</td>` : ""}
+    <td><b>${esc(x.pname)}</b>${x.sku ? `<br><small style="color:var(--mute)">${esc(x.sku)}</small>` : ""}</td>
+    <td><span class="tag" style="${KATSTYLE[katOf(x)]}">${KAT[katOf(x)]}</span></td>
+    <td><span class="tag ${x.type === "out" && x.qty ? "bad" : ""}" style="${x.type === "in" ? "background:#dcfce7; color:#166534" : ""}">${!x.qty ? "Sesuai" : x.type === "in" ? "Masuk" : "Keluar"}</span></td>
+    <td class="n"><b>${x.qty ? (x.type === "in" ? "+" : "−") : ""}${x.qty}</b></td><td class="n">${x.before} → ${x.after}</td><td>${esc(x.by)}</td>
+    <td>${esc(x.note || "")}${SRC[x.src] ? ` <span class="tag">${SRC[x.src]}</span>` : ""}</td></tr>`).join("") : `<tr><td colspan="9" class="empty">Belum ada catatan stok pada filter ini.</td></tr>`;
+  $("#sk-pager").innerHTML = pager;
+}
+async function applyStock(entries, src = "manual") {
+  const now = Date.now(), by = S.me.displayName || S.me.username, run = new Map(), ops = [];
+  entries.forEach(e => {
+    const key = e.p.id + "|" + e.bk, before = run.has(key) ? run.get(key) : stockOf(e.p, e.bk);
+    const delta = e.type === "in" ? e.qty : e.type === "out" ? -e.qty : r2(e.qty - before);
+    if (!delta && e.cat !== "opname") return;
+    run.set(key, r2(before + delta)); ops.push({ e, before, delta });
+  });
+  for (let i = 0; i < ops.length; i += 200) {
+    const b = writeBatch(db);
+    ops.slice(i, i + 200).forEach((o, j) => {
+      const e = o.e, id = "S" + now + "-" + (i + j) + "-" + Math.random().toString(36).slice(2, 5);
+      if (o.delta || e.legacy) b.update(getDoc("products", e.p.id), { ["stockBy." + e.bk]: increment(o.delta), ...(e.legacy ? { stock: deleteField() } : {}) });
+      b.set(doc(db, "branches", e.bk, "stockLogs", id), { ts: ts(now), bk: e.bk, branch: brName(e.bk), pid: e.p.id, pname: e.p.name, sku: e.p.sku || "", type: o.delta > 0 ? "in" : "out", qty: Math.abs(o.delta), before: o.before, after: r2(o.before + o.delta), by, note: e.note || (e.type === "set" ? (e.cat === "opname" ? "Stok fisik hasil opname: " : "Atur stok menjadi ") + e.qty : ""), src, cat: e.cat || "penyesuaian" });
+    });
+    await b.commit();
+  }
+  return ops.length;
+}
+function openStockForm(type) {
+  const brs = stkBrs(); if (!brs.length) return toast("Tidak ada cabang aktif");
+  S.stk.ft = type; S.stk.fq = {};
+  modal(`<h2>Ubah Stok</h2>
+    <div class="seg" style="margin-bottom:14px"><button data-sft="in" aria-pressed="${type === "in"}">＋ Masuk</button><button data-sft="out" aria-pressed="${type === "out"}">－ Keluar</button></div>
+    <div class="form-group"><label>Cabang</label><select id="sf-br" ${brs.length < 2 ? "disabled" : ""}>${brs.map(b => `<option value="${esc(b.key)}" ${b.key === S.me.bk ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select></div>
+    <div class="form-group"><label>Produk & jumlah <span id="sf-cnt" style="font-weight:400"></span></label><input id="sf-q" placeholder="Cari nama / SKU..." autocomplete="off">
+      <div id="sf-list" class="wrap" style="max-height:42vh; overflow-y:auto; margin-top:6px"></div></div>
+    <div class="form-group"><label>Catatan (opsional, berlaku untuk semua produk)</label><input id="sf-note" maxlength="120" placeholder="mis. Restock supplier / rusak"></div>
+    <div class="dlg-actions"><button class="btn" data-close="1">Batal</button><button class="btn pri" id="sf-go">Simpan</button></div>`, true);
+  fillSf();
+}
+function cntSf() { const n = Object.values(S.stk.fq).filter(v => v > 0).length; $("#sf-cnt").textContent = n ? `(${n} produk dipilih)` : ""; }
+function fillSf() {
+  const q = ($("#sf-q").value || "").toLowerCase(), bk = $("#sf-br").value;
+  const l = S.products.filter(p => !q || (p.name + " " + (p.sku || "")).toLowerCase().includes(q)).slice(0, 300);
+  $("#sf-list").innerHTML = l.length ? `<table><tbody>${l.map(p => `<tr><td><b>${esc(p.name)}</b><br><small style="color:var(--mute)">${p.sku ? esc(p.sku) + " · " : ""}stok ${stockOf(p, bk)}</small></td>
+    <td style="width:100px"><input type="number" min="1" step="1" inputmode="numeric" data-sfq="${esc(p.id)}" value="${S.stk.fq[p.id] || ""}" placeholder="Jumlah" style="padding:8px"></td></tr>`).join("")}</tbody></table>` : `<div class="empty">Produk tidak ditemukan.</div>`;
+  cntSf();
+}
+async function saveStockForm() {
+  const bk = $("#sf-br").value, note = $("#sf-note").value.trim();
+  const ents = Object.entries(S.stk.fq).filter(([, v]) => v > 0).map(([id, v]) => ({ p: S.products.find(x => x.id === id), bk, type: S.stk.ft, qty: v, note })).filter(e => e.p);
+  if (!ents.length) return toast("Isi jumlah minimal satu produk");
+  const btn = $("#sf-go"); btn.disabled = true;
+  try { await applyStock(ents); $("#dlg").close(); toast(ents.length + " produk diperbarui"); if (S.tab === "stok") loadStock(); }
+  catch (e) { toast("Gagal: " + errMsg(e)); btn.disabled = false; }
+}
+function openMigrate() {
+  const n = S.products.filter(p => typeof p.stock === "number").length;
+  modal(`<h2>Migrasi Stok Lama</h2><p style="color:var(--mute); margin-top:-8px">Stok lama ${n} produk akan dipindahkan seluruhnya ke satu cabang (cabang lain mulai dari 0), lalu dicatat di riwayat. Atur ulang cabang lainnya lewat Edit Massal / Stok Masuk.</p>
+    <div class="form-group"><label>Cabang penerima stok lama</label><select id="mg-br">${S.branches.map(b => `<option value="${esc(b.key)}">${esc(b.name)}</option>`).join("")}</select></div>
+    <div class="dlg-actions"><button class="btn" data-close="1">Batal</button><button class="btn pri" id="mg-go">Migrasikan</button></div>`);
+}
+async function runMigrate() {
+  const bk = $("#mg-br").value, btn = $("#mg-go"); btn.disabled = true;
+  try {
+    await applyStock(S.products.filter(p => typeof p.stock === "number").map(p => ({ p, bk, type: "in", qty: p.stock, legacy: true, note: "Migrasi stok lama" })), "migrasi");
+    const zero = S.products.filter(p => p.stock === 0); const b = writeBatch(db); zero.forEach(p => b.update(getDoc("products", p.id), { stock: deleteField() })); if (zero.length) await b.commit();
+    $("#dlg").close(); toast("Migrasi selesai"); loadStock();
+  } catch (e) { toast("Gagal: " + errMsg(e)); btn.disabled = false; }
+}
+async function exportStock() {
+  const list = stkFiltered(); if (!list.length) return toast("Tidak ada riwayat untuk diekspor");
+  try {
+    const X = await xl(), wb = X.utils.book_new();
+    addSheet(X, wb, "Riwayat Stok", list.map(x => ({ Waktu: fmtDT(x.ts), Cabang: brName(x.bk), SKU: x.sku || "", Produk: x.pname, Kategori: KAT[katOf(x)], Jenis: !x.qty ? "Sesuai" : x.type === "in" ? "Masuk" : "Keluar", Jumlah: x.qty, "Stok Sebelum": x.before, "Stok Sesudah": x.after, Oleh: x.by, Catatan: x.note || "" })));
+    X.writeFile(wb, `riwayat-stok-${S.stk.from}_${S.stk.to}.xlsx`); toast(list.length + " catatan diekspor");
+  } catch (e) { toast("Gagal ekspor: " + errMsg(e)); }
+}
+
+// ==========================================
+// VIEW: STOK OPNAME
+// ==========================================
+const OP = { bk: "", q: "", cat: "Semua", vals: {}, note: "" };
+const r2 = n => Math.round(n * 100) / 100;
+const isBibit = p => !!p && +p.gPerMl > 0;
+function opReal(p) {
+  const raw = OP.vals[opBk() + "|" + p.id];
+  if (raw === undefined || raw === "" || isNaN(+raw)) return null;
+  if (isBibit(p)) return Math.max(0, Math.round(((+raw - (+p.bottleG || 0)) / +p.gPerMl) * 10) / 10);
+  return Math.round(+raw);
+}
+const opBk = () => (OP.bk && stkBrs().some(b => b.key === OP.bk) ? OP.bk : (stkBrs().find(b => b.key === S.me.bk) || stkBrs()[0] || {}).key);
+const opList = () => { const q = OP.q.trim().toLowerCase(); return S.products.filter(p => (OP.cat === "Semua" || (OP.cat === "Tanpa Kategori" ? !p.category : p.category === OP.cat)) && (!q || (p.name + " " + (p.sku || "")).toLowerCase().includes(q))); };
+function opDiff(p) { const v = opReal(p); return v === null ? null : r2(v - stockOf(p, opBk())); }
+function vOpname() {
+  const brs = stkBrs(), bk = opBk();
+  $("#view").innerHTML = `
+    <div class="panel">
+      <button class="btn sm" data-tab="stok" style="margin-bottom:12px">← Kembali ke Stok</button>
+      <h2>Stok Opname ${S.all ? "" : "— " + esc(S.me.branch)}</h2>
+      <p style="color:var(--mute); margin-top:-8px">Isi stok real hasil hitung. Untuk produk bibit, isi berat timbangan (gram): sistem otomatis mengurangi berat botol dan mengubahnya ke ml. Selisih dihitung otomatis terhadap stok di sistem. Produk yang dikosongkan dilewati. Saat disimpan, stok di sistem diganti dengan stok real dan tercatat di Riwayat Stok.</p>
+      <div class="filterbox"><div class="form-row" style="flex-wrap:wrap">
+        ${S.all && brs.length > 1 ? `<div class="form-group" style="margin:0"><label>Cabang</label><select id="op-br">${brs.map(b => `<option value="${esc(b.key)}" ${b.key === bk ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select></div>` : ""}
+        <div class="form-group" style="margin:0"><label>Kategori</label><select id="op-cat">${["Semua", ...S.cats.map(c => c.id), "Tanpa Kategori"].map(c => `<option value="${esc(c)}" ${OP.cat === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></div>
+        <div class="form-group" style="margin:0"><label>Cari produk</label><input id="op-q" placeholder="Nama / SKU..." value="${esc(OP.q)}"></div>
+        <div class="form-group" style="margin:0"><label>Catatan (opsional)</label><input id="op-n" maxlength="120" placeholder="mis. Opname akhir bulan" value="${esc(OP.note)}"></div></div></div>
+      <div id="op-sum" class="stats"></div>
+      <div class="wrap"><table><thead><tr><th>Produk</th><th class="n">Stok Sistem</th><th style="width:150px">Stok Real <small>(bibit: gram)</small></th><th class="n">Selisih</th></tr></thead><tbody id="op-body"></tbody></table></div>
+      <div id="op-pager"></div>
+      <div style="display:flex; gap:10px; justify-content:flex-end; flex-wrap:wrap; margin-top:16px"><button class="btn" data-opclr="1">Kosongkan isian</button><button class="btn pri" id="op-save">Simpan Hasil Opname</button></div>
+    </div>`;
+  renderOpBody();
+}
+function renderOpBody() {
+  const tb = $("#op-body"); if (!tb) return;
+  const { items, pager } = paginate(opList(), "op", 30), bk = opBk();
+  tb.innerHTML = items.length ? items.map(p => `<tr data-opr="${esc(p.id)}"><td><b>${esc(p.name)}</b><br><small style="color:var(--mute)">${esc(p.sku || "")}</small></td><td class="n os"></td>
+    <td><input type="number" step="${isBibit(p) ? "any" : "1"}" min="0" inputmode="decimal" data-opv="${esc(p.id)}" value="${esc(OP.vals[bk + "|" + p.id] ?? "")}" placeholder="${isBibit(p) ? "gram" : ""}" style="padding:8px">${isBibit(p) ? `<div class="oc" style="font-size:12px; color:var(--mute); margin-top:2px"></div>` : ""}</td><td class="n od"></td></tr>`).join("") : `<tr><td colspan="4" class="empty">Produk tidak ditemukan.</td></tr>`;
+  $("#op-pager").innerHTML = pager; updOp();
+}
+function updOp() {
+  const bk = opBk(); let plus = 0, minus = 0, n = 0, same = 0;
+  S.products.forEach(p => { const d = opDiff(p); if (d === null) return; n++; if (d > 0) plus += d; else if (d < 0) minus += d; else same++; });
+  document.querySelectorAll("[data-opr]").forEach(tr => {
+    const p = S.products.find(x => x.id === tr.dataset.opr); if (!p) return;
+    const d = opDiff(p), c = tr.querySelector(".od");
+    tr.querySelector(".os").textContent = stockOf(p, bk) + (isBibit(p) ? " ml" : "");
+    const oc = tr.querySelector(".oc"); if (oc) { const rv = opReal(p); oc.textContent = rv === null ? "= ? ml" : "= " + rv + " ml"; }
+    c.textContent = d === null ? "-" : (d > 0 ? "+" : "") + d + (isBibit(p) ? " ml" : ""); c.style.color = d > 0 ? "#166534" : d < 0 ? "var(--bad)" : "inherit"; c.style.fontWeight = "800";
+  });
+  const el = $("#op-sum");
+  if (el) el.innerHTML = `<div class="stat"><span>Produk dihitung</span><b>${n}</b></div><div class="stat"><span>Selisih lebih (+)</span><b style="color:#166534">+${plus}</b></div><div class="stat"><span>Selisih kurang (−)</span><b style="color:var(--bad)">${minus}</b></div><div class="stat"><span>Sesuai</span><b>${same}</b></div>`;
+}
+function saveOpname() {
+  const bk = opBk(), note = OP.note.trim();
+  const ents = S.products.filter(p => opDiff(p) !== null).map(p => ({ p, bk, type: "set", qty: opReal(p), cat: "opname", note: [note, isBibit(p) ? "Timbang " + OP.vals[bk + "|" + p.id] + " g" : ""].filter(Boolean).join(" · ") }));
+  if (!ents.length) return toast("Isi stok real minimal satu produk");
+  if (ents.some(x => isNaN(x.qty) || x.qty < 0)) return toast("Stok real tidak boleh negatif");
+  const ch = ents.filter(x => x.qty !== stockOf(x.p, bk)).length;
+  customConfirm(`Terapkan opname ${brName(bk)} untuk ${ents.length} produk (${ch} berselisih)? Stok di sistem akan diganti dengan stok real.`, async () => {
+    try { await applyStock(ents, "opname"); ents.forEach(x => delete OP.vals[bk + "|" + x.p.id]); toast("Opname disimpan, stok disesuaikan"); renderOpBody(); }
+    catch (err) { toast("Gagal: " + errMsg(err)); }
+  });
+}
+
+// ==========================================
+// TOMBOL / SWIPE BACK
+// ==========================================
+const NAV = { on: false, stack: [], queue: [], ignore: 0, exitAt: 0 };
+const hasLayer = id => NAV.stack.some(x => x.id === id) || NAV.queue.some(x => x.id === id);
+function pushLayer(l) {
+  if (!NAV.on) return;
+  if (NAV.ignore > 0) { NAV.queue.push(l); return; }
+  NAV.stack.push(l); history.pushState({ ps: NAV.stack.length }, "");
+}
+function dropLayers(ids) {
+  NAV.queue = NAV.queue.filter(x => !ids.includes(x.id));
+  const before = NAV.stack.length;
+  NAV.stack = NAV.stack.filter(x => !ids.includes(x.id));
+  const k = before - NAV.stack.length;
+  if (k > 0) { NAV.ignore++; history.go(-k); }
+}
+function dlgLayer(id, dl) { if (!hasLayer(id)) pushLayer({ id, close: () => { if (dl.open) dl.close(); } }); }
+function syncLayers() {
+  if (!NAV.on || !S.me) return;
+  const wantTab = S.tab !== homeTab(), wantSub = S.tab === "opname" || (S.tab === "pelanggan" && !!S.viewMember);
+  const rm = [];
+  if (!wantSub && hasLayer("sub")) rm.push("sub");
+  if (!wantTab && hasLayer("tab")) rm.push("tab");
+  if (rm.length) dropLayers(rm);
+  if (wantTab && !hasLayer("tab")) pushLayer({ id: "tab", close: () => go(homeTab()) });
+  if (wantSub && !hasLayer("sub")) pushLayer({ id: "sub", close: () => { if (S.tab === "opname") go("stok"); else { S.viewMember = null; view(); } } });
+}
+function initBack() {
+  if (NAV.on) return;
+  NAV.on = true;
+  history.replaceState({ ps: "base" }, "");
+  history.pushState({ ps: "root" }, "");
+  ["dlg", "dlg2"].forEach(id => { const dl = $("#" + id); dl.addEventListener("close", () => { if (!dl.open && hasLayer(id)) dropLayers([id]); }); });
+  window.addEventListener("popstate", () => {
+    if (NAV.ignore > 0) {
+      NAV.ignore--;
+      if (NAV.ignore === 0 && NAV.queue.length) { const q = NAV.queue; NAV.queue = []; q.forEach(pushLayer); }
+      return;
+    }
+    const top = NAV.stack.pop();
+    if (top) { top.close(); return; }
+    if (Date.now() - NAV.exitAt < 2500) { NAV.on = false; history.back(); return; }
+    NAV.exitAt = Date.now();
+    history.pushState({ ps: "root" }, "");
+    toast("Geser kembali sekali lagi untuk keluar");
+  });
+}
+
+// ==========================================
+// EVENTS
+// ==========================================
+document.addEventListener("click", e => {
+  const spanQty = e.target.closest("[data-editqty]");
+  if (spanQty) {
+    S.editQtyId = spanQty.dataset.editqty;
+    renderCart();
+    return;
+  }
+
+  const t = e.target.closest("button, tr");
+  if (!t) return;
+  const d = t.dataset;
+
+  if (t.id === "side-tg") toggleSide();
+  else if (d.pg) { S.pg[d.pg] = +d.to; PG_RENDER[d.pg](); }
+  else if (d.tab) go(d.tab);
+  else if (d.settab) { S.setTab = d.settab; view(); if (d.settab === "staff") loadStaff(); }
+  else if (d.vrange) { S.vRange = d.vrange; S.vFrom = ""; S.vTo = ""; loadData(); }
+  else if (d.refresh) loadData();
+  else if (d.expview) (S.tab === "laporan" ? exportLaporan() : exportRiwayat());
+  else if (d.cartpop) openCartPop();
+  else if (d.stkadd) openStockForm(d.stkadd);
+  else if (d.sft) { S.stk.ft = d.sft; document.querySelectorAll("[data-sft]").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.sft === d.sft))); }
+  else if (t.id === "sf-go") saveStockForm();
+  else if (t.id === "op-save") saveOpname();
+  else if (d.opclr) { const bk = opBk(); Object.keys(OP.vals).filter(k => k.startsWith(bk + "|")).forEach(k => delete OP.vals[k]); renderOpBody(); }
+  else if (d.opname) go("opname");
+  else if (d.stkexp) exportStock();
+  else if (d.stkmig) openMigrate();
+  else if (t.id === "mg-go") runMigrate();
+  else if (d.memexp) exportMembers();
+  else if (d.memexp1) exportMemberHistory();
+  else if (d.pfcat) { S.pfCat = d.pfcat; S.pg.sprod = 1; rSetProduk(); }
+  else if (d.void) voidSale(d.void);
+  else if (d.edittx) openEditTx(d.edittx);
+  else if (d.close) { const dl = t.closest("dialog"); if (dl) dl.close(); }
+
+  // Edit Transaksi Admin
+  else if (t.id === "etx-add-btn" && S.editTx) {
+    const pid = $("#etx-add-sel").value;
+    if (!pid) return;
+    const p = S.products.find(x => x.id === pid);
+    if (!p) return;
+    const ex = S.editTx.items.find(x => x.id === pid);
+    if (ex) ex.qty = r2(ex.qty + 1);
+    else S.editTx.items.push({ id: p.id, name: p.name, c: p.category || "", price: p.price, qty: 1, ...(isBibit(p) ? { u: "ml" } : {}) });
+    renderEditTxModal();
+  }
+  else if (d.etxdel !== undefined && S.editTx) {
+    S.editTx.items.splice(+d.etxdel, 1);
+    renderEditTxModal();
+  }
+  else if (t.id === "etx-save") saveEditTx();
+
+  // Kasir
+  else if (d.vm) { S.vm = d.vm; localStorage.setItem("ps_vm", d.vm); vKasir(); }
+  else if (d.cat) { S.cat = d.cat; renderCats(); renderGrid(); }
+  else if (d.add) { S.editQtyId = null; S.cart[d.add] = r2((S.cart[d.add] || 0) + 1); renderCart(); }
+  else if (d.dec) { S.editQtyId = null; if (S.cart[d.dec]) { S.cart[d.dec] = r2(S.cart[d.dec] - 1); if (S.cart[d.dec] <= 0) delete S.cart[d.dec]; } renderCart(); }
+  else if (d.m) { S.method = d.m; renderPay(); }
+  else if (d.q) { S.paid = d.q; $("#paid").value = d.q; updateChange(getCartData().total); }
+  else if (t.id === "clr" || d.clr) { S.cart = {}; S.editQtyId = null; S.promo = null; S.paid = ""; S.member = null; S.mres = []; renderCart(); renderMemberSelection(); }
+  else if (t.id === "mkorder" || d.mk) openPayment();
+  else if (t.id === "pay") processCheckout();
+
+  // Pelanggan di kasir
+  else if (d.nomem) { S.member = null; renderMemberSelection(); }
+  else if (d.pick) { S.member = S.mres[+d.pick]; S.mres = []; renderMemberSelection(); }
+  else if (d.newmem) openNewMember(m => { S.member = m; renderMemberSelection(); });
+
+  // Menu Pelanggan
+  else if (d.newmemtab) openNewMember(async () => { S.members = await findMembers(S.pSearch); view(); });
+  else if (d.editmem) editMemberModal(d.editmem);
+  else if (d.viewmem) openMember(d.viewmem);
+  else if (d.closemem) { S.viewMember = null; view(); }
+  else if (t.id === "fm-save") saveMember(d.mid);
+  else if (t.id === "fm-del") delMember(d.mid);
+
+  // Produk
+  else if (d.newprod) openProductForm("");
+  else if (d.editprod) openProductForm(d.editprod);
+  else if (t.id === "fp-save") saveProduct(d.pid);
+  else if (d.delprod) delProduct(d.delprod);
+  else if (d.massedit) openMassEdit();
+  else if (t.id === "me-save") applyMassEdit();
+  else if (d.massdel) delSelected();
+  else if (d.expxl) exportProducts();
+  else if (d.impxl) openImport();
+  else if (d.tpl) downloadTemplate();
+  else if (t.id === "imp-go") runImport();
+
+  // Kategori
+  else if (d.newcat) openCatForm("");
+  else if (t.id === "fc-add") saveKategori(d.old || "");
+  else if (d.editcat) openCatForm(d.editcat);
+  else if (d.delcat) delKategori(d.delcat);
+
+  // Cabang & role
+  else if (d.newbr) openBranchForm("");
+  else if (d.editbr) openBranchForm(d.editbr);
+  else if (t.id === "fb-save") saveBranch(d.key);
+  else if (d.newrole) openRoleForm("");
+  else if (d.editrole) openRoleForm(d.editrole);
+  else if (t.id === "fr-save") saveRole(d.rid);
+
+  // Staff
+  else if (d.newstaff) openStaffForm("");
+  else if (d.editstaff) openStaffForm(d.editstaff);
+  else if (t.id === "fs-save") saveStaff(d.sid);
+  else if (d.delstaff) delStaff(d.delstaff);
+
+  // Diskon & profil toko
+  else if (d.newpromo) openPromoForm("");
+  else if (d.editpromo) openPromoForm(d.editpromo);
+  else if (d.delpromo) customConfirm("Hapus promo ini?", () => savePromos(S.promos.filter(p => p.id !== d.delpromo)));
+  else if (d.promoact) savePromos(S.promos.map(p => p.id === d.promoact ? { ...p, active: p.active === false } : p));
+  else if (d.pbadd) pmAddRow();
+  else if (d.pbrm) t.closest(".pm-row").remove();
+  else if (t.id === "pm-save") savePromoForm(d.pid);
+  else if (t.id === "lg-del") customConfirm("Hapus gambar profil toko?", async () => {
+    try {
+      await deleteDoc(doc(db, "meta", "shop"));
+      S.logo = "";
+      try { localStorage.removeItem("ps_logo_cache"); } catch {}
+      applyLogo(); toast("Dihapus"); rSetProfil();
+    } catch(err) { toast("Gagal: " + errMsg(err)); }
+  });
+
+  // Struk
+  else if (t.id === "rc-save") saveRc();
+  else if (t.id === "rc-reset") { S.receipt = { ...DEF_RECEIPT }; rSetStruk(); toast("Dikembalikan ke default (klik Simpan untuk menerapkan)"); }
+
+  // Nota & cabang login
+  else if (d.shownota) { const s = S.salesMap[d.shownota]; if (s) showNota(s, (S.admin || can("riwayat_batal")) && S.tab === "riwayat"); }
+  else if (d.wa) sendWA(S.cur);
+  else if (d.print) printNota(S.cur);
+  else if (d.br) startApp(S.pick.me, S.pick.list[+d.br]);
+  else if (t.id === "br-out") doLogout();
+});
+
+document.addEventListener("input", e => {
+  const el = e.target, id = el.id;
+  if (el.dataset.sel) {
+    el.checked ? S.sel.add(el.dataset.sel) : S.sel.delete(el.dataset.sel); updSelUI();
+  } else if (id === "sel-all") {
+    prodFiltered().forEach(p => el.checked ? S.sel.add(p.id) : S.sel.delete(p.id)); renderProdTable();
+  }
+  else if (id === "sk-prod") { S.stk.prod = el.value; S.pg.slog = 1; renderStkBody(); }
+  else if (id === "sk-type") { S.stk.type = el.value; S.pg.slog = 1; renderStkBody(); }
+  else if (id === "sk-kat") { S.stk.kat = el.value; S.pg.slog = 1; renderStkBody(); }
+  else if (el.dataset.sfq) { S.stk.fq[el.dataset.sfq] = Math.round(+el.value) || 0; cntSf(); }
+  else if (id === "sf-q" || id === "sf-br") fillSf();
+  else if (el.dataset.opv) { OP.vals[opBk() + "|" + el.dataset.opv] = el.value; updOp(); }
+  else if (id === "op-cat") { OP.cat = el.value; S.pg.op = 1; renderOpBody(); }
+  else if (id === "op-q") { OP.q = el.value; S.pg.op = 1; renderOpBody(); }
+  else if (id === "op-n") OP.note = el.value;
+  else if (id === "q") { S.q = el.value; renderGrid(); }
+  else if (id === "paid") { S.paid = el.value; updateChange(getCartData().total); }
+  else if (el.dataset.mq) searchMem(el.value);
+  else if (id === "p-search") { S.pSearch = el.value; searchPelanggan(); }
+  else if (id === "hf-from") { S.hf.from = el.value; S.pg.hist = 1; renderHist(); }
+  else if (id === "hf-to") { S.hf.to = el.value; S.pg.hist = 1; renderHist(); }
+  else if (id === "hf-prod") { S.hf.prod = el.value; S.pg.hist = 1; renderHist(); }
+  else if (id === "rw-k") { S.rK = el.value; S.pg.rw = 1; renderRwBody(); }
+  else if (id === "rw-c") { S.rC = el.value; S.pg.rw = 1; renderRwBody(); }
+  else if (id === "rw-p") { S.rP = el.value; S.pg.rw = 1; renderRwBody(); }
+  else if (id === "pf-q") { S.pfQ = el.value; S.pg.sprod = 1; renderProdTable(); }
+  else if (id.startsWith("rc-")) updRcPrev();
+  else if (el.dataset.etxqty !== undefined && S.editTx) {
+    S.editTx.items[+el.dataset.etxqty].qty = +el.value || 0;
+  }
+  else if (id === "etx-disc" && S.editTx) { S.editTx.discount = +el.value || 0; }
+  else if (id === "etx-paid" && S.editTx) { S.editTx.paid = +el.value || 0; }
+});
+
+document.addEventListener("keydown", e => {
+  if (e.key === "Enter" && e.target.id === "fc-name") { e.preventDefault(); $("#fc-add").click(); }
+  if (e.target.dataset && e.target.dataset.qtyinp) {
+    if (e.key === "Enter") { e.preventDefault(); commitCartQty(e.target.dataset.qtyinp, e.target.value); }
+    else if (e.key === "Escape") { e.preventDefault(); S.editQtyId = null; renderCart(); }
+  }
+});
+
+document.addEventListener("focusout", e => {
+  if (e.target.dataset && e.target.dataset.qtyinp) {
+    commitCartQty(e.target.dataset.qtyinp, e.target.value);
+  }
+});
+
+document.addEventListener("change", e => {
+  const el = e.target, cid = el.id;
+  if (el.classList.contains("promo-sel")) { S.promo = el.value || null; renderCart(); return; }
+  if (cid === "pm-type") { pmSync(); return; }
+  if (cid === "lg-file" && el.files[0]) { uploadLogo(el.files[0]); return; }
+  if (cid === "etx-method" && S.editTx) { S.editTx.method = el.value; renderEditTxModal(); return; }
+  if ((cid === "etx-disc" || cid === "etx-paid" || el.dataset.etxqty !== undefined) && S.editTx) { renderEditTxModal(); return; }
+  if (cid === "vr-from" || cid === "vr-to") {
+    const [rf, rt] = getRange(S.vRange);
+    if (!S.vFrom) S.vFrom = dkey(rf);
+    if (!S.vTo) S.vTo = dkey(rt - 864e5);
+    if (cid === "vr-from") { S.vFrom = el.value; if (S.vTo && S.vFrom > S.vTo) S.vTo = S.vFrom; }
+    else { S.vTo = el.value; if (S.vFrom && S.vTo < S.vFrom) S.vFrom = S.vTo; }
+    S.vRange = "custom";
+    loadData();
+    return;
+  }
+  if (cid === "sk-from" || cid === "sk-to") { S.stk[cid === "sk-from" ? "from" : "to"] = el.value; loadStock(); return; }
+  if (cid === "op-br") { OP.bk = el.value; renderOpBody(); return; }
+  if (cid === "sk-br") { S.stk.br = el.value; loadStock(); return; }
+  if (cid === "imp-file" && el.files[0]) parseImport(el.files[0]);
+});
+
+// ==========================================
+// LOGIN & SESI
+// ==========================================
+function showLogin(msg = "") {
+  hideLoader();
+  document.body.classList.add("login-mode");
+  $("#main-header").style.display = "none";
+  const eMsg = msg ? `<div style="color:var(--warn); margin-bottom:16px; padding:10px; background:rgba(234,88,12,.1); border-radius:8px; border:1px solid rgba(234,88,12,.3)">${esc(msg)}</div>` : "";
+  $("#view").innerHTML = `
+    <div class="login-wrap" style="max-width:380px; margin:10vh auto; text-align:center">
+      <h1 style="font-weight:800; font-size:28px; margin-bottom:4px; letter-spacing:-1px">PARFUM SARJANA</h1>
+      <p style="color:var(--mute); margin-bottom:28px">Point of Sale (POS)</p>
+      <div class="panel" style="text-align:left">
+        ${eMsg}
+        <button class="btn" id="lgg" style="width:100%; padding:13px; font-size:15px; background:#fff; color:#111; border-color:#fff; margin-bottom:6px">
+          <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.5 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.2 5.5-4.7 7.2l7.6 5.9c4.4-4.1 6.9-10.1 6.9-17.6z"/><path fill="#FBBC05" d="M10.5 28.7A14.5 14.5 0 0 1 9.5 24c0-1.6.3-3.2.8-4.7l-7.9-6.1A24 24 0 0 0 0 24c0 3.9.9 7.5 2.6 10.8l7.9-6.1z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.6-5.9c-2.1 1.4-4.9 2.3-8.3 2.3-6.3 0-11.6-4.2-13.5-9.9l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/></svg>
+          Masuk dengan Google (Admin)</button>
+        <div style="display:flex; align-items:center; gap:10px; color:var(--mute); font-size:12px; margin:14px 0"><span style="flex:1; border-top:1px solid var(--line)"></span>atau login kasir<span style="flex:1; border-top:1px solid var(--line)"></span></div>
+        <div class="form-group"><label>Username</label><input id="lu" autocomplete="username" placeholder="Masukkan username"></div>
+        <div class="form-group" style="margin-bottom:24px"><label>Password</label><input id="lp" type="password" autocomplete="current-password" placeholder="Masukkan password"></div>
+        <button class="btn pri" id="lg" style="width:100%; padding:14px; font-size:16px">Masuk Aplikasi</button>
+      </div>
+    </div>`;
+  const attemptLogin = async () => {
+    const u = $("#lu").value.trim().toLowerCase(), p = $("#lp").value;
+    if (!u || !p) return;
+    $("#lg").disabled = true; $("#lg").textContent = "Memeriksa...";
+    try {
+      const cr = await signInWithEmailAndPassword(auth, u.includes("@") ? u : u + "@" + emailDomain, p);
+      showLoader("Memuat akun & data toko...");
+      await afterAuth(cr.user, false);
+    } catch(e) { showLogin(errMsg(e)); }
+  };
+  $("#lg").onclick = attemptLogin;
+  $("#lgg").onclick = async () => {
+    const b = $("#lgg"); b.disabled = true;
+    const prov = new GoogleAuthProvider(); prov.setCustomParameters({ prompt: "select_account" });
+    try {
+      let cr;
+      try { cr = await signInWithPopup(auth, prov); }
+      catch(e) { if (e.code === "auth/popup-blocked") { await signInWithRedirect(auth, prov); return; } throw e; }
+      showLoader("Memuat akun & data toko...");
+      await afterAuth(cr.user, false);
+    } catch(e) { showLogin(errMsg(e)); }
+  };
+  $("#lp").onkeydown = e => { if (e.key === "Enter") attemptLogin(); };
+}
+
+async function loadMe(user) {
+  const owner = isOwner(user);
+  let me;
+  if (owner) {
+    const dName = user.displayName || "Admin";
+    me = { uid: user.uid, username: user.email, nama: dName, displayName: dName, role: "admin", owner: true };
+  } else {
+    const s = await fsGetDoc(doc(db, "users", user.uid));
+    if (!s.exists() || s.data().active === false) {
+      await signOut(auth);
+      throw new Error(s.exists() ? "Akun dinonaktifkan." : (user.providerData.some(p => p.providerId === "google.com") ? "Akun Google ini belum terdaftar. Hubungi admin." : "Akun belum diberi peran. Hubungi admin."));
+    }
+    const uname = s.data().username || user.email.split("@")[0];
+    const nama = (s.data().nama || "").trim();
+    me = { uid: user.uid, username: uname, nama, displayName: nama || uname, role: s.data().role, branches: s.data().branches || [] };
+  }
+  const [b, r] = await Promise.all([fsGetDoc(doc(db, "meta", "branches")), fsGetDoc(doc(db, "meta", "roles"))]);
+  S.branches = b.exists() ? (b.data().list || DEF_BRANCHES) : DEF_BRANCHES;
+  S.roles = r.exists() ? (r.data().map || {}) : DEF_ROLES;
+  if (me.role === "admin") {
+    const seeds = [];
+    if (!b.exists()) seeds.push(setDoc(doc(db, "meta", "branches"), { list: DEF_BRANCHES }));
+    if (!r.exists()) seeds.push(setDoc(doc(db, "meta", "roles"), { map: DEF_ROLES }));
+    await Promise.all(seeds).catch(() => {});
+  }
+  return me;
+}
+async function afterAuth(user, restore) {
+  showLoader("Memuat data cabang & produk...");
+  const me = await loadMe(user);
+  const all = me.role === "admin" || !!(S.roles[me.role] && S.roles[me.role].perms && S.roles[me.role].perms.lengkap);
+  const list = S.branches.filter(b => b.active !== false && (all || (me.branches || []).includes(b.key)));
+  if (!list.length && !all) { await signOut(auth); throw new Error("Akun ini belum ditugaskan ke cabang. Hubungi admin."); }
+  if (!list.length) { await signOut(auth); throw new Error("Belum ada cabang aktif. Hubungi admin."); }
+  const saved = localStorage.getItem("ps_branch"), pre = restore && list.find(b => b.key === saved);
+  if (pre) startApp(me, pre);
+  else if (list.length === 1) startApp(me, list[0]);
+  else showBranchPicker(me, list);
+}
+function showBranchPicker(me, list) {
+  hideLoader();
+  document.body.classList.add("login-mode");
+  $("#main-header").style.display = "none";
+  S.pick = { me, list };
+  $("#view").innerHTML = `
+    <div style="max-width:380px; margin:10vh auto; text-align:center">
+      <h1 style="font-weight:800; font-size:28px; margin-bottom:4px; letter-spacing:-1px">PARFUM SARJANA</h1>
+      <p style="color:var(--mute); margin-bottom:24px">Halo, ${esc(me.displayName)}. Pilih cabang tempat Anda bertugas.</p>
+      <div class="panel" style="display:grid; gap:10px">
+        ${list.map((b, i) => `<button class="btn pri" data-br="${i}" style="padding:14px">${esc(b.name)}</button>`).join("")}
+        <button class="btn" id="br-out">Keluar</button>
+      </div>
+    </div>`;
+}
+async function doLogout() {
+  showLoader("Keluar dari sesi...");
+  unsubscribers.forEach(u => u());
+  localStorage.removeItem("ps_branch");
+  await signOut(auth);
+  location.reload();
+}
+function startApp(me, br) {
+  showLoader("Menyiapkan kasir & katalog...");
+  document.body.classList.remove("login-mode");
+  $("#main-header").style.display = "flex";
+  document.body.classList.toggle("side-min", (localStorage.getItem("ps_side") || (innerWidth < 1100 ? "min" : "max")) === "min");
+  applyLogo();
+  localStorage.setItem("ps_branch", br.key);
+  S.me = { ...me, branch: br.name, bk: br.key }; S.admin = me.role === "admin"; S.fBranch = br.name;
+  S.all = can("lengkap");
+  const ok = allowedTabs(); S.tab = ok.length ? ok[0][0] : "kasir";
+
+  $("#who-name").textContent = me.displayName || ""; $("#who-name").title = me.displayName || "";
+  $("#who-br").textContent = br.name; $("#who-br").title = br.name;
+  $("#out-btn").onclick = doLogout;
+  initBack();
+  subscribeData();
+  nav(); view();
+}
+
+showLoader("Memeriksa sesi login...");
 getRedirectResult(auth).catch(() => {});
 const firstAuth = new Promise(r => { const off = onAuthStateChanged(auth, u => { off(); r(u); }); });
-// ... existing code ... -->
+(async () => {
+  const user = await firstAuth;
+  if (user) { try { await afterAuth(user, true); } catch(e) { showLogin(errMsg(e)); } }
+  else showLogin();
+})();
+</script>
+</body>
+</html>
