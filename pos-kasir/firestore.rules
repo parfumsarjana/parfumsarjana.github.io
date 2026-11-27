@@ -73,11 +73,11 @@ service cloud.firestore {
     }
     // Riwayat stok masuk/keluar per cabang. Tidak bisa diubah atau dihapus setelah dibuat.
     match /branches/{b}/stockLogs/{id} {
-      // Penjualan (cat 'penjualan') dicatat otomatis oleh kasir / pembatalan; kategori lain butuh hak stok.
-      allow read: if branchOk(b) && (can('stok') || can('stok_kelola'));
+      // Penjualan (cat 'penjualan') dicatat otomatis oleh kasir / pembatalan; semua staff boleh input stok di cabang yang ditugaskan.
+      allow read: if branchOk(b) && isStaff();
       allow create: if branchOk(b) && request.resource.data.bk == b && request.resource.data.by is string
         && request.resource.data.cat in ['penjualan', 'penyesuaian', 'opname']
-        && (request.resource.data.cat == 'penjualan' ? (can('jual') || can('riwayat_batal')) : (can('stok') || can('stok_kelola')));
+        && (request.resource.data.cat == 'penjualan' ? (can('jual') || can('riwayat_batal')) : isStaff());
       allow update, delete: if false;
     }
     match /branches/{b}/daily/{id} {

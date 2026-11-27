@@ -113,15 +113,11 @@ dialog::backdrop { background: rgba(0,0,0,.6); backdrop-filter: blur(2px); }
 
 /* ===== Header & navigasi ===== */
 header { position: sticky; top: 0; z-index: 50; gap: 10px 14px; padding: 10px 20px; padding-top: calc(10px + env(safe-area-inset-top, 0px)); align-items: center; }
-header .brand { margin-right: 4px; white-space: nowrap; }
 header nav { flex: 1; min-width: 0; }
-header .hdr-right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
-header .hdr-right .tag { background: #222; color: #fff; white-space: nowrap; max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
 header .chip { padding: 7px 14px; white-space: nowrap; }
 nav button .ic { display: none; }
 .chips { -webkit-overflow-scrolling: touch; }
 .seg button, .chip, .btn, nav button { touch-action: manipulation; }
-.hdr-user { display: inline; }
 #mbar { display: none; }
 
 /* ===== Tablet (<= 1024px) ===== */
@@ -141,15 +137,12 @@ nav button .ic { display: none; }
   body.login-mode { padding-bottom: 0; }
   main { padding: 12px; }
   header { padding: 8px 12px; padding-top: calc(8px + env(safe-area-inset-top, 0px)); flex-wrap: nowrap; }
-  header .brand { font-size: 15px; margin: 0; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-  header .hdr-right { gap: 6px; }
-  header .hdr-right .tag { font-size: 10px; max-width: 110px; padding: 4px 8px; }
   header .chip { padding: 6px 10px; font-size: 13px; }
-  .hdr-user { display: none; }
   header nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; flex: none; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0;
     background: #000; border-top: 1px solid #333; padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px)); }
   header nav button { border: 0; border-radius: 10px; padding: 6px 2px; display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11px; font-weight: 700; min-height: 50px; color: #9ca3af; }
-  header nav button .ic { display: block; font-size: 19px; line-height: 1; }
+  header nav button .ic { display: block; line-height: 1; }
+  header nav button .ico { width: 22px; height: 22px; }
   header nav button[aria-current="true"] { background: transparent; color: var(--acc); border: 0; }
 
   h2 { font-size: 18px; margin-bottom: 12px; }
@@ -209,42 +202,67 @@ nav button .ic { display: none; }
 }
 @media (max-width: 380px) {
   .grid { gap: 8px; }
-  header .brand { font-size: 14px; }
   header nav button { font-size: 10px; }
 }
 
 /* ===== Left panel (desktop/tablet) ===== */
 :root { --sw: 220px; }
 body.side-min { --sw: 68px; }
+html, body { overscroll-behavior: none; }
+.brand { display: block; margin: 0; }
+.brand #shop-logo { display: block; width: 100%; height: auto; max-height: 120px; object-fit: contain; object-position: left center; border-radius: 0; background: transparent; }
+.brand .mark { display: flex; align-items: center; gap: 10px; color: #fff; }
+.brand .mark svg { width: 34px; height: 34px; flex: none; }
+.brand .mark .wm { display: flex; flex-direction: column; line-height: 1.05; font-weight: 800; font-size: 13px; letter-spacing: .22em; text-transform: uppercase; }
+.brand .mark .wm small { font-weight: 600; font-size: 9px; letter-spacing: .38em; color: #9ca3af; margin-top: 3px; }
+.brand [hidden] { display: none !important; }
+.who { min-width: 0; line-height: 1.3; }
+.who b { display: block; font-weight: 700; font-size: 14px; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who span { display: block; font-size: 12px; color: #9ca3af; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ico { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .side-tg { display: none; }
-header .brand #shop-logo, header .brand #shop-ph { width: 44px; height: 44px; border-radius: 12px; object-fit: cover; flex: none; background: #222; display: grid; place-items: center; font-size: 22px; }
-header .brand [hidden] { display: none !important; }
-header .hdr-right .ci { display: none; }
+#out-btn { white-space: nowrap; }
 @media (min-width: 721px) {
   body:not(.login-mode) { padding-left: var(--sw); }
-  header { position: fixed; left: 0; top: 0; bottom: 0; width: var(--sw); flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 8px; padding: 14px 10px; border-bottom: 0; border-right: 1px solid #333; overflow-y: auto; overflow-x: hidden; transition: width .2s; }
-  header .brand { display: flex; align-items: center; margin: 0 0 6px; flex: none; }
-  .side-tg { display: flex; align-items: center; gap: 12px; background: transparent; border: 1px solid #333; color: #d1d5db; border-radius: 8px; padding: 8px 12px; font: inherit; font-weight: 600; cursor: pointer; }
-  header nav { display: flex; flex-direction: column; gap: 4px; flex: 1 1 auto; min-width: 0; }
+  header { position: fixed; left: 0; top: 0; bottom: 0; width: var(--sw); flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 8px; padding: 16px 12px; border-bottom: 0; border-right: 1px solid #262626; overflow-y: auto; overflow-x: hidden; transition: width .2s; }
+  header .brand { flex: none; margin: 0 0 6px; padding: 0 2px; }
+  header .who { flex: none; padding: 10px 12px; border: 1px solid #262626; border-radius: 10px; background: #0b0b0b; }
+  header #out-btn { display: flex; align-items: center; justify-content: flex-start; gap: 12px; padding: 9px 12px; border-color: #262626; color: #d1d5db; flex: none; }
+  header #out-btn:hover { color: #fff; border-color: #444; }
+  header nav { display: flex; flex-direction: column; gap: 4px; flex: 1 1 auto; min-width: 0; margin-top: 6px; }
   header nav button { display: flex; align-items: center; gap: 12px; text-align: left; padding: 10px 12px; border-color: transparent; color: #d1d5db; }
-  header nav button[aria-current="true"] { color: #000; }
-  header nav button .ic, .side-tg .ic, header .hdr-right .ci { display: inline-block; width: 24px; text-align: center; font-size: 18px; flex: none; }
-  header .hdr-right { margin: 0; flex-direction: column; align-items: stretch; flex: none; }
-  header .hdr-right .chip { display: flex; align-items: center; gap: 12px; padding: 10px 12px; }
-  header .hdr-right .tag { max-width: none; }
-  body.side-min header nav button, body.side-min .side-tg, body.side-min header .hdr-right .chip { justify-content: center; padding-left: 0; padding-right: 0; }
-  body.side-min header nav button .lb, body.side-min .side-tg .lb, body.side-min header .hdr-right .tag, body.side-min header .hdr-right .chip .lb, body.side-min .hdr-user { display: none; }
-  body.side-min header .brand { justify-content: center; }
+  header nav button:hover { background: #151515; }
+  header nav button[aria-current="true"] { color: #000; background: var(--acc); }
+  header nav button .ic { display: inline-flex; width: 22px; justify-content: center; flex: none; }
+  .side-tg { display: flex; flex: none; align-items: center; gap: 12px; background: transparent; border: 1px solid transparent; color: #9ca3af; border-radius: 8px; padding: 9px 12px; font: inherit; font-weight: 600; cursor: pointer; margin-top: auto; }
+  .side-tg:hover { color: #fff; background: #151515; }
+  .side-tg .ic { display: inline-flex; width: 22px; justify-content: center; flex: none; }
+  body.side-min header { padding-left: 8px; padding-right: 8px; }
+  body.side-min header nav button, body.side-min .side-tg, body.side-min header #out-btn { justify-content: center; padding-left: 0; padding-right: 0; }
+  body.side-min header nav button .lb, body.side-min .side-tg .lb, body.side-min header #out-btn .lb, body.side-min .who, body.side-min .brand .mark .wm { display: none; }
+  body.side-min .brand .mark { justify-content: center; }
+}
+@media (max-width: 720px) {
+  .side-tg { display: none !important; }
+  header .brand { flex: none; width: 56px; }
+  header .brand #shop-logo { max-height: 36px; }
+  header .brand .mark .wm { display: none; }
+  header .who { flex: 1; min-width: 0; }
+  header .who b { font-size: 13px; }
+  header .who span { font-size: 11px; }
+  header #out-btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; }
+  header #out-btn .ico { width: 16px; height: 16px; }
 }
 </style>
 </head>
 <body class="login-mode">
 
 <header id="main-header" style="display:none">
-  <div class="brand"><img id="shop-logo" alt="Profil toko" hidden><span id="shop-ph" aria-hidden="true">🏬</span></div>
-  <button id="side-tg" class="side-tg" aria-label="Besarkan atau kecilkan menu"><span class="ic">☰</span><span class="lb">Menu</span></button>
+  <div class="brand"><img id="shop-logo" alt="Profil toko" hidden><span class="mark" id="shop-ph" aria-label="Parfum Sarjana"><svg viewBox="0 0 40 40" fill="none" stroke="#facc15" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.5" y="1.5" width="37" height="37" rx="11"/><path d="M16.5 10.5h7"/><path d="M18 10.5v3.5M22 10.5v3.5"/><path d="M13.5 20.5c0-2.2 1.8-4 4-4h5c2.2 0 4 1.8 4 4v7c0 1.7-1.3 3-3 3h-7c-1.7 0-3-1.3-3-3z"/><path d="M13.5 22.5h13"/></svg><span class="wm">Parfum<small>Sarjana</small></span></span></div>
+  <div class="who" id="who"><b id="who-name"></b><span id="who-br"></span></div>
+  <button id="out-btn" class="chip" title="Keluar"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4.5H6.5A1.5 1.5 0 0 0 5 6v12a1.5 1.5 0 0 0 1.5 1.5H9"/><path d="M15 8l4 4-4 4"/><path d="M19 12H9.5"/></svg><span class="lb">Keluar</span></button>
   <nav id="nav" aria-label="Menu utama"></nav>
-  <div class="hdr-right" id="hdr-right"></div>
+  <button id="side-tg" class="side-tg" aria-label="Besarkan atau kecilkan menu"><span class="ic"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></span><span class="lb">Menu</span></button>
 </header>
 
 <main>
@@ -277,7 +295,7 @@ function toast(m) {
 function modal(html, wide = false, id = "dlg") {
   const dl = $("#" + id);
   if (dl.open) dl.close();
-  dl.className = wide ? "wide" : ""; dl.innerHTML = html; dl.showModal(); return dl;
+  dl.className = wide ? "wide" : ""; dl.innerHTML = html; dl.showModal(); dlgLayer(id, dl); return dl;
 }
 function customConfirm(msg, onYes) {
   modal(`<h3 style="margin-top:0">Konfirmasi</h3>
@@ -303,7 +321,7 @@ const PERMS = [
   ["stok_kelola", "Stok: ekspor riwayat & migrasi stok lama"]
 ];
 const DEF_BRANCHES = [{ key: "ums", name: "Parfum Sarjana UMS", active: true }, { key: "uns", name: "Parfum Sarjana UNS", active: true }];
-const DEF_ROLES = { kasir: { name: "Kasir", perms: { jual: true, pelanggan: true, laporan: true, riwayat: true } } };
+const DEF_ROLES = { kasir: { name: "Kasir", perms: { jual: true, pelanggan: true, laporan: true, riwayat: true, stok: true } } };
 const DEF_RECEIPT = {
   title: "PARFUM SARJANA", sub: "", footer: "Terima kasih sudah berbelanja di Parfum Sarjana!", paper: "58",
   showBranch: true, showAddress: true, showInvoice: true, showDate: true, showKasir: true, showMember: true, showUnitPrice: true, showDiscount: true, showPayment: true
@@ -468,19 +486,31 @@ function settingTabs() {
 function allowedTabs() {
   const t = [];
   if (can("jual")) t.push(["kasir", "Kasir"]);
-  if (can("pelanggan")) t.push(["pelanggan", "Pelanggan"]);
   if (can("laporan")) t.push(["laporan", "Laporan"]);
   if (can("riwayat")) t.push(["riwayat", "Riwayat"]);
-  if (can("stok") || can("stok_kelola")) t.push(["stok", "Stok"]);
+  if (can("pelanggan")) t.push(["pelanggan", "Pelanggan"]);
+  // Semua akun staff boleh input stok; non-"lengkap" hanya untuk cabang tempat login (lihat stkBrs).
+  if (S.me) t.push(["stok", "Stok"]);
   if (S.admin) t.push(["diskon", "Diskon"]);
   if (settingTabs().length) t.push(["pengaturan", "Pengaturan"]);
   return t;
 }
+const homeTab = () => (allowedTabs()[0] || ["kasir"])[0];
 function nav() {
   if (!S.me) return;
   const tabs = allowedTabs();
-  const IC = { kasir: "🛒", pelanggan: "👥", laporan: "📊", riwayat: "🧾", stok: "📦", opname: "📋", diskon: "🏷️", pengaturan: "⚙️" };
-  $("#nav").innerHTML = tabs.map(([k, l]) => `<button data-tab="${k}" title="${l}" aria-current="${S.tab === k || (k === "stok" && S.tab === "opname")}"><span class="ic" aria-hidden="true">${IC[k] || "•"}</span><span class="lb">${l}</span></button>`).join("");
+  const P = {
+    kasir: '<path d="M4 5h2l2.2 10.2a1.5 1.5 0 0 0 1.5 1.3h7.6a1.5 1.5 0 0 0 1.5-1.1L20 9H7"/><circle cx="10" cy="20" r="1"/><circle cx="17" cy="20" r="1"/>',
+    laporan: '<path d="M5 20V10M12 20V4M19 20v-7"/>',
+    riwayat: '<path d="M7 3.5h10a1 1 0 0 1 1 1V21l-3-1.8-3 1.8-3-1.8L6 21V4.5a1 1 0 0 1 1-1z"/><path d="M9.5 8.5h5M9.5 12h5"/>',
+    pelanggan: '<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.4-3 2.6-4.8 5.5-4.8s5.1 1.8 5.5 4.8"/><path d="M16 5.6a3 3 0 0 1 0 5.8M17.5 14.4c1.8.5 3 2 3.2 4.6"/>',
+    stok: '<path d="M12 3l8 4.2v9.6L12 21l-8-4.2V7.2z"/><path d="M4.2 7.4L12 11.6l7.8-4.2M12 11.6V21"/>',
+    opname: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 11l2 2 4-4M9 17h6"/>',
+    diskon: '<path d="M4 12.5V5a1 1 0 0 1 1-1h7.5l7.4 7.4a1.5 1.5 0 0 1 0 2.1l-6.4 6.4a1.5 1.5 0 0 1-2.1 0z"/><circle cx="8.5" cy="8.5" r="1.2"/>',
+    pengaturan: '<circle cx="12" cy="12" r="3"/><path d="M19.4 14.5a1.2 1.2 0 0 0 .2 1.3l.1.1a1.5 1.5 0 1 1-2.1 2.1l-.1-.1a1.2 1.2 0 0 0-1.3-.2 1.2 1.2 0 0 0-.7 1.1v.2a1.5 1.5 0 0 1-3 0v-.1a1.2 1.2 0 0 0-.8-1.1 1.2 1.2 0 0 0-1.3.2l-.1.1a1.5 1.5 0 1 1-2.1-2.1l.1-.1a1.2 1.2 0 0 0 .2-1.3 1.2 1.2 0 0 0-1.1-.7h-.2a1.5 1.5 0 0 1 0-3h.1a1.2 1.2 0 0 0 1.1-.8 1.2 1.2 0 0 0-.2-1.3l-.1-.1a1.5 1.5 0 1 1 2.1-2.1l.1.1a1.2 1.2 0 0 0 1.3.2h.1a1.2 1.2 0 0 0 .7-1.1v-.2a1.5 1.5 0 0 1 3 0v.1a1.2 1.2 0 0 0 .7 1.1 1.2 1.2 0 0 0 1.3-.2l.1-.1a1.5 1.5 0 1 1 2.1 2.1l-.1.1a1.2 1.2 0 0 0-.2 1.3v.1a1.2 1.2 0 0 0 1.1.7h.2a1.5 1.5 0 0 1 0 3h-.1a1.2 1.2 0 0 0-1.1.7z"/>'
+  };
+  const ic = k => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${P[k] || '<circle cx="12" cy="12" r="2"/>'}</svg>`;
+  $("#nav").innerHTML = tabs.map(([k, l]) => `<button data-tab="${k}" title="${l}" aria-current="${S.tab === k || (k === "stok" && S.tab === "opname")}"><span class="ic" aria-hidden="true">${ic(k)}</span><span class="lb">${l}</span></button>`).join("");
 }
 function view() {
   const routers = { kasir: vKasir, pelanggan: vPelanggan, laporan: vLaporan, riwayat: vRiwayat, stok: vStok, opname: vOpname, diskon: vDiskon, pengaturan: vPengaturan };
@@ -491,9 +521,10 @@ function view() {
     return go(ok[0]);
   }
   routers[S.tab]();
+  syncLayers();
 }
 function go(t) {
-  S.tab = t; nav();
+  S.tab = t; nav(); syncLayers();
   if (t === "laporan" || t === "riwayat") loadData();
   else if (t === "pelanggan") { S.viewMember = null; loadMembers(); }
   else if (t === "stok") loadStock();
@@ -1634,15 +1665,22 @@ function savePromoForm(id) {
 function rSetProfil() {
   $("#set-content").innerHTML = `<div class="panel" style="max-width:560px">
     <h3 style="margin-top:0">Gambar Profil Toko</h3>
-    <p style="color:var(--mute)">Tampil di pojok kiri atas panel menu. Gambar dipotong persegi dan diperkecil otomatis.</p>
-    <div style="margin:16px 0">${S.logo ? `<img src="${esc(S.logo)}" alt="" style="width:120px; height:120px; border-radius:24px; object-fit:cover; border:1px solid var(--line)">` : `<div class="empty">Belum ada gambar.</div>`}</div>
+    <p style="color:var(--mute)">Tampil di pojok kiri atas panel menu. Gambar tampil sesuai proporsi aslinya (tidak dipotong) dan ikut mengecil saat panel menu diperkecil.</p>
+    <div style="margin:16px 0">${S.logo ? `<img src="${esc(S.logo)}" alt="" style="max-width:240px; max-height:160px; width:auto; height:auto; object-fit:contain; background:#000; padding:10px; border-radius:12px; border:1px solid var(--line)">` : `<div class="empty">Belum ada gambar.</div>`}</div>
     <div class="form-group"><label>Unggah gambar (PNG / JPG)</label><input type="file" id="lg-file" accept="image/*"></div>
     ${S.logo ? `<button class="btn del" id="lg-del">Hapus gambar</button>` : ""}</div>`;
 }
 function fileToLogo(file) {
   return new Promise((res, rej) => {
     const img = new Image(), url = URL.createObjectURL(file);
-    img.onload = () => { const m = Math.min(img.width, img.height), c = document.createElement("canvas"); c.width = c.height = 256; c.getContext("2d").drawImage(img, (img.width - m) / 2, (img.height - m) / 2, m, m, 0, 0, 256, 256); URL.revokeObjectURL(url); res(c.toDataURL("image/png")); };
+    img.onload = () => {
+      const MAX = 480, k = Math.min(1, MAX / Math.max(img.width, img.height)), w = Math.max(1, Math.round(img.width * k)), h = Math.max(1, Math.round(img.height * k));
+      const c = document.createElement("canvas"); c.width = w; c.height = h; c.getContext("2d").drawImage(img, 0, 0, w, h);
+      URL.revokeObjectURL(url);
+      let d = c.toDataURL("image/png");
+      if (d.length > 700000) d = c.toDataURL("image/webp", 0.85);
+      res(d);
+    };
     img.onerror = () => { URL.revokeObjectURL(url); rej(new Error("Gambar tidak dapat dibaca")); };
     img.src = url;
   });
@@ -1929,6 +1967,57 @@ function saveOpname() {
 }
 
 // ==========================================
+// TOMBOL / SWIPE BACK (web app terinstal)
+// Back menutup pop up (urut dari yang teratas), lalu kembali ke halaman sebelumnya,
+// dan di halaman utama harus 2x untuk keluar.
+// ==========================================
+const NAV = { on: false, stack: [], queue: [], ignore: 0, exitAt: 0 };
+const hasLayer = id => NAV.stack.some(x => x.id === id) || NAV.queue.some(x => x.id === id);
+function pushLayer(l) {
+  if (!NAV.on) return;
+  if (NAV.ignore > 0) { NAV.queue.push(l); return; }
+  NAV.stack.push(l); history.pushState({ ps: NAV.stack.length }, "");
+}
+function dropLayers(ids) {
+  NAV.queue = NAV.queue.filter(x => !ids.includes(x.id));
+  const before = NAV.stack.length;
+  NAV.stack = NAV.stack.filter(x => !ids.includes(x.id));
+  const k = before - NAV.stack.length;
+  if (k > 0) { NAV.ignore++; history.go(-k); }
+}
+function dlgLayer(id, dl) { if (!hasLayer(id)) pushLayer({ id, close: () => { if (dl.open) dl.close(); } }); }
+function syncLayers() {
+  if (!NAV.on || !S.me) return;
+  const wantTab = S.tab !== homeTab(), wantSub = S.tab === "opname" || (S.tab === "pelanggan" && !!S.viewMember);
+  const rm = [];
+  if (!wantSub && hasLayer("sub")) rm.push("sub");
+  if (!wantTab && hasLayer("tab")) rm.push("tab");
+  if (rm.length) dropLayers(rm);
+  if (wantTab && !hasLayer("tab")) pushLayer({ id: "tab", close: () => go(homeTab()) });
+  if (wantSub && !hasLayer("sub")) pushLayer({ id: "sub", close: () => { if (S.tab === "opname") go("stok"); else { S.viewMember = null; view(); } } });
+}
+function initBack() {
+  if (NAV.on) return;
+  NAV.on = true;
+  history.replaceState({ ps: "base" }, "");
+  history.pushState({ ps: "root" }, "");
+  ["dlg", "dlg2"].forEach(id => { const dl = $("#" + id); dl.addEventListener("close", () => { if (!dl.open && hasLayer(id)) dropLayers([id]); }); });
+  window.addEventListener("popstate", () => {
+    if (NAV.ignore > 0) {
+      NAV.ignore--;
+      if (NAV.ignore === 0 && NAV.queue.length) { const q = NAV.queue; NAV.queue = []; q.forEach(pushLayer); }
+      return;
+    }
+    const top = NAV.stack.pop();
+    if (top) { top.close(); return; }
+    if (Date.now() - NAV.exitAt < 2500) { NAV.on = false; history.back(); return; }
+    NAV.exitAt = Date.now();
+    history.pushState({ ps: "root" }, "");
+    toast("Geser kembali sekali lagi untuk keluar");
+  });
+}
+
+// ==========================================
 // EVENTS
 // ==========================================
 document.addEventListener("click", e => {
@@ -2192,14 +2281,10 @@ function startApp(me, br) {
   S.all = can("lengkap");
   const ok = allowedTabs(); S.tab = ok.length ? ok[0][0] : "kasir";
 
-  const hr = $("#hdr-right"); hr.innerHTML = "";
-  const branchTag = document.createElement("span");
-  branchTag.className = "tag"; branchTag.textContent = br.name; branchTag.title = br.name;
-  const outBtn = document.createElement("button");
-  outBtn.className = "chip";
-  outBtn.title = "Keluar"; outBtn.innerHTML = `<span class="ci">🚪</span><span class="lb">Keluar</span><span class="hdr-user"> <b style="color:var(--acc)">(${esc(me.username)})</b></span>`;
-  outBtn.onclick = doLogout;
-  hr.append(branchTag, outBtn);
+  $("#who-name").textContent = me.username || ""; $("#who-name").title = me.username || "";
+  $("#who-br").textContent = br.name; $("#who-br").title = br.name;
+  $("#out-btn").onclick = doLogout;
+  initBack();
   subscribeData();
   nav(); view();
 }
