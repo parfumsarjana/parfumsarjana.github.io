@@ -790,7 +790,7 @@ function openPayment() {
   const d = getCartData();
   if (!d.lines.length) return toast("Keranjang kosong!");
   modal(`
-    <h2>Pembayaran</h2>
+    <h2 tabindex="-1" autofocus style="outline:none">Pembayaran</h2>
     <div class="row"><span>Subtotal</span><b id="psub"></b></div>
     <div class="row"><span>Diskon</span><b id="pdisc"></b></div>
     <div class="row big"><span>Total</span><b id="ptotal"></b></div>
