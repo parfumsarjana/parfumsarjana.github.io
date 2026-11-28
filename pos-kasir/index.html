@@ -12,7 +12,9 @@
 }
 body.login-mode { --bg: #000000; --panel: #111111; --ink: #ffffff; --mute: #9ca3af; --line: #333333; --soft: #222222; }
 * { box-sizing: border-box; }
-html, body { max-width: 100%; overflow-x: hidden; overscroll-behavior: none; }
+html, body { max-width: 100%; overscroll-behavior: none; }
+html { overflow-x: clip; }
+body { overflow-x: clip; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 "Plus Jakarta Sans", system-ui, sans-serif; min-height: 100vh; }
 
 header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px 20px; background: #000; color: #fff; border-bottom: 1px solid #333; width: 100%; }
