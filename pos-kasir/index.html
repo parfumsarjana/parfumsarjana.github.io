@@ -12,36 +12,38 @@
 }
 body.login-mode { --bg: #000000; --panel: #111111; --ink: #ffffff; --mute: #9ca3af; --line: #333333; --soft: #222222; }
 * { box-sizing: border-box; }
+html, body { max-width: 100%; overflow-x: hidden; overscroll-behavior: none; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 "Plus Jakarta Sans", system-ui, sans-serif; min-height: 100vh; }
 
-header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px 20px; background: #000; color: #fff; border-bottom: 1px solid #333; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px 20px; background: #000; color: #fff; border-bottom: 1px solid #333; width: 100%; }
 .brand { font-weight: 800; font-size: 18px; letter-spacing: -0.02em; margin-right: 12px; color: #fff; }
 nav { display: flex; gap: 6px; flex-wrap: wrap; }
 nav button, .chip { border: 1px solid var(--line); background: transparent; color: var(--ink); padding: 8px 16px; border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer; transition: all .2s; }
 header nav button, header .chip { color: #fff; border-color: #333; }
 nav button[aria-current="true"], .chip[aria-pressed="true"], header nav button[aria-current="true"] { background: var(--acc); color: var(--accink); border-color: var(--acc); }
-main { padding: 20px; max-width: 1400px; margin: 0 auto; }
+main { padding: 20px; max-width: 1400px; margin: 0 auto; width: 100%; min-width: 0; }
 
-.pos { display: grid; grid-template-columns: 1fr 380px; gap: 20px; align-items: start; }
+.pos { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 20px; align-items: start; }
+.pos > section, .pos > aside { min-width: 0; }
 .kasir-pos > aside { position: sticky; top: calc(var(--hdr, 64px) + 12px); max-height: calc(100vh - var(--hdr, 64px) - 24px); display: flex; flex-direction: column; }
 .kasir-pos > aside #items-section { flex: 1 1 auto; min-height: 120px; overflow-y: auto; padding-right: 4px; }
 .kasir-pos > aside .cart-foot { flex: none; }
 .kasir-pos > aside .mem-section { flex: none; }
 .cart-pop-items { max-height: 50vh; overflow-y: auto; }
 
-.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; box-shadow: 0 4px 6px -1px rgba(0,0,0,.05); }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; box-shadow: 0 4px 6px -1px rgba(0,0,0,.05); min-width: 0; max-width: 100%; }
 
-input, select, textarea { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; width: 100%; transition: border-color .2s; }
+input, select, textarea { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; width: 100%; transition: border-color .2s; max-width: 100%; }
 textarea { resize: vertical; min-height: 60px; }
 input:focus, select:focus, textarea:focus { outline: none; border-color: var(--acc); }
 input[type=checkbox] { width: auto; accent-color: #000; }
 label { display: block; font-size: 13px; color: var(--mute); font-weight: 600; margin-bottom: 6px; }
-.form-group { margin-bottom: 16px; }
+.form-group { margin-bottom: 16px; min-width: 0; }
 .form-row { display: flex; gap: 12px; }
 .form-row > * { flex: 1; min-width: 140px; }
 .chk { display: flex; align-items: center; gap: 10px; padding: 7px 0; font-weight: 600; color: var(--ink); font-size: 14px; margin: 0; cursor: pointer; }
 
-.chips { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+.chips { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; max-width: 100%; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 12px; margin-top: 16px; }
 .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .toolbar input[type=search], .toolbar input[type=text] { flex: 1; min-width: 160px; width: auto; }
@@ -51,21 +53,22 @@ label { display: block; font-size: 13px; color: var(--mute); font-weight: 600; m
 .filterbox { background: var(--soft); padding: 16px; border-radius: 12px; border: 1px solid var(--line); margin-bottom: 20px; }
 .filterbox h3 { margin: 0 0 12px; font-size: 14px; }
 
-.item { text-align: left; border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 10px; padding: 14px; cursor: pointer; font: inherit; display: flex; flex-direction: column; gap: 6px; min-height: 110px; transition: all .2s; }
+.item { text-align: left; border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 10px; padding: 14px; cursor: pointer; font: inherit; display: flex; flex-direction: column; gap: 6px; min-height: 110px; min-width: 0; transition: all .2s; }
 .item:hover { border-color: var(--acc); transform: translateY(-2px); }
-.item b { font-weight: 700; font-size: 15px; }
+.item b { font-weight: 700; font-size: 15px; overflow-wrap: anywhere; }
 .item .p { font-weight: 800; margin-top: auto; font-size: 16px; color: var(--warn); }
 .item small { color: var(--mute); font-size: 12px; }
 .plist { display: flex; flex-direction: column; gap: 6px; margin-top: 16px; }
-.prow { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: center; text-align: left; border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 10px; padding: 10px 14px; cursor: pointer; font: inherit; transition: all .2s; }
+.prow { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; align-items: center; text-align: left; border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 10px; padding: 10px 14px; cursor: pointer; font: inherit; transition: all .2s; }
 .prow:hover { border-color: var(--acc); }
+.prow b { overflow-wrap: anywhere; }
 .prow small { display: block; color: var(--mute); font-size: 12px; }
-.prow .p { font-weight: 800; color: var(--warn); }
+.prow .p { font-weight: 800; color: var(--warn); white-space: nowrap; }
 .prow .plus { width: 30px; height: 30px; border-radius: 8px; background: var(--acc); display: grid; place-items: center; font-weight: 800; }
 
 .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; }
 .big { font-size: 20px; font-weight: 800; }
-.line { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; padding: 12px 0; border-bottom: 1px dashed var(--line); align-items: center; }
+.line { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; padding: 12px 0; border-bottom: 1px dashed var(--line); align-items: center; }
 .line .ln { min-width: 0; overflow-wrap: anywhere; }
 .line .lp { color: var(--mute); font-size: 13px; }
 .line .ls { text-align: right; }
@@ -89,15 +92,15 @@ table { width: 100%; border-collapse: collapse; margin-top: 12px; }
 th, td { text-align: left; padding: 12px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 th { font-size: 13px; color: var(--mute); font-weight: 700; background: var(--soft); }
 td.n, th.n { text-align: right; white-space: nowrap; }
-.wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; }
+.wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; max-width: 100%; }
 .wrap table { margin-top: 0; }
 .pager { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; color: var(--mute); flex-wrap: wrap; }
 .pager div { display: flex; gap: 8px; align-items: center; }
 
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 16px 0; }
-.stat { background: var(--soft); border-radius: 10px; padding: 16px; border: 1px solid var(--line); }
+.stat { background: var(--soft); border-radius: 10px; padding: 16px; border: 1px solid var(--line); min-width: 0; }
 .stat span { font-size: 13px; color: var(--mute); font-weight: 600; }
-.stat b { display: block; font-size: 24px; font-weight: 800; margin-top: 4px; }
+.stat b { display: block; font-size: 24px; font-weight: 800; margin-top: 4px; overflow-wrap: anywhere; }
 
 .tag { font-size: 11px; padding: 4px 8px; border-radius: 99px; background: var(--soft); color: var(--ink); font-weight: 700; text-transform: uppercase; }
 .tag.bad { background: #fee2e2; color: #b91c1c; }
@@ -131,8 +134,8 @@ nav button .ic { display: none; }
 /* ===== Tablet (<= 1024px) ===== */
 @media (max-width: 1024px) {
   main { padding: 16px; }
-  .pos:not(.kasir-pos) { grid-template-columns: 1fr !important; gap: 16px; }
-  .kasir-pos { grid-template-columns: 1fr 320px; gap: 16px; }
+  .pos:not(.kasir-pos) { grid-template-columns: minmax(0, 1fr) !important; gap: 16px; }
+  .kasir-pos { grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; }
   .grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
   header { padding-left: 16px; padding-right: 16px; }
   header nav button { padding: 8px 12px; }
@@ -143,8 +146,8 @@ nav button .ic { display: none; }
 @media (max-width: 720px) {
   body { font-size: 14px; padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
   body.login-mode { padding-bottom: 0; }
-  main { padding: 12px; }
-  header { padding: 8px 12px; padding-top: calc(8px + env(safe-area-inset-top, 0px)); flex-wrap: nowrap; }
+  main { padding: 12px; width: 100%; max-width: 100vw; overflow-x: hidden; }
+  header { padding: 8px 12px; padding-top: calc(8px + env(safe-area-inset-top, 0px)); flex-wrap: nowrap; width: 100%; max-width: 100vw; }
   header .chip { padding: 6px 10px; font-size: 13px; }
   header nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; flex: none; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 0;
     background: #000; border-top: 1px solid #333; padding: 6px 6px calc(6px + env(safe-area-inset-bottom, 0px)); }
@@ -154,7 +157,7 @@ nav button .ic { display: none; }
   header nav button[aria-current="true"] { background: transparent; color: var(--acc); border: 0; }
 
   h2 { font-size: 18px; margin-bottom: 12px; }
-  .panel { padding: 14px; border-radius: 12px; }
+  .panel { padding: 14px; border-radius: 12px; width: 100%; max-width: 100%; overflow: hidden; }
   input, select, textarea { font-size: 16px; padding: 11px 12px; }
   [data-mq] { font-size: 16px !important; padding: 10px !important; }
   .btn { padding: 11px 14px; min-height: 42px; }
@@ -165,21 +168,21 @@ nav button .ic { display: none; }
   .toolbar > .btn { flex: 1 1 calc(50% - 8px); }
   .toolbar > input[type=search], .toolbar > input[type=text] { flex: 1 1 100%; min-width: 0; }
 
-  .chips { flex-wrap: nowrap; overflow-x: auto; margin-left: -2px; padding: 2px 2px 8px; scrollbar-width: none; }
+  .chips { display: flex; flex-wrap: nowrap; overflow-x: auto; width: 100%; max-width: 100%; padding: 2px 0 8px; scrollbar-width: none; }
   .chips::-webkit-scrollbar { display: none; }
   .chips .chip { flex: 0 0 auto; padding: 8px 14px; }
   #pmethods, #quick-cash { flex-wrap: wrap; overflow: visible; }
   #pmethods .chip { flex: 1 1 calc(50% - 8px); text-align: center; }
   .seg button { padding: 9px 12px; }
 
-  .grid { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .item { padding: 12px; min-height: 100px; }
   .item b { font-size: 14px; }
   .prow { gap: 8px; padding: 10px; }
   .prow .plus { width: 34px; height: 34px; }
   .qty button { width: 38px; height: 38px; }
 
-  .stats { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .stat { padding: 12px; }
   .stat b { font-size: 18px; }
   th, td { padding: 10px 8px; font-size: 13px; }
@@ -195,7 +198,7 @@ nav button .ic { display: none; }
 
   #mbar { display: flex; align-items: center; gap: 10px; position: fixed; left: 8px; right: 8px; z-index: 55; bottom: calc(68px + env(safe-area-inset-bottom, 0px));
     background: #111; color: #fff; border-radius: 14px; padding: 8px 8px 8px 14px; box-shadow: 0 8px 24px rgba(0,0,0,.35); }
-  .kasir-pos { grid-template-columns: 1fr !important; }
+  .kasir-pos { grid-template-columns: minmax(0, 1fr) !important; }
   .kasir-pos > aside { display: none; }
   #mbar .mcart { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; background: transparent; border: 0; color: #fff; text-align: left; padding: 0; font: inherit; cursor: pointer; }
   #mbar .cico { position: relative; width: 42px; height: 42px; border-radius: 12px; background: #262626; display: grid; place-items: center; font-size: 22px; flex: none; }
@@ -204,7 +207,7 @@ nav button .ic { display: none; }
   #mbar .mi { flex: 1; min-width: 0; line-height: 1.25; }
   #mbar .mi small { display: block; color: #9ca3af; font-size: 11px; }
   #mbar .mi b { font-size: 16px; }
-  #mbar .btn { padding: 10px 16px; }
+  #mbar .btn { padding: 10px 16px; flex: none; }
   body:has(#mbar) { padding-bottom: calc(140px + env(safe-area-inset-bottom, 0px)); }
   .login-wrap { margin: 6vh auto 0 !important; }
 }
@@ -216,7 +219,6 @@ nav button .ic { display: none; }
 /* ===== Left panel (desktop/tablet) ===== */
 :root { --sw: 220px; }
 body.side-min { --sw: 68px; }
-html, body { overscroll-behavior: none; }
 .brand { display: block; margin: 0; }
 .brand #shop-logo { display: block; width: 100%; height: auto; max-height: 120px; object-fit: contain; object-position: left center; border-radius: 0; background: transparent; }
 .brand .mark { display: flex; align-items: center; gap: 10px; color: #fff; }
@@ -230,7 +232,7 @@ html, body { overscroll-behavior: none; }
 .who span { display: block; font-size: 12px; color: #9ca3af; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ico { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .side-tg { display: none; }
-#out-btn { white-space: nowrap; }
+#out-btn { white-space: nowrap; flex: none; }
 @media (min-width: 721px) {
   body:not(.login-mode) { padding-left: var(--sw); }
   header { position: fixed; left: 0; top: 0; bottom: 0; width: var(--sw); flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 8px; padding: 16px 12px; border-bottom: 0; border-right: 1px solid #262626; overflow-y: auto; overflow-x: hidden; transition: width .2s; }
@@ -255,13 +257,14 @@ html, body { overscroll-behavior: none; }
 }
 @media (max-width: 720px) {
   .side-tg { display: none !important; }
-  header .brand { flex: none; width: 56px; }
+  header .brand { flex: none; width: 56px; margin-right: 0; }
   header .brand #shop-logo { max-height: 36px; }
   header .brand .mark .wm { display: none; }
+  header .userbox { flex: 1; min-width: 0; justify-content: space-between; }
   header .who { flex: 1; min-width: 0; }
   header .who b { font-size: 13px; }
   header .who span { font-size: 11px; }
-  header #out-btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; }
+  header #out-btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; flex: none; }
   header #out-btn .ico { width: 16px; height: 16px; }
 }
 
@@ -529,7 +532,6 @@ function allowedTabs() {
   if (can("laporan")) t.push(["laporan", "Laporan"]);
   if (can("riwayat")) t.push(["riwayat", "Riwayat"]);
   if (can("pelanggan")) t.push(["pelanggan", "Pelanggan"]);
-  // Semua akun staff boleh input stok; non-"lengkap" hanya untuk cabang tempat login (lihat stkBrs).
   if (S.me) t.push(["stok", "Stok"]);
   if (settingTabs().length) t.push(["pengaturan", "Pengaturan"]);
   return t;
@@ -1020,7 +1022,6 @@ async function saveEditSale() {
     const sale = { ...rest, ts: ts(old.ts), items, subtotal: sub, discount: disc, promo, total, method, paid, change: paid - total, editedAt: ts(now), editedBy: S.me.username };
     const b = writeBatch(db);
     b.set(doc(db, "branches", bk, "sales", old.id), sale);
-    // stok
     Object.keys({ ...oldQ, ...newQ }).forEach((pid, k) => {
       const dl = r2((oldQ[pid] || 0) - (newQ[pid] || 0)); if (!dl) return;
       const p = S.products.find(x => x.id === pid); if (!p) return;
@@ -1028,7 +1029,6 @@ async function saveEditSale() {
       b.update(getDoc("products", pid), { ["stockBy." + bk]: increment(dl) });
       b.set(doc(db, "branches", bk, "stockLogs", "E" + old.id + "-" + now + "-" + k), { ts: ts(now), bk, branch: brName(bk), pid, pname: p.name, sku: p.sku || "", type: dl > 0 ? "in" : "out", qty: Math.abs(dl), before: bf, after: r2(bf + dl), by: S.me.username, note: "Edit transaksi " + old.id, src: "penjualan", cat: "penjualan", ref: old.id });
     });
-    // laporan harian (selisih lama -> baru)
     const rv = i => Math.round(i.price * i.qty), sum = (arr, f) => arr.reduce((a, i) => a + f(i), 0);
     const nOld = sum(old.items, i => i.qty), nNew = sum(items, i => i.qty);
     const net = {}; net[oldMethod] = (net[oldMethod] || 0) - old.total; net[method] = (net[method] || 0) + total;
@@ -1039,7 +1039,6 @@ async function saveEditSale() {
       prod[pid] = { n: f.n, c: f.c, q: increment(r2(sum(n, i => i.qty) - sum(o, i => i.qty))), r: increment(sum(n, rv) - sum(o, rv)) };
     });
     b.set(doc(db, "branches", bk, "daily", day + "_" + by), { day, dayTs: ts(sod(old.ts)), by, revenue: increment(total - old.total), count: increment(0), qty: increment(r2(nNew - nOld)), methods: Object.fromEntries(Object.entries(net).map(([m, v]) => [m, increment(v)])), prod }, { merge: true });
-    // pelanggan
     if (old.member) {
       b.set(getDoc("members", old.member.id), { spend: increment(total - old.total) }, { merge: true });
       b.set(doc(db, "members", old.member.id, "purchases", old.id), sale);
@@ -1751,7 +1750,7 @@ function delStaff(id) {
 function rSetStruk() {
   const t = S.receipt;
   $("#set-content").innerHTML = `
-    <div class="pos" style="grid-template-columns:1fr 360px">
+    <div class="pos" style="grid-template-columns:minmax(0, 1fr) 360px">
       <div class="panel">
         <h3 style="margin-top:0">Template Struk</h3>
         <div class="form-group"><label>Judul / Nama Toko</label><input id="rc-title" value="${esc(t.title)}"></div>
@@ -2010,7 +2009,6 @@ function renderStkBody() {
     <td>${esc(x.note || "")}${SRC[x.src] ? ` <span class="tag">${SRC[x.src]}</span>` : ""}</td></tr>`).join("") : `<tr><td colspan="9" class="empty">Belum ada catatan stok pada filter ini.</td></tr>`;
   $("#sk-pager").innerHTML = pager;
 }
-// Semua perubahan stok lewat sini: update saldo cabang + catat riwayat (siapa, kapan, sebelum/sesudah).
 async function applyStock(entries, src = "manual") {
   const now = Date.now(), by = S.me.username, run = new Map(), ops = [];
   entries.forEach(e => {
@@ -2068,7 +2066,6 @@ async function runMigrate() {
   const bk = $("#mg-br").value, btn = $("#mg-go"); btn.disabled = true;
   try {
     const n = await applyStock(S.products.filter(p => typeof p.stock === "number").map(p => ({ p, bk, type: "in", qty: p.stock, legacy: true, note: "Migrasi stok lama" })), "migrasi");
-    // produk dengan stok lama 0 tidak menghasilkan log, jadi hapus field lamanya terpisah
     const zero = S.products.filter(p => p.stock === 0); const b = writeBatch(db); zero.forEach(p => b.update(getDoc("products", p.id), { stock: deleteField() })); if (zero.length) await b.commit();
     $("#dlg").close(); toast("Migrasi selesai"); loadStock();
   } catch (e) { toast("Gagal: " + errMsg(e)); btn.disabled = false; }
@@ -2088,7 +2085,6 @@ async function exportStock() {
 const OP = { bk: "", q: "", cat: "Semua", vals: {}, note: "" };
 const r2 = n => Math.round(n * 100) / 100;
 const isBibit = p => +p.gPerMl > 0;
-// Stok real: bibit = (timbangan gr - berat botol) / (gr per ml) dalam ml; produk biasa = jumlah pcs.
 function opReal(p) {
   const raw = OP.vals[opBk() + "|" + p.id];
   if (raw === undefined || raw === "" || isNaN(+raw)) return null;
@@ -2151,8 +2147,6 @@ function saveOpname() {
 
 // ==========================================
 // TOMBOL / SWIPE BACK (web app terinstal)
-// Back menutup pop up (urut dari yang teratas), lalu kembali ke halaman sebelumnya,
-// dan di halaman utama harus 2x untuk keluar.
 // ==========================================
 const NAV = { on: false, stack: [], queue: [], ignore: 0, exitAt: 0 };
 const hasLayer = id => NAV.stack.some(x => x.id === id) || NAV.queue.some(x => x.id === id);
@@ -2423,7 +2417,6 @@ function showLogin(msg = "") {
   $("#lp").onkeydown = e => { if (e.key === "Enter") attemptLogin(); };
 }
 
-// Peran, cabang, dan role dibaca dari Firestore setelah login.
 async function loadMe(user) {
   const owner = isOwner(user);
   let me;

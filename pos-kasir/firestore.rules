@@ -1,90 +1,133 @@
 rules_version = '2';
+
+// =====================================================================
+// PARFUM SARJANA POS - Firestore rules
+// GANTI email admin di fungsi isOwner() agar SAMA dengan adminEmail di config.js
+// =====================================================================
 service cloud.firestore {
   match /databases/{database}/documents {
+
+    // ---------- Helper identitas ----------
     function signedIn() { return request.auth != null; }
-    function userDoc() { return get(/databases/$(database)/documents/users/$(request.auth.uid)); }
-    function role() { return userDoc().data.role; }
-    // Admin = akun Google pemilik (email terverifikasi) ATAU akun di koleksi users dengan role "admin" yang aktif.
+
+    // Pemilik (login Google). Harus sama dengan adminEmail di config.js
     function isOwner() {
       return signedIn()
-        && request.auth.token.email == 'samdhiwani123@gmail.com'
-        && request.auth.token.email_verified == true;
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() == 'GANTI_DENGAN_EMAIL_ADMIN@gmail.com';
     }
-    // Staff = pemilik, atau akun yang terdaftar di koleksi users dan tidak dinonaktifkan.
-    function isStaff() {
-      return isOwner() || (signedIn()
-        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-        && userDoc().data.get('active', true) != false);
-    }
-    function isAdmin() { return isOwner() || (isStaff() && role() == 'admin'); }
-    // Hak akses role kustom disimpan di meta/roles (map: roleId -> {name, perms}). Admin selalu lolos.
-    function can(p) {
-      return isAdmin() || (isStaff()
-        && exists(/databases/$(database)/documents/meta/roles)
-        && get(/databases/$(database)/documents/meta/roles).data.map.get(role(), {}).get('perms', {}).get(p, false) == true);
-    }
-    // Cabang yang ditugaskan ke akun (users/{uid}.branches). Admin / hak "lengkap" boleh semua cabang.
-    function myBranches() { return userDoc().data.get('branches', []); }
-    function branchOk(b) { return can('lengkap') || (isStaff() && myBranches().hasAny([b])); }
-    function stockKeysOk() {
-      return can('lengkap') || request.resource.data.get('stockBy', {}).diff(resource.data.get('stockBy', {})).affectedKeys().hasOnly(myBranches());
-    }
-    function recent(t) { return t > request.time - duration.value(1, 'd'); }
 
-    // Akun. Hanya admin yang boleh membuat/mengubah/menghapus.
+    function userPath() { return /databases/$(database)/documents/users/$(request.auth.uid); }
+    function hasUserDoc() { return signedIn() && exists(userPath()); }
+    function me() { return get(userPath()).data; }
+
+    // Akun aktif: pemilik, atau staff yang punya dokumen users dan tidak dinonaktifkan
+    function isActive() { return isOwner() || (hasUserDoc() && me().get('active', true) != false); }
+
+    function isAdmin() { return isOwner() || (isActive() && me().role == 'admin'); }
+
+    // ---------- Helper role & izin (meta/roles -> map -> role -> perms) ----------
+    function rolesDoc() { return get(/databases/$(database)/documents/meta/roles).data; }
+    function perm(p) {
+      return isAdmin()
+        || (isActive() && hasUserDoc()
+            && rolesDoc().get('map', {}).get(me().role, {}).get('perms', {}).get(p, false) == true);
+    }
+
+    // ---------- Helper cabang ----------
+    function myBranches() { return me().get('branches', []); }
+    // Admin & role dengan izin "lengkap" boleh semua cabang; selain itu hanya cabang yang ditugaskan
+    function branchOk(bk) { return isAdmin() || perm('lengkap') || (isActive() && hasUserDoc() && (bk in myBranches())); }
+
+    // =================================================================
+    // users: akun staff (dibuat/diubah admin). Staff hanya boleh membaca dokumennya sendiri.
+    // =================================================================
     match /users/{uid} {
-      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow get: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
       allow write: if isAdmin();
     }
 
-    // Pengaturan bersama: kategori, cabang, role, template struk, promo (meta/promos), profil toko (meta/shop).
-    match /meta/{d} {
-      allow read: if isStaff();
+    // =================================================================
+    // meta: categories, branches, roles, promos, shop (logo), receipt
+    // =================================================================
+    match /meta/{docId} {
+      allow read: if isActive();
       allow write: if isAdmin()
-        || (d == 'categories' && (can('kategori_kelola') || can('produk_kelola')))
-        || (d == 'receipt' && can('struk_kelola'));
+        || (docId == 'categories' && (perm('kategori_kelola') || perm('produk_kelola')))
+        || (docId == 'receipt' && perm('struk_kelola'));
     }
 
-    // Pengguna tanpa hak "produk_kelola" hanya boleh mengubah saldo stok per cabang (stockBy) saat penjualan / penyesuaian stok.
-    match /products/{id} {
-      allow read: if isStaff();
-      allow create, delete: if can('produk_kelola');
-      allow update: if can('produk_kelola')
-        || (isStaff() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stock', 'stockBy']) && stockKeysOk())
-        || (can('kategori_kelola') && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['category']));
+    // =================================================================
+    // products
+    // =================================================================
+    match /products/{pid} {
+      allow read: if isActive();
+      allow create, delete: if perm('produk_kelola');
+      allow update: if perm('produk_kelola')
+        // Semua staff boleh mengubah stok (penjualan, stok masuk/keluar, opname),
+        // tetapi hanya field stockBy dan hanya untuk cabang miliknya.
+        || (isActive()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stockBy'])
+            && (isAdmin() || perm('lengkap')
+                || request.resource.data.get('stockBy', {}).diff(resource.data.get('stockBy', {})).affectedKeys().hasOnly(myBranches())));
     }
 
-    match /members/{id} {
-      allow read: if isStaff();
-      allow create: if isStaff() && request.resource.data.keys().hasOnly(['name', 'nameLower', 'phone']);
-      allow update: if can('pelanggan_kelola') || (isStaff() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['spend', 'visits']));
-      allow delete: if can('pelanggan_kelola');
-      match /purchases/{pid} {
-        allow read, create: if isStaff();
+    // =================================================================
+    // members (pelanggan) + riwayat pembelian
+    // =================================================================
+    match /members/{mid} {
+      allow read: if perm('pelanggan') || perm('jual');
+      allow create: if perm('jual') || perm('pelanggan_kelola');
+      allow update: if perm('pelanggan_kelola')
+        // kasir/pembatalan hanya boleh mengubah total belanja & kunjungan
+        || ((perm('jual') || perm('riwayat_batal'))
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['spend', 'visits']));
+      allow delete: if perm('pelanggan_kelola');
+
+      match /purchases/{sid} {
+        allow read: if perm('pelanggan') || perm('pelanggan_kelola');
+        allow create: if perm('jual') && branchOk(request.resource.data.bk);
+        // update = edit transaksi (admin); delete = hapus/batal transaksi
         allow update: if isAdmin();
-        allow delete: if isAdmin() || can('riwayat_batal');
+        allow delete: if (perm('riwayat_batal') && branchOk(resource.data.bk)) || isAdmin();
       }
     }
 
-    // Tanpa hak "lengkap", pengguna hanya boleh membaca data 24 jam terakhir. Edit transaksi khusus admin; hapus transaksi untuk admin atau pemegang hak "riwayat_batal".
-    match /branches/{b}/sales/{id} {
-      allow read: if branchOk(b) && (can('lengkap') || recent(resource.data.ts));
-      allow create: if branchOk(b);
-      allow update: if isAdmin();
-      allow delete: if isAdmin() || (branchOk(b) && can('riwayat_batal'));
+    // =================================================================
+    // branches/{bk}: data transaksi dipisah per cabang (ums, uns, ...)
+    // =================================================================
+    match /branches/{bk} {
+
+      // Transaksi
+      match /sales/{sid} {
+        allow read: if (perm('laporan') || perm('riwayat') || perm('stok')) && branchOk(bk);
+        allow create: if perm('jual') && branchOk(bk)
+          && (isAdmin() || request.resource.data.by == me().get('username', ''));
+        // Edit transaksi: khusus admin
+        allow update: if isAdmin();
+        // Batalkan/hapus transaksi
+        allow delete: if (perm('riwayat_batal') && branchOk(bk)) || isAdmin();
+      }
+
+      // Rekap harian untuk laporan
+      match /daily/{did} {
+        allow read: if perm('laporan') && branchOk(bk);
+        allow create, update: if (perm('jual') || perm('riwayat_batal')) && branchOk(bk);
+        allow delete: if isAdmin();
+      }
+
+      // Riwayat stok (penjualan, stok masuk/keluar, opname, pembatalan, edit transaksi)
+      match /stockLogs/{lid} {
+        allow read: if isActive() && branchOk(bk);
+        allow create: if isActive() && branchOk(bk);
+        allow update, delete: if isAdmin();
+      }
     }
-    // Riwayat stok masuk/keluar per cabang. Tidak bisa diubah atau dihapus setelah dibuat.
-    match /branches/{b}/stockLogs/{id} {
-      // Penjualan (cat 'penjualan') dicatat otomatis oleh kasir / edit / pembatalan; semua staff boleh input stok di cabang yang ditugaskan.
-      allow read: if branchOk(b) && isStaff();
-      allow create: if branchOk(b) && request.resource.data.bk == b && request.resource.data.by is string
-        && request.resource.data.cat in ['penjualan', 'penyesuaian', 'opname']
-        && (request.resource.data.cat == 'penjualan' ? (can('jual') || can('riwayat_batal') || isAdmin()) : isStaff());
-      allow update, delete: if false;
-    }
-    match /branches/{b}/daily/{id} {
-      allow read: if branchOk(b) && (can('lengkap') || recent(resource.data.dayTs));
-      allow create, update: if branchOk(b);
+
+    // Selain yang diatur di atas: tolak
+    match /{document=**} {
+      allow read, write: if false;
     }
   }
 }
