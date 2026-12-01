@@ -1,7 +1,7 @@
 rules_version = '2';
 
 // =====================================================================
-// PARFUM SARJANA POS - Firestore rules
+// PARFUM SARJANA POS - Firestore rules (Updated)
 // GANTI email admin di fungsi isOwner() agar SAMA dengan adminEmail di config.js
 // =====================================================================
 service cloud.firestore {
@@ -49,7 +49,7 @@ service cloud.firestore {
     }
 
     // =================================================================
-    // meta: categories, branches, roles, promos, shop (logo), receipt
+    // meta: categories, branches, roles, promos, loyalty, shop (logo), receipt
     // =================================================================
     match /meta/{docId} {
       allow read: if isActive();
@@ -65,9 +65,9 @@ service cloud.firestore {
       allow read: if isActive();
       allow create, delete: if perm('produk_kelola');
       allow update: if perm('produk_kelola')
-        // Semua staff boleh mengubah stok (penjualan, stok masuk/keluar, opname),
+        // Staff dengan izin jual, stok, atau riwayat_batal boleh mengubah stok,
         // tetapi hanya field stockBy dan hanya untuk cabang miliknya.
-        || (isActive()
+        || ((perm('jual') || perm('stok') || perm('riwayat_batal'))
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stockBy'])
             && (isAdmin() || perm('lengkap')
                 || request.resource.data.get('stockBy', {}).diff(resource.data.get('stockBy', {})).affectedKeys().hasOnly(myBranches())));
@@ -80,9 +80,9 @@ service cloud.firestore {
       allow read: if perm('pelanggan') || perm('jual');
       allow create: if perm('jual') || perm('pelanggan_kelola');
       allow update: if perm('pelanggan_kelola')
-        // kasir/pembatalan hanya boleh mengubah total belanja & kunjungan
+        // Kasir/pembatalan hanya boleh mengubah total belanja, jumlah kunjungan, dan poin customer
         || ((perm('jual') || perm('riwayat_batal'))
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['spend', 'visits']));
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['spend', 'visits', 'points']));
       allow delete: if perm('pelanggan_kelola');
 
       match /purchases/{sid} {
@@ -119,8 +119,8 @@ service cloud.firestore {
 
       // Riwayat stok (penjualan, stok masuk/keluar, opname, pembatalan, edit transaksi)
       match /stockLogs/{lid} {
-        allow read: if isActive() && branchOk(bk);
-        allow create: if isActive() && branchOk(bk);
+        allow read: if (perm('stok') || perm('laporan')) && branchOk(bk);
+        allow create: if (perm('jual') || perm('stok') || perm('riwayat_batal')) && branchOk(bk);
         allow update, delete: if isAdmin();
       }
     }
