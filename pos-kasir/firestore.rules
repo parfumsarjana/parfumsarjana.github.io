@@ -98,6 +98,7 @@ service cloud.firestore {
     // branches/{bk}: data transaksi dipisah per cabang (ums, uns, ...)
     // =================================================================
     match /branches/{bk} {
+      allow read, create, update: if isActive() && branchOk(bk);
 
       // Transaksi
       match /sales/{sid} {
@@ -110,9 +111,9 @@ service cloud.firestore {
         allow delete: if (perm('riwayat_batal') && branchOk(bk)) || isAdmin();
       }
 
-      // Rekap harian untuk laporan
+      // Rekap harian untuk laporan & poin staff
       match /daily/{did} {
-        allow read: if perm('laporan') && branchOk(bk);
+        allow read: if isActive() && branchOk(bk);
         allow create, update: if (perm('jual') || perm('riwayat_batal')) && branchOk(bk);
         allow delete: if isAdmin();
       }
@@ -121,6 +122,12 @@ service cloud.firestore {
       match /stockLogs/{lid} {
         allow read: if (perm('stok') || perm('laporan')) && branchOk(bk);
         allow create: if (perm('jual') || perm('stok') || perm('riwayat_batal')) && branchOk(bk);
+        allow update, delete: if isAdmin();
+      }
+
+      // Riwayat cash (penjualan tunai, cash masuk/keluar, audit cash, pembatalan, edit transaksi)
+      match /cashLogs/{lid} {
+        allow read, create: if isActive() && branchOk(bk);
         allow update, delete: if isAdmin();
       }
     }
