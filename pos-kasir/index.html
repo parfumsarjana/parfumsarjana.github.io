@@ -309,6 +309,12 @@ body.side-min { --sw: 68px; }
 .ld-logo svg { width: 88px; height: 88px; }
 .ld-ring { width: 44px; height: 44px; border-radius: 50%; border: 3px solid #262626; border-top-color: #facc15; animation: ldSpin .8s linear infinite; }
 .ld-txt { color: #9ca3af; font-size: 13px; font-weight: 600; letter-spacing: .08em; }
+.ld-act { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-top: 4px; max-width: 280px; }
+.ld-act[hidden] { display: none; }
+.ld-err { color: #fca5a5; font-size: 12px; line-height: 1.45; }
+.ld-btns { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; margin-top: 4px; }
+.ld-btn { border: 1px solid #333; background: #18181b; color: #fff; border-radius: 8px; padding: 8px 14px; font: 600 12px/1.2 inherit; cursor: pointer; }
+.ld-btn.pri { background: #facc15; color: #000; border-color: #facc15; }
 @keyframes ldSpin { to { transform: rotate(360deg); } }
 @keyframes ldPulse { 0%, 100% { transform: scale(1); opacity: .9; } 50% { transform: scale(1.06); opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .ld-logo { animation: none; } .ld-ring { animation-duration: 1.6s; } }
@@ -426,9 +432,69 @@ dialog.closing::backdrop { animation: bdOut .15s ease-in forwards; }
     <div class="ld-logo"><img id="ld-img" alt="" hidden><svg id="ld-ph" viewBox="0 0 40 40" fill="none" stroke="#facc15" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.5" y="1.5" width="37" height="37" rx="11"/><path d="M16.5 10.5h7"/><path d="M18 10.5v3.5M22 10.5v3.5"/><path d="M13.5 20.5c0-2.2 1.8-4 4-4h5c2.2 0 4 1.8 4 4v7c0 1.7-1.3 3-3 3h-7c-1.7 0-3-1.3-3-3z"/><path d="M13.5 22.5h13"/></svg></div>
     <div class="ld-ring" aria-hidden="true"></div>
     <div class="ld-txt" id="ld-txt">Memuat…</div>
+    <div class="ld-act" id="ld-act" hidden>
+      <div class="ld-err" id="ld-err"></div>
+      <div class="ld-btns">
+        <button type="button" class="ld-btn pri" id="ld-reload">Muat Ulang</button>
+        <button type="button" class="ld-btn" id="ld-reset">Reset Cache</button>
+      </div>
+    </div>
   </div>
 </div>
-<script>try{var _l=localStorage.getItem("ps_logo");if(_l){var _i=document.getElementById("ld-img");_i.src=_l;_i.hidden=false;document.getElementById("ld-ph").style.display="none"}}catch(e){}</script>
+<script>
+try{var _l=localStorage.getItem("ps_logo");if(_l){var _i=document.getElementById("ld-img");_i.src=_l;_i.hidden=false;document.getElementById("ld-ph").style.display="none"}}catch(e){}
+(function(){
+  var ready = false, timer = null;
+  function showStuck(msg){
+    var l = document.getElementById("loader"), act = document.getElementById("ld-act"), err = document.getElementById("ld-err");
+    if (!l || l.hidden || !act) return;
+    if (err && msg) err.textContent = msg;
+    act.hidden = false;
+  }
+  window.__psReady = function(){
+    ready = true;
+    clearTimeout(timer);
+    var act = document.getElementById("ld-act");
+    if (act) act.hidden = true;
+  };
+  window.__psWatch = function(msg){
+    ready = false;
+    clearTimeout(timer);
+    var act = document.getElementById("ld-act");
+    if (act) act.hidden = true;
+    timer = setTimeout(function(){
+      if (!ready) showStuck(msg || "Memuat lebih lama dari biasanya. Periksa koneksi internet lalu coba muat ulang.");
+    }, 10000);
+  };
+  window.__psWatch();
+  window.addEventListener("error", function(ev){
+    if (ready) return;
+    var m = (ev && ev.message) ? String(ev.message) : "Gagal memuat skrip aplikasi.";
+    showStuck(m);
+  });
+  window.addEventListener("unhandledrejection", function(ev){
+    if (ready) return;
+    var r = ev && ev.reason;
+    showStuck((r && r.message) ? r.message : "Gagal menginisialisasi aplikasi.");
+  });
+  var rl = document.getElementById("ld-reload");
+  if (rl) rl.onclick = function(){ location.reload(); };
+  var rs = document.getElementById("ld-reset");
+  if (rs) rs.onclick = async function(){
+    try {
+      if ("serviceWorker" in navigator) {
+        var regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map(function(r){ return r.unregister(); }));
+      }
+      if (window.caches && caches.keys) {
+        var ks = await caches.keys();
+        await Promise.all(ks.map(function(k){ return caches.delete(k); }));
+      }
+    } catch (_) {}
+    location.reload();
+  };
+})();
+</script>
 
 <header id="main-header" style="display:none">
   <div class="brand"><img id="shop-logo" alt="Profil toko" hidden><span class="mark" id="shop-ph" aria-label="Parfum Sarjana"><svg viewBox="0 0 40 40" fill="none" stroke="#facc15" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.5" y="1.5" width="37" height="37" rx="11"/><path d="M16.5 10.5h7"/><path d="M18 10.5v3.5M22 10.5v3.5"/><path d="M13.5 20.5c0-2.2 1.8-4 4-4h5c2.2 0 4 1.8 4 4v7c0 1.7-1.3 3-3 3h-7c-1.7 0-3-1.3-3-3z"/><path d="M13.5 22.5h13"/></svg><span class="wm">Parfum<small>Sarjana</small></span></span></div>
@@ -456,12 +522,92 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebas
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
 import { getFirestore, doc, getDoc as fsGetDoc, getDocs, setDoc, deleteDoc, collection, query, where, orderBy, limit, onSnapshot, writeBatch, increment, Timestamp, documentId, arrayUnion, arrayRemove, deleteField } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 import { firebaseConfig, emailDomain, adminEmail } from "./config.js";
-import { DENOMS, calcStaffPoints, calcStaffPointsFromDailyProd, validateKasirCheckout, sumDenomCounts, calcCashAudit, isBackdropOutsideClick } from "./logic.js";
+
+const _logicFallback = {
+  DENOMS: [100000, 50000, 20000, 10000, 5000, 2000, 1000, 500, 200, 100],
+  roundPts(n) { return Math.round((+n || 0) * 100) / 100; },
+  parsePtsInput(v) { const n = parseFloat(String(v == null ? "" : v).trim().replace(",", ".")); return Number.isFinite(n) ? Math.max(0, _logicFallback.roundPts(n)) : 0; },
+  calcStaffPoints(items, cfg, products = []) {
+    if (!cfg || cfg.on === false) return 0;
+    const rules = Array.isArray(cfg.rules) ? cfg.rules : [];
+    if (!rules.length) return 0;
+    const paid = (items || []).filter(i => !i.free && (+i.qty || 0) > 0);
+    if (!paid.length) return 0;
+    const prodCat = new Map((products || []).map(p => [p.id, p.category || ""]));
+    let pts = 0;
+    for (const r of rules) {
+      const every = +r.every || 0, points = +r.points || 0;
+      if (!(every > 0) || !(points > 0)) continue;
+      let qty = 0;
+      if (r.type === "kategori") {
+        const targetCat = r.category || "";
+        qty = paid.filter(i => ((i.c !== undefined && i.c !== "") ? i.c : (prodCat.get(i.id) || "")) === targetCat).reduce((a, i) => a + (+i.qty || 0), 0);
+      } else if (r.type === "produk") {
+        qty = paid.filter(i => i.id === r.pid).reduce((a, i) => a + (+i.qty || 0), 0);
+      }
+      if (qty <= 0) continue;
+      const mult = r.multiple === false ? (qty >= every ? 1 : 0) : Math.floor(qty / every);
+      pts += mult * points;
+    }
+    return Math.max(0, _logicFallback.roundPts(pts));
+  },
+  calcStaffPointsFromDailyProd(prodMap, cfg, products = []) {
+    if (!prodMap || !cfg || cfg.on === false) return 0;
+    const items = Object.entries(prodMap).map(([id, p]) => ({ id, c: p && p.c ? p.c : "", qty: +(p && p.q) || 0, free: false }));
+    return _logicFallback.calcStaffPoints(items, cfg, products);
+  },
+  validateKasirCheckout({ lines, member, method, paid, total }) {
+    if (!lines || !lines.length) return { ok: false, error: "Keranjang kosong!" };
+    if (!member) return { ok: false, error: "Pilih customer terlebih dahulu!" };
+    const paidAmt = method === "Tunai" ? (+paid || 0) : (+total || 0);
+    if (paidAmt < (+total || 0)) return { ok: false, error: "Uang diterima kurang!" };
+    return { ok: true, error: "" };
+  },
+  sumDenomCounts(counts = {}) {
+    return _logicFallback.DENOMS.reduce((sum, d) => sum + d * Math.max(0, Math.round(+counts[d] || 0)), 0);
+  },
+  calcCashAudit({ sysCash = 0, realCash = null }) {
+    const sys = Math.round(+sysCash || 0);
+    if (realCash === null || realCash === "" || isNaN(+realCash)) return { sys, real: null, diff: null, status: "Belum diisi" };
+    const real = Math.round(+realCash), diff = real - sys;
+    return { sys, real, diff, status: diff === 0 ? "Sesuai" : diff > 0 ? "Lebih" : "Kurang" };
+  },
+  isBackdropOutsideClick(rect, clientX, clientY) {
+    if (!rect) return false;
+    return clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom;
+  },
+  withTimeout(promise, ms, msg = "Waktu tunggu habis. Coba lagi.") {
+    let t;
+    const timer = new Promise((_, rej) => { t = setTimeout(() => rej(new Error(msg)), ms); });
+    return Promise.race([Promise.resolve(promise), timer]).finally(() => clearTimeout(t));
+  },
+  resolveInitialAuth(authObj, onAuthFn, timeoutMs = 7000) {
+    return new Promise(resolve => {
+      let settled = false, off = null, t = null;
+      const finish = (user, timedOut = false, error = null) => {
+        if (settled) return;
+        settled = true; clearTimeout(t);
+        if (typeof off === "function") { try { off(); } catch (_) {} }
+        resolve({ user: user || null, timedOut, error });
+      };
+      t = setTimeout(() => finish(authObj && authObj.currentUser ? authObj.currentUser : null, true, null), timeoutMs);
+      try {
+        off = onAuthFn(authObj, u => finish(u, false, null), err => finish(null, false, err || new Error("Gagal memeriksa sesi")));
+        if (settled && typeof off === "function") { try { off(); } catch (_) {} }
+      } catch (err) { finish(null, false, err); }
+    });
+  }
+};
+const _logic = await import("./logic.js").catch(() => _logicFallback);
+const { DENOMS, roundPts, parsePtsInput, calcStaffPoints, calcStaffPointsFromDailyProd, validateKasirCheckout, sumDenomCounts, calcCashAudit, isBackdropOutsideClick, withTimeout, resolveInitialAuth } = { ..._logicFallback, ..._logic };
 
 const app = initializeApp(firebaseConfig), db = getFirestore(app), auth = getAuth(app);
 
 // ---------- UTILS ----------
 const $ = s => document.querySelector(s);
+const lsGet = k => { try { return localStorage.getItem(k); } catch (_) { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} };
+const lsDel = k => { try { localStorage.removeItem(k); } catch (_) {} };
 const rp = n => "Rp " + Math.round(n || 0).toLocaleString("id-ID");
 const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const num = v => typeof v === "number" ? v : (+String(v == null ? "" : v).replace(/[^\d-]/g, "") || 0);
@@ -546,7 +692,7 @@ const S = {
   me: null, admin: false, all: false, tab: "kasir", setTab: "produk",
   products: [], cats: [], staff: [], members: [], daily: null, sales: null, salesMap: {}, purchases: null,
   branches: DEF_BRANCHES, roles: DEF_ROLES, receipt: { ...DEF_RECEIPT },
-  cart: {}, q: "", cat: "Semua", promo: null, promos: [], logo: "", method: "Tunai", paid: "", vm: localStorage.getItem("ps_vm") || "grid",
+  cart: {}, q: "", cat: "Semua", promo: null, promos: [], logo: "", method: "Tunai", paid: "", vm: lsGet("ps_vm") || "grid",
   member: null, mres: [], editingId: null, pfCat: "Semua", pfQ: "", sel: new Set(), fpImg: "",
   vRange: "hari", dFrom: "", dTo: "", pSearch: "", viewMember: null, hf: { from: "", to: "", prod: "" },
   fKasir: "Semua", fBranch: "", fCat: "Semua", fProd: "", rK: "Semua", rC: "Semua", rP: "",
@@ -998,21 +1144,23 @@ function vKasir() {
   setHdr(); renderCats(); renderGrid(); renderCart(); renderMemberSelection();
 }
 function setHdr() { const h = $("#main-header"); if (h) document.documentElement.style.setProperty("--hdr", (matchMedia("(max-width:720px)").matches ? h.offsetHeight : 0) + "px"); }
-function toggleSide() { const m = document.body.classList.toggle("side-min"); localStorage.setItem("ps_side", m ? "min" : "max"); requestAnimationFrame(centerNav); }
-function applyLogo() { const i = $("#shop-logo"), p = $("#shop-ph"); if (!i) return; i.hidden = !S.logo; p.hidden = !!S.logo; if (S.logo) i.src = S.logo; try { S.logo ? localStorage.setItem("ps_logo", S.logo) : localStorage.removeItem("ps_logo"); } catch(e) {} }
+function toggleSide() { const m = document.body.classList.toggle("side-min"); lsSet("ps_side", m ? "min" : "max"); requestAnimationFrame(centerNav); }
+function applyLogo() { const i = $("#shop-logo"), p = $("#shop-ph"); if (!i) return; i.hidden = !S.logo; p.hidden = !!S.logo; if (S.logo) i.src = S.logo; S.logo ? lsSet("ps_logo", S.logo) : lsDel("ps_logo"); }
 
 // ---------- LAYAR LOADING ----------
 let ldAt = Date.now(), ldTok = 0;
 function showLoader(msg = "Memuat data…") {
   const l = $("#loader"); if (!l) return;
   ldTok++; ldAt = Date.now();
-  let src = S.logo; if (!src) { try { src = localStorage.getItem("ps_logo") || ""; } catch(e) { src = ""; } }
+  let src = S.logo || lsGet("ps_logo") || "";
   const im = $("#ld-img"), ph = $("#ld-ph");
   if (src) { if (im.getAttribute("src") !== src) im.src = src; im.hidden = false; ph.style.display = "none"; } else { im.hidden = true; ph.style.display = ""; }
   $("#ld-txt").textContent = msg;
   l.hidden = false; void l.offsetWidth; l.classList.remove("out");
+  if (window.__psWatch) window.__psWatch();
 }
 function hideLoader() {
+  if (window.__psReady) window.__psReady();
   const l = $("#loader"); if (!l || l.hidden) return;
   const tok = ++ldTok, wait = Math.max(0, 700 - (Date.now() - ldAt));
   setTimeout(() => { if (tok !== ldTok) return; l.classList.add("out"); setTimeout(() => { if (tok === ldTok) l.hidden = true; }, 380); }, wait);
@@ -1874,7 +2022,7 @@ async function saveEditSale() {
     const hadPts = !!old.member && old.pointsEarned !== undefined;
     const newEarn = hadPts ? (loyOn() ? calcEarn(items, total) : (old.pointsEarned || 0)) : 0, dPts = hadPts ? newEarn - (old.pointsEarned || 0) : 0;
     const oldStaffPts = typeof old.staffPoints === "number" ? old.staffPoints : calcStaffPoints(old.items, S.staffPoin, S.products);
-    const newStaffPts = calcStaffPoints(items, S.staffPoin, S.products), dStaffPts = newStaffPts - oldStaffPts;
+    const newStaffPts = calcStaffPoints(items, S.staffPoin, S.products), dStaffPts = roundPts(newStaffPts - oldStaffPts);
     const sale = { ...rest, ts: ts(nts), items, subtotal: sub, discount: disc, promo, total, method, paid, change: paid - total, editedAt: ts(now), editedBy: S.me.username, ...(newStaffPts > 0 || old.staffPoints !== undefined ? { staffPoints: newStaffPts } : {}), ...(hadPts ? { pointsEarned: newEarn, pointsBalance: (old.pointsBalance || 0) + dPts } : {}) };
     const b = writeBatch(db);
     b.set(doc(db, "branches", bk, "sales", old.id), sale);
@@ -3115,7 +3263,7 @@ function renderStaffPtsPanel() {
   const el = $("#who-pts"); if (!el) return;
   if (!S.me || S.admin || S.staffPoin.on === false) { el.hidden = true; el.innerHTML = ""; return; }
   el.hidden = false;
-  const pts = S.staffPtsMonth || 0, tgt = +S.staffPoin.target || 0;
+  const pts = roundPts(S.staffPtsMonth || 0), tgt = roundPts(S.staffPoin.target || 0);
   const pct = tgt > 0 ? Math.min(100, Math.round(pts / tgt * 100)) : 0;
   el.innerHTML = `<div class="who-pts-row"><span>Poin bulan ini</span><b>${pts}${tgt > 0 ? " / " + tgt : ""}</b></div>${tgt > 0 ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ""}`;
 }
@@ -3132,7 +3280,7 @@ async function loadMyStaffPoints() {
       if (d.by !== S.me.username) return;
       total += typeof d.staffPoints === "number" ? d.staffPoints : calcStaffPointsFromDailyProd(d.prod, S.staffPoin, S.products);
     }));
-    S.staffPtsMonth = total;
+    S.staffPtsMonth = roundPts(total);
   } catch(_) { S.staffPtsMonth = 0; }
   renderStaffPtsPanel();
 }
@@ -3148,7 +3296,7 @@ async function loadAllStaffPoints() {
     r.forEach(sn => sn.docs.forEach(docSnap => {
       const d = docSnap.data(), by = d.by; if (!by) return;
       const pts = typeof d.staffPoints === "number" ? d.staffPoints : calcStaffPointsFromDailyProd(d.prod, S.staffPoin, S.products);
-      map[by] = (map[by] || 0) + pts;
+      map[by] = roundPts((map[by] || 0) + pts);
     }));
     S.staffPtsMap = map;
   } catch(_) { S.staffPtsMap = {}; }
@@ -3156,12 +3304,13 @@ async function loadAllStaffPoints() {
 }
 function spRuleDesc(r) {
   const once = r.multiple === false ? " (maks 1×/transaksi)" : "";
-  if (r.type === "kategori") return `Kategori ${r.category || "Tanpa Kategori"} · setiap ${r.every} → ${r.points} poin${once}`;
+  const pts = roundPts(r.points);
+  if (r.type === "kategori") return `Kategori ${r.category || "Tanpa Kategori"} · setiap ${r.every} → ${pts} poin${once}`;
   const p = S.products.find(x => x.id === r.pid);
-  return `${p ? p.name : "(produk dihapus)"} · setiap ${r.every}${p && isBibit(p) ? " ml" : ""} → ${r.points} poin${once}`;
+  return `${p ? p.name : "(produk dihapus)"} · setiap ${r.every}${p && isBibit(p) ? " ml" : ""} → ${pts} poin${once}`;
 }
 function rSetPoinStaff() {
-  const SP = S.staffPoin || DEF_STAFF_POIN, rules = SP.rules || [], tgt = +SP.target || 0;
+  const SP = S.staffPoin || DEF_STAFF_POIN, rules = SP.rules || [], tgt = roundPts(SP.target || 0);
   const stList = (S.staff || []).filter(u => u.role !== "admin" && u.active !== false);
   const monthLabel = new Date().toLocaleDateString("id-ID", { month: "long", year: "numeric" });
   $("#set-content").innerHTML = `<div class="panel" style="max-width:900px">
@@ -3171,7 +3320,7 @@ function rSetPoinStaff() {
     </div>
     <div class="hr"></div>
     <div class="form-row" style="align-items:flex-end; margin-bottom:12px">
-      <div class="form-group" style="margin:0"><label>Target Poin Bulanan</label><input id="sp-target" type="number" min="0" step="1" value="${tgt}" placeholder="mis. 100"></div>
+      <div class="form-group" style="margin:0"><label>Target Poin Bulanan</label><input id="sp-target" type="number" min="0" step="any" value="${tgt}" placeholder="mis. 100"></div>
       <div style="flex:none"><button class="btn pri" id="sp-save-target">Simpan Target</button></div>
     </div>
     <div class="hr"></div>
@@ -3184,7 +3333,7 @@ function rSetPoinStaff() {
     <h3 style="margin:0 0 10px">Perolehan Poin Bulan Ini (${esc(monthLabel)})</h3>
     <div class="wrap"><table><thead><tr><th>Staff</th><th>Cabang</th><th class="n">Total Poin</th><th class="n">Target</th></tr></thead><tbody>
       ${!S.staffPtsMap ? `<tr><td colspan="4" class="empty">Memuat…</td></tr>` : stList.length ? stList.map(u => {
-        const p = S.staffPtsMap[u.username] || 0;
+        const p = roundPts(S.staffPtsMap[u.username] || 0);
         return `<tr><td><b>${esc(u.nama || u.username)}</b><br><small style="color:var(--mute)">${esc(u.username)}</small></td><td>${(u.branches || []).map(brName).join(", ") || "-"}</td><td class="n"><b>${p}</b></td><td class="n">${tgt > 0 ? tgt : "-"}</td></tr>`;
       }).join("") : `<tr><td colspan="4" class="empty">Belum ada akun staff aktif.</td></tr>`}
     </tbody></table></div>
@@ -3193,7 +3342,7 @@ function rSetPoinStaff() {
 }
 async function saveStaffPoin(next) {
   try {
-    const clean = { on: next.on !== false, target: Math.max(0, Math.round(+next.target || 0)), rules: next.rules || [] };
+    const clean = { on: next.on !== false, target: Math.max(0, roundPts(next.target || 0)), rules: next.rules || [] };
     await setDoc(doc(db, "meta", "staffPoints"), clean);
     S.staffPoin = clean; toast("Pengaturan poin staff disimpan");
     loadMyStaffPoints();
@@ -3215,14 +3364,14 @@ function openSpRuleForm(id) {
     <div class="form-group" id="spr-cw" style="display:none"><label>Kategori</label><select id="spr-cat">${catOpts}</select></div>
     <div class="form-row">
       <div class="form-group"><label>Setiap menjual sebanyak</label><input id="spr-every" type="number" min="1" step="any" value="${r.every || 1}"></div>
-      <div class="form-group"><label>Poin yang didapat</label><input id="spr-pts" type="number" min="1" step="1" value="${r.points || 1}"></div>
+      <div class="form-group"><label>Poin yang didapat</label><input id="spr-pts" type="number" min="0.01" step="any" value="${r.points > 0 ? r.points : 1}"></div>
     </div>
     <label class="chk" style="margin-bottom:8px"><input type="checkbox" id="spr-mult" ${r.multiple !== false ? "checked" : ""}> Berlaku kelipatan</label>
     <div class="dlg-actions"><button class="btn" data-close="1">Batal</button><button class="btn pri" id="spr-save" data-rid="${esc(id || "")}">Simpan</button></div>`);
   spSync();
 }
 function saveSpRule(id) {
-  const type = $("#spr-type").value, every = +$("#spr-every").value, points = Math.round(+$("#spr-pts").value);
+  const type = $("#spr-type").value, every = +$("#spr-every").value, points = parsePtsInput($("#spr-pts").value);
   const pid = $("#spr-pid").value, category = $("#spr-cat").value, multiple = $("#spr-mult").checked;
   if (!(every > 0) || !(points > 0)) return toast("Isi jumlah dan poin dengan benar");
   if (type === "produk" && !pid) return toast("Pilih produk");
@@ -3857,7 +4006,7 @@ document.addEventListener("click", e => {
   else if (d.editsprule) openSpRuleForm(d.editsprule);
   else if (d.delsprule) customConfirm("Hapus aturan poin staff ini?", () => saveStaffPoin({ ...S.staffPoin, rules: (S.staffPoin.rules || []).filter(x => x.id !== d.delsprule) }));
   else if (t.id === "spr-save") saveSpRule(d.rid);
-  else if (t.id === "sp-save-target") saveStaffPoin({ ...S.staffPoin, target: Math.max(0, Math.round(+$("#sp-target").value || 0)) });
+  else if (t.id === "sp-save-target") saveStaffPoin({ ...S.staffPoin, target: parsePtsInput($("#sp-target").value) });
   else if (d.newreward) openRewardForm("");
   else if (d.editreward) openRewardForm(d.editreward);
   else if (d.delreward) customConfirm("Hapus hadiah penukaran ini?", () => saveLoy({ ...S.loy, rewards: (S.loy.rewards || []).filter(x => x.id !== d.delreward) }));
@@ -3910,7 +4059,7 @@ document.addEventListener("click", e => {
   else if (d.close) { const dl = t.closest("dialog"); if (dl) dl.close(); }
 
   // Kasir
-  else if (d.vm) { S.vm = d.vm; localStorage.setItem("ps_vm", d.vm); vKasir(); }
+  else if (d.vm) { S.vm = d.vm; lsSet("ps_vm", d.vm); vKasir(); }
   else if (d.cat) { S.cat = d.cat; renderCats(); renderGrid(); }
   else if (d.add) { S.cart[d.add] = (S.cart[d.add] || 0) + 1; renderCart(); }
   else if (d.dec) { if (S.cart[d.dec]) { S.cart[d.dec]--; if (S.cart[d.dec] <= 0) delete S.cart[d.dec]; } renderCart(); }
@@ -4158,12 +4307,12 @@ async function loadMe(user) {
 }
 async function afterAuth(user, restore) {
   showLoader("Masuk…");
-  const me = await loadMe(user);
+  const me = await withTimeout(loadMe(user), 12000, "Gagal memuat profil akun (koneksi lambat). Coba lagi.");
   const all = me.role === "admin" || !!(S.roles[me.role] && S.roles[me.role].perms && S.roles[me.role].perms.lengkap);
   const list = S.branches.filter(b => b.active !== false && (all || (me.branches || []).includes(b.key)));
   if (!list.length && !all) { await signOut(auth); throw new Error("Akun ini belum ditugaskan ke cabang. Hubungi admin."); }
   if (!list.length) { await signOut(auth); throw new Error("Belum ada cabang aktif. Hubungi admin."); }
-  const saved = localStorage.getItem("ps_branch"), pre = restore && list.find(b => b.key === saved);
+  const saved = lsGet("ps_branch"), pre = restore && list.find(b => b.key === saved);
   if (pre) startApp(me, pre);
   else if (list.length === 1) startApp(me, list[0]);
   else showBranchPicker(me, list);
@@ -4186,7 +4335,7 @@ function showBranchPicker(me, list) {
 }
 async function doLogout() {
   unsubscribers.forEach(u => u());
-  localStorage.removeItem("ps_branch");
+  lsDel("ps_branch");
   await signOut(auth);
   location.reload();
 }
@@ -4195,9 +4344,9 @@ async function startApp(me, br) {
   try {
     document.body.classList.remove("login-mode");
     $("#main-header").style.display = "flex";
-    document.body.classList.toggle("side-min", (localStorage.getItem("ps_side") || (innerWidth < 1100 ? "min" : "max")) === "min");
+    document.body.classList.toggle("side-min", (lsGet("ps_side") || (innerWidth < 1100 ? "min" : "max")) === "min");
     applyLogo();
-    localStorage.setItem("ps_branch", br.key);
+    lsSet("ps_branch", br.key);
     S.me = { ...me, branch: br.name, bk: br.key }; S.admin = me.role === "admin";
     if (me.nama) S.nameMap[me.username] = me.nama;
     S.all = can("lengkap");
@@ -4220,11 +4369,27 @@ async function startApp(me, br) {
 
 if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
 getRedirectResult(auth).catch(() => {});
-const firstAuth = new Promise(r => { const off = onAuthStateChanged(auth, u => { off(); r(u); }); });
 (async () => {
-  const user = await firstAuth;
-  if (user) { try { await afterAuth(user, true); } catch(e) { showLogin(errMsg(e)); } }
-  else showLogin();
+  try {
+    const { user, timedOut, error } = await resolveInitialAuth(auth, onAuthStateChanged, 7000);
+    if (user) {
+      try { await afterAuth(user, true); } catch(e) { showLogin(errMsg(e)); }
+    } else if (timedOut) {
+      showLogin("Pemeriksaan sesi terlalu lama. Silakan masuk kembali jika belum login.");
+      const offLate = onAuthStateChanged(auth, async u => {
+        offLate();
+        if (u && !S.me && $("#lu") && !$("#lu").value && !$("#lp").value) {
+          try { await afterAuth(u, true); } catch(e) { showLogin(errMsg(e)); }
+        }
+      });
+    } else if (error) {
+      showLogin(errMsg(error));
+    } else {
+      showLogin();
+    }
+  } catch (e) {
+    showLogin(errMsg(e));
+  }
 })();
 </script>
 </body>
