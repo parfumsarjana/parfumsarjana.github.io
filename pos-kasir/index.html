@@ -44,6 +44,7 @@ main { padding: 20px; max-width: 1400px; margin: 0 auto; width: 100%; min-width:
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; box-shadow: 0 4px 6px -1px rgba(0,0,0,.05); min-width: 0; max-width: 100%; }
 
 input, select, textarea { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; width: 100%; transition: border-color .2s; max-width: 100%; }
+input[type=search], .search-inp { -webkit-appearance: none; appearance: none; border: 1.5px solid #d1d5db; padding-left: 36px; background: var(--panel) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%236b7280' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m21 21-4.3-4.3'/%3E%3C/svg%3E") no-repeat 11px center / 16px 16px; }
 textarea { resize: vertical; min-height: 60px; }
 input:focus, select:focus, textarea:focus { outline: none; border-color: var(--acc); }
 input[type=checkbox] { width: auto; accent-color: #000; }
@@ -182,7 +183,7 @@ nav button .ic { display: none; }
   h2 { font-size: 18px; margin-bottom: 12px; }
   .panel { padding: 14px; border-radius: 12px; width: 100%; max-width: 100%; overflow: hidden; }
   input, select, textarea { font-size: 16px; padding: 11px 12px; }
-  [data-mq] { font-size: 16px !important; padding: 10px !important; }
+  [data-mq] { font-size: 16px !important; padding: 10px 10px 10px 36px !important; }
   .btn { padding: 11px 14px; min-height: 42px; }
   .btn.sm { padding: 8px 12px; min-height: 36px; }
   .form-row { flex-direction: column; gap: 0; }
@@ -251,9 +252,9 @@ body.side-min { --sw: 68px; }
 .brand [hidden] { display: none !important; }
 .userbox { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
 .who { min-width: 0; line-height: 1.3; flex: 1; }
-.who-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
-.who b { display: block; font-weight: 700; font-size: 14px; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
-.who span { display: block; font-size: 12px; color: #9ca3af; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: 8px; row-gap: 2px; align-items: stretch; }
+.who-head #who-name { grid-column: 1; grid-row: 1; align-self: start; display: block; font-weight: 700; font-size: 14px; line-height: 1.25; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.who-head #who-br { grid-column: 1; grid-row: 2; align-self: end; display: block; font-size: 12px; line-height: 1.25; color: #9ca3af; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .who-pts { margin-top: 8px; padding-top: 8px; border-top: 1px solid #262626; font-size: 12px; color: #d1d5db; }
 .who-pts[hidden] { display: none; }
 .who-pts-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
@@ -261,9 +262,9 @@ body.side-min { --sw: 68px; }
 .who-pts .bar { height: 5px; background: #262626; margin-top: 5px; }
 .ico { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .side-tg { display: none; }
-#out-btn { white-space: nowrap; flex: none; width: 30px; height: 30px; padding: 0; display: inline-grid; place-items: center; border-radius: 8px; border-color: #262626; color: #9ca3af; }
+#out-btn { grid-column: 2; grid-row: 1 / 3; align-self: stretch; justify-self: end; height: 100%; width: auto; aspect-ratio: 1 / 1; white-space: nowrap; flex: none; padding: 0; display: inline-grid; place-items: center; border-radius: 10px; border-color: #262626; color: #9ca3af; }
 #out-btn:hover { color: #fff; border-color: #444; background: #1a1a1a; }
-#out-btn .ico { width: 16px; height: 16px; }
+#out-btn .ico { width: 17px; height: 17px; }
 @media (min-width: 721px) {
   body:not(.login-mode) { padding-left: var(--sw); }
   header { position: fixed; left: 0; top: 0; bottom: 0; width: var(--sw); flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 8px; padding: 16px 12px; border-bottom: 0; border-right: 1px solid #262626; overflow-y: auto; overflow-x: hidden; transition: width .2s; }
@@ -279,10 +280,29 @@ body.side-min { --sw: 68px; }
   .side-tg:hover { color: #fff; background: #151515; }
   .side-tg .ic { display: inline-flex; width: 22px; justify-content: center; flex: none; }
   body.side-min header { padding-left: 8px; padding-right: 8px; }
-  body.side-min header nav button, body.side-min .side-tg { justify-content: center; padding-left: 0; padding-right: 0; }
-  body.side-min header nav button .lb, body.side-min .side-tg .lb, body.side-min .who, body.side-min .brand .mark .wm { display: none; }
+  body.side-min header nav button.nav-btn, body.side-min .side-tg { justify-content: center; padding-left: 0; padding-right: 0; }
+  body.side-min header nav button .lb, body.side-min .nav-chev, body.side-min .side-tg .lb, body.side-min .who, body.side-min .brand .mark .wm { display: none; }
   body.side-min .brand .mark { justify-content: center; }
   body.side-min .userbox { display: none; }
+}
+.nav-grp { display: flex; flex-direction: column; min-width: 0; }
+.nav-btn { width: 100%; }
+.nav-chev { margin-left: auto; display: inline-flex; align-items: center; transition: transform .18s ease; opacity: .75; flex: none; }
+.nav-chev svg { width: 14px; height: 14px; }
+.nav-btn[aria-expanded="true"] .nav-chev { transform: rotate(180deg); opacity: 1; }
+.nav-sub-hd { display: none; font-size: 11px; font-weight: 700; color: #9ca3af; letter-spacing: .04em; text-transform: uppercase; padding: 4px 10px 6px; border-bottom: 1px solid #262626; margin-bottom: 4px; }
+@media (min-width: 721px) {
+  .nav-sub { margin: 4px 0 4px 18px; padding: 2px 0 2px 10px; border-left: 1.5px solid #262626; display: flex; flex-direction: column; gap: 2px; }
+  .nav-sub[hidden] { display: none; }
+  header nav button.nav-subbtn { width: 100%; padding: 7px 10px; font-size: 13px; font-weight: 600; border-radius: 7px; border-color: transparent; color: #9ca3af; background: transparent; justify-content: flex-start; gap: 8px; min-height: 0; }
+  header nav button.nav-subbtn:hover { color: #fff; background: #151515; }
+  header nav button.nav-subbtn[aria-current="true"] { color: var(--acc); background: rgba(250, 204, 21, .14); border-color: rgba(250, 204, 21, .28); font-weight: 700; }
+  header nav button.nav-subbtn::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .45; flex: none; }
+  header nav button.nav-subbtn[aria-current="true"]::before { opacity: 1; background: var(--acc); }
+  body.side-min .nav-sub-hd { display: block; }
+  body.side-min .nav-sub { position: fixed; left: calc(var(--sw) + 8px); top: var(--sub-top, 120px); z-index: 80; margin: 0; padding: 6px; border: 1px solid #333; border-radius: 12px; background: #0b0b0b; min-width: 190px; box-shadow: 0 12px 30px rgba(0,0,0,.45); }
+  body.side-min .nav-sub[hidden] { display: none; }
+  body.side-min header nav button.nav-subbtn { justify-content: flex-start; padding: 8px 10px; }
 }
 @media (max-width: 720px) {
   .side-tg { display: none !important; }
@@ -291,12 +311,21 @@ body.side-min { --sw: 68px; }
   header .brand .mark .wm { display: none; }
   header .userbox { flex: 1; min-width: 0; }
   header .who { flex: 1; min-width: 0; }
-  header .who b { font-size: 13px; }
-  header .who span { font-size: 11px; }
+  header .who-head #who-name { font-size: 13px; }
+  header .who-head #who-br { font-size: 11px; }
   header .who-pts { margin-top: 2px; padding-top: 0; border-top: 0; font-size: 11px; }
   header .who-pts .bar { display: none; }
-  header #out-btn { width: 26px; height: 26px; }
+  header #out-btn { border-radius: 8px; }
   header #out-btn .ico { width: 15px; height: 15px; }
+  header nav .nav-chev { display: none; }
+  header nav .nav-sub-hd { display: block; }
+  header nav .nav-sub { position: fixed; bottom: calc(68px + env(safe-area-inset-bottom, 0px)); left: var(--sub-left, 12px); z-index: 80; margin: 0; padding: 6px; border: 1px solid #333; border-radius: 12px; background: #0b0b0b; min-width: 180px; max-width: calc(100vw - 24px); box-shadow: 0 12px 30px rgba(0,0,0,.5); display: flex; flex-direction: column; gap: 2px; }
+  header nav .nav-sub[hidden] { display: none; }
+  header nav button.nav-subbtn { flex-direction: row; justify-content: flex-start; align-items: center; gap: 8px; min-height: 38px; padding: 8px 12px; font-size: 13px; color: #d1d5db; border-radius: 8px; border: 1px solid transparent; }
+  header nav button.nav-subbtn:hover { background: #151515; color: #fff; }
+  header nav button.nav-subbtn[aria-current="true"] { color: var(--acc); background: rgba(250, 204, 21, .16); border-color: rgba(250, 204, 21, .3); }
+  header nav button.nav-subbtn::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .45; flex: none; }
+  header nav button.nav-subbtn[aria-current="true"]::before { opacity: 1; background: var(--acc); }
 }
 
 /* ===== Loading screen ===== */
@@ -500,8 +529,11 @@ try{var _l=localStorage.getItem("ps_logo");if(_l){var _i=document.getElementById
   <div class="brand"><img id="shop-logo" alt="Profil toko" hidden><span class="mark" id="shop-ph" aria-label="Parfum Sarjana"><svg viewBox="0 0 40 40" fill="none" stroke="#facc15" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1.5" y="1.5" width="37" height="37" rx="11"/><path d="M16.5 10.5h7"/><path d="M18 10.5v3.5M22 10.5v3.5"/><path d="M13.5 20.5c0-2.2 1.8-4 4-4h5c2.2 0 4 1.8 4 4v7c0 1.7-1.3 3-3 3h-7c-1.7 0-3-1.3-3-3z"/><path d="M13.5 22.5h13"/></svg><span class="wm">Parfum<small>Sarjana</small></span></span></div>
   <div class="userbox">
     <div class="who" id="who">
-      <div class="who-top"><b id="who-name"></b><button id="out-btn" class="chip" title="Keluar" aria-label="Keluar"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4.5H6.5A1.5 1.5 0 0 0 5 6v12a1.5 1.5 0 0 0 1.5 1.5H9"/><path d="M15 8l4 4-4 4"/><path d="M19 12H9.5"/></svg></button></div>
-      <span id="who-br"></span>
+      <div class="who-head">
+        <b id="who-name"></b>
+        <span id="who-br"></span>
+        <button id="out-btn" class="chip" title="Keluar" aria-label="Keluar"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4.5H6.5A1.5 1.5 0 0 0 5 6v12a1.5 1.5 0 0 0 1.5 1.5H9"/><path d="M15 8l4 4-4 4"/><path d="M19 12H9.5"/></svg></button>
+      </div>
       <div id="who-pts" class="who-pts" hidden></div>
     </div>
   </div>
@@ -596,10 +628,74 @@ const _logicFallback = {
         if (settled && typeof off === "function") { try { off(); } catch (_) {} }
       } catch (err) { finish(null, false, err); }
     });
+  },
+  resolveLoginBranchSelection({ branches = [], me = {}, roles = {}, restore = false, savedKey = "" }) {
+    const isAdmin = me.role === "admin";
+    const all = isAdmin || !!(roles[me.role] && roles[me.role].perms && roles[me.role].perms.lengkap);
+    const list = (branches || []).filter(b => b.active !== false && (all || (me.branches || []).includes(b.key)));
+    const fullOpt = isAdmin ? { key: "__all__", name: "Akses Penuh", full: true } : null;
+    let pre = null;
+    if (restore) {
+      if (fullOpt && savedKey === "__all__") pre = fullOpt;
+      else if (savedKey) pre = list.find(b => b.key === savedKey) || null;
+    }
+    const autoPick = pre || (!isAdmin && list.length === 1 ? list[0] : null);
+    return { all, list, fullOpt, autoPick };
+  },
+  calcStaffPerformance(dailyDocs = [], staffList = [], cfg = null, products = [], opts = {}) {
+    const branchKey = opts.branchKey || "Semua", q = String(opts.q || "").trim().toLowerCase(), byMap = new Map();
+    const addUser = (by, seed = {}) => {
+      const key = String(by || "").trim(); if (!key) return null;
+      let cur = byMap.get(key);
+      if (!cur) { cur = { by: key, nama: seed.nama || key, role: seed.role || "", active: seed.active !== false, branchKeys: Array.isArray(seed.branches) ? seed.branches.slice() : [], docBranches: new Set(), count: 0, qty: 0, rev: 0, pts: 0 }; byMap.set(key, cur); }
+      else { if (seed.nama && cur.nama === cur.by) cur.nama = seed.nama; if (seed.role && !cur.role) cur.role = seed.role; if (seed.active === false) cur.active = false; if (Array.isArray(seed.branches) && !cur.branchKeys.length) cur.branchKeys = seed.branches.slice(); }
+      return cur;
+    };
+    (staffList || []).forEach(u => addUser(u.username, { nama: u.nama || u.username, role: u.role || "", active: u.active !== false, branches: u.branches || [] }));
+    (dailyDocs || []).forEach(d => {
+      if (!d || !d.by || (branchKey !== "Semua" && d.bk && d.bk !== branchKey)) return;
+      const row = addUser(d.by, { nama: d.byName || d.by }); if (!row) return;
+      if (d.byName && row.nama === row.by) row.nama = d.byName;
+      if (d.bk) row.docBranches.add(d.bk);
+      row.count += (+d.count || 0);
+      row.qty = _logicFallback.roundPts(row.qty + (+d.qty || 0));
+      row.rev += (+d.revenue || 0);
+      row.pts = _logicFallback.roundPts(row.pts + (typeof d.staffPoints === "number" ? d.staffPoints : _logicFallback.calcStaffPointsFromDailyProd(d.prod, cfg, products)));
+    });
+    const rows = [...byMap.values()].filter(r => r.active || r.count > 0 || r.rev > 0 || r.qty > 0 || r.pts > 0)
+      .filter(r => branchKey === "Semua" || r.role === "admin" || r.branchKeys.includes(branchKey) || r.docBranches.has(branchKey))
+      .map(r => ({ ...r, branchKeys: [...new Set([...r.branchKeys, ...r.docBranches])], avg: r.count > 0 ? Math.round(r.rev / r.count) : 0 }))
+      .filter(r => !q || (r.nama + " " + r.by + " " + r.role).toLowerCase().includes(q))
+      .sort((a, b) => (b.rev - a.rev) || (b.count - a.count) || a.nama.localeCompare(b.nama));
+    const totals = rows.reduce((acc, r) => ({ count: acc.count + r.count, qty: _logicFallback.roundPts(acc.qty + r.qty), rev: acc.rev + r.rev, pts: _logicFallback.roundPts(acc.pts + r.pts), activeStaff: acc.activeStaff + (r.count > 0 || r.rev > 0 ? 1 : 0) }), { count: 0, qty: 0, rev: 0, pts: 0, activeStaff: 0 });
+    totals.avgRevPerStaff = rows.length ? Math.round(totals.rev / rows.length) : 0;
+    return { rows, totals };
+  },
+  getNavSubTabs(tabKey, { admin = false, perms = {}, hasProd = false, hasCat = false, hasStruk = false } = {}) {
+    const allow = p => !!admin || !!(perms && perms[p]);
+    if (tabKey === "laporan") {
+      const t = [];
+      if (allow("laporan")) t.push(["summary", "Summary"]);
+      if (allow("riwayat")) t.push(["riwayat", "Riwayat"]);
+      return t.length > 1 ? t : [];
+    }
+    if (tabKey === "pelanggan") return admin ? [["list", "List Customer"], ["poin", "Poin Customer"]] : [];
+    if (tabKey === "stok") return [["produk", "List Produk"], ["riwayat", "Riwayat"]];
+    if (tabKey === "staff") return admin ? [["akun", "Akun Staff"], ["poin", "Poin Staff"], ["performa", "Performa"], ["role", "Role & Akses"]] : [];
+    if (tabKey === "pengaturan") {
+      const t = [];
+      if (allow("produk_kelola") || allow("kategori_kelola") || hasProd || hasCat) t.push(["produk", "Produk"]);
+      if (admin) t.push(["diskon", "Diskon"]);
+      if (admin) t.push(["cabang", "Cabang"]);
+      if (allow("struk_kelola") || hasStruk) t.push(["struk", "Template Struk"]);
+      if (admin) t.push(["profil", "Profil Toko"]);
+      return t;
+    }
+    return [];
   }
 };
 const _logic = await import("./logic.js").catch(() => _logicFallback);
-const { DENOMS, roundPts, parsePtsInput, calcStaffPoints, calcStaffPointsFromDailyProd, validateKasirCheckout, sumDenomCounts, calcCashAudit, isBackdropOutsideClick, withTimeout, resolveInitialAuth } = { ..._logicFallback, ..._logic };
+const { DENOMS, roundPts, parsePtsInput, calcStaffPoints, calcStaffPointsFromDailyProd, validateKasirCheckout, sumDenomCounts, calcCashAudit, isBackdropOutsideClick, withTimeout, resolveInitialAuth, resolveLoginBranchSelection, calcStaffPerformance, getNavSubTabs } = { ..._logicFallback, ..._logic };
 
 const app = initializeApp(firebaseConfig), db = getFirestore(app), auth = getAuth(app);
 
@@ -689,22 +785,29 @@ const RANGES = [["hari","Hari ini"],["kemarin","Kemarin"],["7","7 hari"],["30","
 const LEGACY_BR = { "Parfum Sarjana UMS": "ums", "Parfum Sarjana UNS": "uns" };
 
 const S = {
-  me: null, admin: false, all: false, tab: "kasir", setTab: "produk",
+  me: null, admin: false, all: false, fullAccess: false, kasirBk: "", tab: "kasir", setTab: "produk",
+  lapTab: "summary", cusTab: "list", prodTab: "data", staffTab: "akun", navOpen: "",
   products: [], cats: [], staff: [], members: [], daily: null, sales: null, salesMap: {}, purchases: null,
   branches: DEF_BRANCHES, roles: DEF_ROLES, receipt: { ...DEF_RECEIPT },
   cart: {}, q: "", cat: "Semua", promo: null, promos: [], logo: "", method: "Tunai", paid: "", vm: lsGet("ps_vm") || "grid",
-  member: null, mres: [], editingId: null, pfCat: "Semua", pfQ: "", sel: new Set(), fpImg: "",
-  vRange: "hari", dFrom: "", dTo: "", pSearch: "", viewMember: null, hf: { from: "", to: "", prod: "" },
+  member: null, mres: [], editingId: null, pfCat: "Semua", pfQ: "", katQ: "", discQ: "", brQ: "", sel: new Set(), fpImg: "",
+  vRange: "hari", dFrom: "", dTo: "", pSearch: "", loyQ: "", viewMember: null, hf: { from: "", to: "", prod: "" },
   fKasir: "Semua", fBranch: "", fCat: "Semua", fProd: "", rK: "Semua", rC: "Semua", rP: "",
   pg: {}, cur: null, imp: null, memImp: null, saleImp: null, loy: { ...DEF_LOY }, staffPoin: { ...DEF_STAFF_POIN }, staffPtsMonth: 0, staffPtsMap: null,
+  staffQ: "", spQ: "", roleQ: "",
+  perf: { range: "bulan", from: "", to: "", br: "Semua", q: "", daily: null },
   nameMap: {}, pSort: { k: "name", d: 1 }, reward: null,
-  stk: { view: "hist", from: "", to: "", br: "Semua", prod: "", type: "", kat: "", logs: null, q: "", cat: "Semua", sel: new Set(), ft: "in" },
-  cashMap: {}, cash: { from: "", to: "", br: "Semua", type: "", kat: "", logs: null, ft: "in" },
+  stk: { sub: "produk", pBr: "Semua", view: "hist", from: "", to: "", br: "Semua", prod: "", type: "", kat: "", logs: null, q: "", cat: "Semua", sel: new Set(), ft: "in" },
+  cashMap: {}, cash: { from: "", to: "", br: "Semua", type: "", kat: "", q: "", logs: null, ft: "in" },
   cashAudit: { bk: "", real: "", counts: {}, note: "" }
 };
+const activeBranches = () => S.branches.filter(b => b.active !== false);
+const kasirBk = () => (S.me && S.me.bk) ? S.me.bk : (S.kasirBk && activeBranches().some(b => b.key === S.kasirBk) ? S.kasirBk : "");
+const isRiwayat = () => S.tab === "laporan" && S.lapTab === "riwayat";
 const can = p => S.admin || !!(S.me && S.roles[S.me.role] && S.roles[S.me.role].perms && S.roles[S.me.role].perms[p]);
 const roleName = id => id === "admin" ? "Admin" : ((S.roles[id] && S.roles[id].name) || id);
 const stockOf = (p, bk = S.me && S.me.bk) => { const v = p && p.stockBy && p.stockBy[bk]; return typeof v === "number" ? v : 0; };
+const kasirStockOf = p => { const bk = kasirBk(); return bk ? stockOf(p, bk) : activeBranches().reduce((a, b) => a + stockOf(p, b.key), 0); };
 const brShort = b => String(b.name || b.key).replace(/^parfum sarjana\s*/i, "") || b.name;
 const stockInfoHTML = p => S.branches.map(b => { const v = stockOf(p, b.key); return `<div style="white-space:nowrap">${esc(brShort(b))}: ${v < 0 ? `<span class="tag bad">${v}</span>` : `<b>${v}</b>`}</div>`; }).join("");
 const bkOf = s => s.bk || (S.branches.find(b => b.name === s.branch) || {}).key || LEGACY_BR[s.branch];
@@ -749,13 +852,14 @@ function paginate(arr, key, size = PAGE) {
 }
 const PG_RENDER = {
   plist: () => renderPList(), hist: () => renderHist(),
-  rw: () => renderRwBody(), slog: () => renderStkBody(), clog: () => renderCashBody(), op: () => renderOpBody(), sprod: () => renderProdTable(), sstaff: () => rSetStaff()
+  rw: () => renderRwBody(), slog: () => renderStkBody(), sprod_stk: () => renderStkProdBody(), clog: () => renderCashBody(), op: () => renderOpBody(), sprod: () => renderProdTable(), sstaff: () => renderStaffAkunBody()
 };
 
 // ---------- DATA ----------
 let unsubscribers = [];
 let branchUnsubs = [];
 function modalOpen() { return !!document.querySelector("dialog[open]"); }
+function isViewBusy() { const ae = document.activeElement; return modalOpen() || !!(ae && ae.closest("#view input, #view select, #view textarea")); }
 function subscribeBranchesCash() {
   branchUnsubs.forEach(u => u()); branchUnsubs = [];
   if (!S.me) return;
@@ -763,7 +867,7 @@ function subscribeBranchesCash() {
   brs.forEach(b => {
     branchUnsubs.push(onSnapshot(doc(db, "branches", b.key), snap => {
       S.cashMap[b.key] = snap.exists() ? snap.data() : { cash: 0 };
-      if (S.tab === "cash") vCash();
+      if (S.tab === "cash" && !isViewBusy()) vCash();
       else if (S.tab === "cash_audit") updCashAudit();
     }, () => {}));
   });
@@ -772,12 +876,16 @@ function subscribeData() {
   unsubscribers.forEach(u => u()); unsubscribers = [];
   branchUnsubs.forEach(u => u()); branchUnsubs = [];
   const waits = [];
+  const busy = isViewBusy;
   const live = () => {
     if (S.tab === "kasir") { renderCats(); renderGrid(); const a = document.activeElement; if (!(a && a.dataset && a.dataset.qtyml)) renderCart(); }
     else if (S.tab === "opname") updOp();
-    else if (S.tab === "cash") vCash();
+    else if (S.tab === "stok" && S.stk.sub === "produk" && !busy()) renderStkProdBody();
+    else if (S.tab === "cash" && !busy()) vCash();
     else if (S.tab === "cash_audit") updCashAudit();
-    else if (S.tab === "pengaturan" && S.setTab !== "staff" && !modalOpen() && !document.activeElement.closest("#view input, #view select, #view textarea")) view();
+    else if (S.tab === "pelanggan" && S.cusTab === "poin" && !S.viewMember && !busy()) vPelanggan();
+    else if (S.tab === "staff" && S.staffTab !== "akun" && !busy()) vStaff();
+    else if (S.tab === "pengaturan" && !busy()) view();
   };
   const sub = (ref, fn) => { let done; waits.push(new Promise(r => done = r)); unsubscribers.push(onSnapshot(ref, snap => { done(); fn(snap); }, () => done())); };
   let pDone; waits.push(new Promise(r => pDone = r));
@@ -830,13 +938,14 @@ async function findMembers(q) {
 
 async function loadData() {
   const tab = S.tab;
-  if (tab !== "laporan" && tab !== "riwayat") return;
+  if (tab !== "laporan") return;
+  const sub = S.lapTab === "riwayat" ? "riwayat" : "summary";
   const [f, t] = getRange(S.all ? S.vRange : "hari");
   const keys = dataKeys();
-  if (tab === "laporan") S.daily = null; else S.sales = null;
+  if (sub === "summary") S.daily = null; else S.sales = null;
   view();
   try {
-    if (tab === "laporan") {
+    if (sub === "summary") {
       const r = await Promise.all(keys.map(k => getDocs(query(collection(db, "branches", k, "daily"), where("dayTs", ">=", ts(f)), where("dayTs", "<", ts(t))))));
       S.daily = r.flatMap((s, i) => s.docs.map(d => ({...d.data(), id: d.id, bk: keys[i], dayTs: d.data().dayTs.toMillis()})));
     } else {
@@ -845,10 +954,10 @@ async function loadData() {
       S.sales.forEach(x => S.salesMap[x.id] = x);
       S.pg.rw = 1;
     }
-  } catch(e) { toast("Gagal memuat: " + errMsg(e)); if (tab === "laporan") S.daily = []; else S.sales = []; }
+  } catch(e) { toast("Gagal memuat: " + errMsg(e)); if (sub === "summary") S.daily = []; else S.sales = []; }
   (S.daily || []).concat(S.sales || []).forEach(x => { if (x.byName) S.nameMap[x.by] = x.byName; });
   await ensureStaff();
-  if (S.tab === tab) view();
+  if (S.tab === "laporan" && S.lapTab === sub) view();
 }
 
 async function ensureStaff() {
@@ -866,7 +975,8 @@ async function loadStaff() {
     S.staff = s.docs.map(d => ({id: d.id, ...d.data()})).sort((a, b) => String(a.username).localeCompare(String(b.username)));
     S.staff.forEach(u => { if (u.nama) S.nameMap[u.username] = u.nama; });
   } catch(e) { toast("Gagal memuat staff: " + errMsg(e)); }
-  if (S.tab === "pengaturan" && S.setTab === "staff") rSetStaff();
+  if (S.tab === "staff" && S.staffTab === "akun") renderStaffAkunBody();
+  else if (S.tab === "staff" && S.staffTab === "performa") renderStaffPerfBody();
 }
 
 // ---------- IKON TOMBOL ----------
@@ -936,12 +1046,9 @@ function calcReward(rw, base) {
 // ---------- ROUTER ----------
 function settingTabs() {
   const t = [];
-  if (can("produk_kelola")) t.push(["produk", "Data Produk"]);
-  if (can("kategori_kelola")) t.push(["kategori", "Kategori"]);
+  if (can("produk_kelola") || can("kategori_kelola")) t.push(["produk", "Produk"]);
   if (S.admin) t.push(["diskon", "Diskon"]);
-  if (S.admin) t.push(["poin", "Poin Customer"]);
-  if (S.admin) t.push(["poin_staff", "Poin Staff"]);
-  if (S.admin) t.push(["cabang", "Cabang"], ["role", "Role & Akses"], ["staff", "Akun Staff"]);
+  if (S.admin) t.push(["cabang", "Cabang"]);
   if (can("struk_kelola")) t.push(["struk", "Template Struk"]);
   if (S.admin) t.push(["profil", "Profil Toko"]);
   return t;
@@ -949,34 +1056,84 @@ function settingTabs() {
 function allowedTabs() {
   const t = [];
   if (can("jual")) t.push(["kasir", "Kasir"]);
-  if (can("laporan")) t.push(["laporan", "Laporan"]);
-  if (can("riwayat")) t.push(["riwayat", "Riwayat"]);
+  if (can("laporan") || can("riwayat")) t.push(["laporan", "Laporan"]);
   if (can("pelanggan")) t.push(["pelanggan", "Customer"]);
   if (S.me) t.push(["stok", "Stok"]);
   if (S.me) t.push(["cash", "Cash"]);
+  if (S.admin) t.push(["staff", "Staff"]);
   if (settingTabs().length) t.push(["pengaturan", "Pengaturan"]);
   return t;
 }
-const homeTab = () => (allowedTabs()[0] || ["kasir"])[0];
+const homeTab = () => {
+  const ok = allowedTabs();
+  if (S.fullAccess && ok.some(x => x[0] === "laporan")) return "laporan";
+  return (ok[0] || ["kasir"])[0];
+};
+function subTabsFor(k) {
+  const perms = (S.me && S.roles[S.me.role] && S.roles[S.me.role].perms) || {};
+  return getNavSubTabs(k, {
+    admin: S.admin, perms,
+    hasProd: can("produk_kelola"), hasCat: can("kategori_kelola"), hasStruk: can("struk_kelola")
+  });
+}
+function curSubOf(k) {
+  if (k === "laporan") return S.lapTab;
+  if (k === "pelanggan") return S.cusTab;
+  if (k === "stok") return S.stk.sub === "riwayat" ? "riwayat" : "produk";
+  if (k === "staff") return S.staffTab;
+  if (k === "pengaturan") return S.setTab;
+  return "";
+}
+const isFloatingNav = () => matchMedia("(max-width: 720px)").matches || document.body.classList.contains("side-min");
+function positionFloatingSub() {
+  if (!S.navOpen || !isFloatingNav()) return;
+  const grp = document.querySelector(`.nav-grp[data-navgrp="${S.navOpen}"]`);
+  const sub = grp && grp.querySelector(".nav-sub"), btn = grp && grp.querySelector(".nav-btn");
+  if (!sub || !btn || sub.hidden) return;
+  const r = btn.getBoundingClientRect();
+  if (matchMedia("(max-width: 720px)").matches) {
+    const w = sub.offsetWidth || 185;
+    const left = Math.max(12, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - 12));
+    sub.style.setProperty("--sub-left", Math.round(left) + "px");
+  } else {
+    const h = sub.offsetHeight || 160;
+    const top = Math.max(12, Math.min(r.top, innerHeight - h - 12));
+    sub.style.setProperty("--sub-top", Math.round(top) + "px");
+  }
+}
 function nav() {
   if (!S.me) return;
   const tabs = allowedTabs();
   const P = {
     kasir: '<path d="M4 5h2l2.2 10.2a1.5 1.5 0 0 0 1.5 1.3h7.6a1.5 1.5 0 0 0 1.5-1.1L20 9H7"/><circle cx="10" cy="20" r="1"/><circle cx="17" cy="20" r="1"/>',
     laporan: '<path d="M5 20V10M12 20V4M19 20v-7"/>',
-    riwayat: '<path d="M7 3.5h10a1 1 0 0 1 1 1V21l-3-1.8-3 1.8-3-1.8L6 21V4.5a1 1 0 0 1 1-1z"/><path d="M9.5 8.5h5M9.5 12h5"/>',
     pelanggan: '<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.4-3 2.6-4.8 5.5-4.8s5.1 1.8 5.5 4.8"/><path d="M16 5.6a3 3 0 0 1 0 5.8M17.5 14.4c1.8.5 3 2 3.2 4.6"/>',
     stok: '<path d="M12 3l8 4.2v9.6L12 21l-8-4.2V7.2z"/><path d="M4.2 7.4L12 11.6l7.8-4.2M12 11.6V21"/>',
     cash: '<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M7 9.5h.01M17 14.5h.01"/>',
+    staff: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
     opname: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 11l2 2 4-4M9 17h6"/>',
     diskon: '<path d="M4 12.5V5a1 1 0 0 1 1-1h7.5l7.4 7.4a1.5 1.5 0 0 1 0 2.1l-6.4 6.4a1.5 1.5 0 0 1-2.1 0z"/><circle cx="8.5" cy="8.5" r="1.2"/>',
     pengaturan: '<circle cx="12" cy="12" r="3"/><path d="M19.4 14.5a1.2 1.2 0 0 0 .2 1.3l.1.1a1.5 1.5 0 1 1-2.1 2.1l-.1-.1a1.2 1.2 0 0 0-1.3-.2 1.2 1.2 0 0 0-.7 1.1v.2a1.5 1.5 0 0 1-3 0v-.1a1.2 1.2 0 0 0-.8-1.1 1.2 1.2 0 0 0-1.3.2l-.1.1a1.5 1.5 0 1 1-2.1-2.1l.1-.1a1.2 1.2 0 0 0 .2-1.3 1.2 1.2 0 0 0-1.1-.7h-.2a1.5 1.5 0 0 1 0-3h.1a1.2 1.2 0 0 0 1.1-.8 1.2 1.2 0 0 0-.2-1.3l-.1-.1a1.5 1.5 0 1 1 2.1-2.1l.1.1a1.2 1.2 0 0 0 1.3.2h.1a1.2 1.2 0 0 0 .7-1.1v-.2a1.5 1.5 0 0 1 3 0v.1a1.2 1.2 0 0 0 .7 1.1 1.2 1.2 0 0 0 1.3-.2l.1-.1a1.5 1.5 0 1 1 2.1 2.1l-.1.1a1.2 1.2 0 0 0-.2 1.3v.1a1.2 1.2 0 0 0 1.1.7h.2a1.5 1.5 0 0 1 0 3h-.1a1.2 1.2 0 0 0-1.1.7z"/>'
   };
   const ic = k => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${P[k] || '<circle cx="12" cy="12" r="2"/>'}</svg>`;
-  $("#nav").innerHTML = tabs.map(([k, l]) => `<button data-tab="${k}" title="${l}" aria-current="${S.tab === k || (k === "stok" && S.tab === "opname") || (k === "cash" && S.tab === "cash_audit")}"><span class="ic" aria-hidden="true">${ic(k)}</span><span class="lb">${l}</span></button>`).join("");
+  const chev = `<span class="nav-chev" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>`;
+  $("#nav").innerHTML = tabs.map(([k, l]) => {
+    const subs = subTabsFor(k);
+    const active = S.tab === k || (k === "stok" && S.tab === "opname") || (k === "cash" && S.tab === "cash_audit");
+    if (!subs.length) return `<button class="nav-btn" data-tab="${k}" title="${l}" aria-current="${active}"><span class="ic" aria-hidden="true">${ic(k)}</span><span class="lb">${l}</span></button>`;
+    const open = S.navOpen === k, curSub = curSubOf(k);
+    return `<div class="nav-grp" data-navgrp="${k}">
+      <button class="nav-btn" data-tab="${k}" title="${l}" aria-current="${active}" aria-expanded="${open}"><span class="ic" aria-hidden="true">${ic(k)}</span><span class="lb">${l}</span>${chev}</button>
+      <div class="nav-sub" role="group" aria-label="Sub menu ${esc(l)}" ${open ? "" : "hidden"}>
+        <div class="nav-sub-hd">${esc(l)}</div>
+        ${subs.map(([sk, sl]) => `<button class="nav-subbtn" data-parent="${k}" data-subtab="${sk}" aria-current="${active && curSub === sk}">${esc(sl)}</button>`).join("")}
+      </div>
+    </div>`;
+  }).join("");
+  requestAnimationFrame(() => { positionFloatingSub(); centerNav(); });
 }
 function view() {
-  const routers = { kasir: vKasir, pelanggan: vPelanggan, laporan: vLaporan, riwayat: vRiwayat, stok: vStok, opname: vOpname, cash: vCash, cash_audit: vCashAudit, pengaturan: vPengaturan };
+  const routers = { kasir: vKasir, pelanggan: vPelanggan, laporan: vLaporan, stok: vStok, opname: vOpname, cash: vCash, cash_audit: vCashAudit, staff: vStaff, pengaturan: vPengaturan };
   const ok = allowedTabs().map(x => x[0]);
   if (ok.includes("stok")) ok.push("opname");
   if (ok.includes("cash")) ok.push("cash_audit");
@@ -987,14 +1144,52 @@ function view() {
   routers[S.tab]();
   syncLayers();
 }
-function go(t) {
-  if (t === "laporan" && S.admin) { S.vRange = "hari"; S.fBranch = "Semua"; S.fKasir = "Semua"; S.fCat = "Semua"; S.fProd = ""; }
-  S.tab = t; nav(); syncLayers(); animView();
-  if (t === "laporan" || t === "riwayat") loadData();
+function go(t, opts = {}) {
+  if (t === "riwayat") { S.lapTab = "riwayat"; t = "laporan"; }
+  if (t === "laporan") {
+    if (!can("laporan") && can("riwayat")) S.lapTab = "riwayat";
+    else if (can("laporan") && !can("riwayat")) S.lapTab = "summary";
+    else if (!["summary", "riwayat"].includes(S.lapTab)) S.lapTab = "summary";
+    if (S.admin) { S.vRange = "hari"; S.fBranch = "Semua"; S.fKasir = "Semua"; S.fCat = "Semua"; S.fProd = ""; S.rK = "Semua"; S.rC = "Semua"; S.rP = ""; }
+  }
+  S.tab = t;
+  const subs = subTabsFor(t);
+  if (opts.openDrop !== undefined) S.navOpen = subs.length && opts.openDrop ? t : "";
+  else S.navOpen = subs.length && !isFloatingNav() ? t : "";
+  nav(); syncLayers(); animView();
+  if (t === "laporan") loadData();
   else if (t === "pelanggan") { S.viewMember = null; loadMembers(); }
-  else if (t === "stok") loadStock();
+  else if (t === "stok") { if (S.stk.sub === "riwayat") loadStock(); else { view(); if (S.stk.logs === null) loadStock(); } }
   else if (t === "cash") loadCash();
-  else { view(); if (t === "pengaturan" && S.setTab === "staff") loadStaff(); else if (t === "pengaturan" && S.setTab === "poin_staff") loadAllStaffPoints(); }
+  else if (t === "staff") { view(); if (S.staffTab === "akun") loadStaff(); else if (S.staffTab === "poin") loadAllStaffPoints(); else if (S.staffTab === "performa") loadStaffPerf(); }
+  else view();
+}
+function goSub(parent, sub) {
+  const sameTab = S.tab === parent;
+  S.tab = parent;
+  S.navOpen = isFloatingNav() ? "" : parent;
+  if (parent === "laporan") {
+    if (!sameTab && S.admin) { S.vRange = "hari"; S.fBranch = "Semua"; S.fKasir = "Semua"; S.fCat = "Semua"; S.fProd = ""; S.rK = "Semua"; S.rC = "Semua"; S.rP = ""; }
+    S.lapTab = sub; nav(); syncLayers(); animView(); loadData(); return;
+  }
+  if (parent === "pelanggan") {
+    S.cusTab = sub; S.viewMember = null; nav(); syncLayers(); animView();
+    sub === "list" ? loadMembers() : view(); return;
+  }
+  if (parent === "stok") {
+    S.stk.sub = sub; nav(); syncLayers(); animView(); view();
+    if (sub === "riwayat" && !S.stk.logs) loadStock(); return;
+  }
+  if (parent === "staff") {
+    S.staffTab = sub; nav(); syncLayers(); animView(); view();
+    if (sub === "akun") loadStaff();
+    else if (sub === "poin") loadAllStaffPoints();
+    else if (sub === "performa") loadStaffPerf();
+    return;
+  }
+  if (parent === "pengaturan") {
+    S.setTab = sub; nav(); syncLayers(); animView(); view();
+  }
 }
 function getRange(k) {
   const t = new Date(); t.setHours(0,0,0,0);
@@ -1105,6 +1300,7 @@ function printNota(s) {
 // ==========================================
 // VIEW: KASIR
 // ==========================================
+const kasirBrPickHTML = () => (S.fullAccess || !S.me.bk) ? `<div class="form-group" style="margin-bottom:12px"><label>Cabang Transaksi <span style="color:var(--bad)">*</span></label><select class="ks-br-sel"><option value="">— Pilih Cabang —</option>${activeBranches().map(b => `<option value="${esc(b.key)}" ${S.kasirBk === b.key ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select></div>` : "";
 function vKasir() {
   $("#view").innerHTML = `
     <div class="pos kasir-pos">
@@ -1120,6 +1316,7 @@ function vKasir() {
         <div id="grid"></div>
       </section>
       <aside class="panel" style="background:var(--soft)">
+        ${kasirBrPickHTML()}
         <div class="mem-section"></div>
         <h2 style="display:flex; justify-content:space-between; align-items:center">
           Keranjang
@@ -1144,7 +1341,13 @@ function vKasir() {
   setHdr(); renderCats(); renderGrid(); renderCart(); renderMemberSelection();
 }
 function setHdr() { const h = $("#main-header"); if (h) document.documentElement.style.setProperty("--hdr", (matchMedia("(max-width:720px)").matches ? h.offsetHeight : 0) + "px"); }
-function toggleSide() { const m = document.body.classList.toggle("side-min"); lsSet("ps_side", m ? "min" : "max"); requestAnimationFrame(centerNav); }
+function toggleSide() {
+  const m = document.body.classList.toggle("side-min");
+  lsSet("ps_side", m ? "min" : "max");
+  S.navOpen = (!m && subTabsFor(S.tab).length) ? S.tab : "";
+  nav();
+  requestAnimationFrame(centerNav);
+}
 function applyLogo() { const i = $("#shop-logo"), p = $("#shop-ph"); if (!i) return; i.hidden = !S.logo; p.hidden = !!S.logo; if (S.logo) i.src = S.logo; S.logo ? lsSet("ps_logo", S.logo) : lsDel("ps_logo"); }
 
 // ---------- LAYAR LOADING ----------
@@ -1165,7 +1368,7 @@ function hideLoader() {
   const tok = ++ldTok, wait = Math.max(0, 700 - (Date.now() - ldAt));
   setTimeout(() => { if (tok !== ldTok) return; l.classList.add("out"); setTimeout(() => { if (tok === ldTok) l.hidden = true; }, 380); }, wait);
 }
-window.addEventListener("resize", setHdr);
+window.addEventListener("resize", () => { setHdr(); positionFloatingSub(); });
 
 function renderCats() {
   const e = $("#cats"); if (!e) return;
@@ -1176,7 +1379,7 @@ function renderGrid() {
   const q = S.q.toLowerCase();
   const list = S.products.filter(p => (S.cat === "Semua" || p.category === S.cat) && (!q || (p.name + " " + (p.sku || "")).toLowerCase().includes(q)));
   const items = list;
-  const stok = p => { const v = stockOf(p); return `Stok: ${v}${isBibit(p) ? " ml" : ""}${v <= 0 ? " (tetap bisa dibeli)" : ""}`; };
+  const stok = p => { const v = kasirStockOf(p); return `${kasirBk() ? "Stok" : "Total stok"}: ${v}${isBibit(p) ? " ml" : ""}${v <= 0 ? " (tetap bisa dibeli)" : ""}`; };
   if (!list.length) el.innerHTML = `<div class="empty">Produk tidak ditemukan.</div>`;
   else if (S.vm === "grid") el.innerHTML = `<div class="grid">${items.map(p => `
       <button class="item" data-add="${p.id}">${p.image ? `<div class="item-img"><img src="${esc(p.image)}" alt="${esc(p.name)}" loading="lazy"></div>` : ""}<b>${esc(p.name)}</b><small>${esc(p.category || "-")} · ${stok(p)}</small><span class="p">${rp(p.price)}${isBibit(p) ? " / ml" : ""}</span></button>`).join("")}</div>`;
@@ -1184,7 +1387,7 @@ function renderGrid() {
       <button class="prow" data-add="${p.id}"><span class="prow-main">${p.image ? `<img class="prow-img" src="${esc(p.image)}" alt="" loading="lazy">` : ""}<span><b>${esc(p.name)}</b><small>${esc(p.sku ? p.sku + " · " : "")}${esc(p.category || "-")} · ${stok(p)}</small></span></span><span class="p">${rp(p.price)}${isBibit(p) ? " / ml" : ""}</span><span class="plus">+</span></button>`).join("")}</div>`;
 }
 function getCartData() {
-  const lines = Object.entries(S.cart).map(([id, qty]) => { const p = S.products.find(x => x.id === id); return p ? { ...p, stock: stockOf(p), qty } : null; }).filter(Boolean);
+  const lines = Object.entries(S.cart).map(([id, qty]) => { const p = S.products.find(x => x.id === id); return p ? { ...p, stock: kasirStockOf(p), qty } : null; }).filter(Boolean);
   const sub = lines.reduce((a, l) => a + Math.round(l.price * l.qty), 0);
   const promo = (S.promos || []).find(p => p.id === S.promo && p.active !== false && !p.auto) || null;
   const mdisc = Math.min(Math.max(calcPromo(promo, lines, sub), 0), sub);
@@ -1196,7 +1399,7 @@ function getCartData() {
   const rc = calcReward(rw, sub - disc);
   if (rw && rw.type === "free" && !rc.free) rw = null;
   const rdisc = Math.min(rc.disc, sub - disc);
-  const free = rw && rc.free ? [{ ...rc.free.p, stock: stockOf(rc.free.p), qty: rc.free.qty, price: 0, free: true }] : [];
+  const free = rw && rc.free ? [{ ...rc.free.p, stock: kasirStockOf(rc.free.p), qty: rc.free.qty, price: 0, free: true }] : [];
   const total = sub - disc - rdisc;
   return { lines, sub, disc, mdisc, autos, promo, rw, rdisc, free, pts, total, earn: S.member ? calcEarn(lines, total) : 0 };
 }
@@ -1268,6 +1471,7 @@ function renderCart() {
 }
 function openCartPop() {
   modal(`<h2 style="display:flex; justify-content:space-between; align-items:center">Keranjang <button class="btn sm" data-clr="1" style="border:none; color:var(--bad); background:transparent">Kosongkan</button></h2>
+    ${kasirBrPickHTML()}
     <div class="mem-section"></div>
     <div id="cp-items" class="cart-pop-items"></div>
     <div style="border-top:2px solid var(--line); margin-top:12px; padding-top:12px">
@@ -1288,6 +1492,12 @@ function openCartPop() {
 function openPayment() {
   const d = getCartData();
   if (!d.lines.length) return toast("Keranjang kosong!");
+  if (!kasirBk()) {
+    toast("Pilih cabang transaksi terlebih dahulu!");
+    if (matchMedia("(max-width: 720px)").matches && !modalOpen()) openCartPop();
+    else { const ksBr = $(".ks-br-sel"); if (ksBr) ksBr.focus(); }
+    return;
+  }
   if (!S.member) {
     toast("Pilih customer terlebih dahulu!");
     if (matchMedia("(max-width: 720px)").matches && !modalOpen()) openCartPop();
@@ -1349,7 +1559,7 @@ function renderMemberSelection() {
     : `<div style="margin-bottom:16px; background:var(--panel); padding:12px; border-radius:8px; border:1px solid var(--line)">
       <div class="row" style="margin-bottom:8px"><label style="margin:0">Customer <span style="color:var(--bad)">*</span></label>
         <button class="btn sm" data-newmem="1" style="border:none; font-weight:800; padding:0">+ Baru</button></div>
-      <input data-mq="1" placeholder="Cari nama atau no. HP (4 digit akhir juga bisa)" autocomplete="off" style="font-size:13px; padding:8px">
+      <input type="search" data-mq="1" placeholder="Cari nama atau no. HP (4 digit akhir juga bisa)" autocomplete="off" style="font-size:13px; padding:8px 10px 8px 36px">
       <div class="mres"></div></div>`;
   document.querySelectorAll(".mem-section").forEach(el => { el.innerHTML = html; });
   if (!S.member) renderMRes();
@@ -1402,12 +1612,14 @@ function openNewMember(after) {
 
 async function processCheckout() {
   const d = getCartData();
+  const bk = kasirBk();
+  if (!bk) return toast("Pilih cabang transaksi terlebih dahulu!");
   const chk = validateKasirCheckout({ lines: d.lines, member: S.member, method: S.method, paid: S.paid, total: d.total });
   if (!chk.ok) return toast(chk.error);
   const paid = S.method === "Tunai" ? (+S.paid || 0) : d.total;
   $("#pay").disabled = true; $("#pay").textContent = "Memproses...";
   try {
-    const now = Date.now(), bk = S.me.bk, day = dkey(now), by = S.me.username, byName = S.me.nama || by;
+    const now = Date.now(), branchName = brName(bk), day = dkey(now), by = S.me.username, byName = S.me.nama || by;
     const useLoy = !!S.member && loyOn();
     let ptsBefore = 0;
     if (useLoy) {
@@ -1424,7 +1636,7 @@ async function processCheckout() {
     const m = S.member ? { id: S.member.id, name: S.member.name, phone: S.member.phone } : null;
     const earn = useLoy ? d.earn : 0, used = useLoy && d.rw ? d.rw.cost : 0, balance = ptsBefore + earn - used;
     const staffPts = calcStaffPoints(items, S.staffPoin, S.products);
-    const sale = { ts: ts(now), day, branch: S.me.branch, bk, by, byName, member: m, items, subtotal: d.sub, discount: d.disc + d.rdisc, promo: d.promo && d.mdisc > 0 ? { id: d.promo.id, name: d.promo.name } : null, autoPromos: d.autos.map(a => ({ id: a.id, name: a.name, value: a.v })),
+    const sale = { ts: ts(now), day, branch: branchName, bk, by, byName, member: m, items, subtotal: d.sub, discount: d.disc + d.rdisc, promo: d.promo && d.mdisc > 0 ? { id: d.promo.id, name: d.promo.name } : null, autoPromos: d.autos.map(a => ({ id: a.id, name: a.name, value: a.v })),
       reward: d.rw ? { id: d.rw.id, name: d.rw.name, cost: d.rw.cost } : null, total: d.total, method: S.method, paid, change: paid - d.total,
       ...(staffPts > 0 ? { staffPoints: staffPts } : {}),
       ...(useLoy ? { pointsEarned: earn, pointsUsed: used, pointsBalance: balance } : {}) };
@@ -1436,14 +1648,14 @@ async function processCheckout() {
     b.set(doc(db, "branches", bk, "sales", saleId), sale);
     rows.forEach(({ l, free, before, after }, i) => {
       b.update(getDoc("products", l.id), { ["stockBy." + bk]: increment(-l.qty) });
-      b.set(doc(db, "branches", bk, "stockLogs", "L" + saleId + "-" + i), { ts: ts(now), bk, branch: S.me.branch, pid: l.id, pname: l.name, sku: l.sku || "", type: "out", qty: l.qty, before, after, by, note: "Penjualan " + saleId + (free ? " (gratis tukar poin)" : ""), src: "penjualan", cat: "penjualan", ref: saleId });
+      b.set(doc(db, "branches", bk, "stockLogs", "L" + saleId + "-" + i), { ts: ts(now), bk, branch: branchName, pid: l.id, pname: l.name, sku: l.sku || "", type: "out", qty: l.qty, before, after, by, note: "Penjualan " + saleId + (free ? " (gratis tukar poin)" : ""), src: "penjualan", cat: "penjualan", ref: saleId });
     });
     const dObj = dd(now, by, 1, d.total, items.reduce((a, i) => a + i.qty, 0), S.method, items.map(i => ({...i, q: i.qty})), byName);
     if (staffPts > 0) dObj.staffPoints = increment(staffPts);
     b.set(doc(db, "branches", bk, "daily", day + "_" + by), dObj, { merge: true });
     if (S.method === "Tunai" && d.total > 0) {
       b.set(doc(db, "branches", bk), { cash: increment(d.total), cashUpdatedAt: ts(now), cashUpdatedBy: by }, { merge: true });
-      b.set(doc(db, "branches", bk, "cashLogs", "C" + saleId), { ts: ts(now), bk, branch: S.me.branch, type: "in", amount: d.total, before: cashBefore, after: cashBefore + d.total, by, note: "Penjualan " + saleId, src: "penjualan", cat: "penjualan", ref: saleId });
+      b.set(doc(db, "branches", bk, "cashLogs", "C" + saleId), { ts: ts(now), bk, branch: branchName, type: "in", amount: d.total, before: cashBefore, after: cashBefore + d.total, by, note: "Penjualan " + saleId, src: "penjualan", cat: "penjualan", ref: saleId });
     }
     if (m) {
       b.set(getDoc("members", m.id), { spend: increment(d.total), visits: increment(1), ...(useLoy ? { points: increment(earn - used) } : {}) }, { merge: true });
@@ -1572,7 +1784,7 @@ function buildSaleModal(o) {
     </div>
     <div style="display:flex; gap:8px; margin:-4px 0 12px"><button class="chip" data-esday="0">Hari ini</button><button class="chip" data-esday="1">Kemarin</button></div>
     <div class="form-group"><label>Atas nama kasir</label><select id="es-by"></select></div>
-    ${o.isNew ? `<div class="form-group"><label>Pelanggan (opsional)</label><div id="as-msel"></div><input id="as-mq" placeholder="Cari nama atau no. HP..." autocomplete="off"><div id="as-mres"></div></div>` : ""}
+    ${o.isNew ? `<div class="form-group"><label>Customer</label><div id="as-msel"></div><input type="search" id="as-mq" placeholder="Cari nama atau no. HP..." autocomplete="off"><div id="as-mres"></div></div>` : ""}
     <div id="es-items"></div>
     <div class="row" style="gap:8px; margin:10px 0 16px"><select id="es-prod" style="flex:1; min-width:0">${S.products.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select><button class="btn sm" data-esadd="1">+ Tambah</button></div>
     <div class="form-row">
@@ -1603,7 +1815,7 @@ async function openAddSale() {
   await ensureStaff();
   ES.id = ""; ES.isNew = true; ES.items = []; ES.disc = 0; ES.method = "Tunai"; ES.paid = 0; S.asMember = null; S.asRes = [];
   const fb = S.all && S.fBranch !== "Semua" ? (S.branches.find(b => b.name === S.fBranch) || {}).key : null;
-  buildSaleModal({ isNew: true, ts: Date.now(), bk: fb || S.me.bk, by: S.me.username });
+  buildSaleModal({ isNew: true, ts: Date.now(), bk: fb || S.me.bk || (activeBranches()[0] || {}).key || "", by: S.me.username });
 }
 function addEsProd() {
   const pid = $("#es-prod").value, p = S.products.find(x => x.id === pid); if (!p) return;
@@ -1799,7 +2011,7 @@ function parseSaleWorkbook(wb, opts = {}) {
 async function downloadSaleTemplate() {
   try {
     const X = await xl();
-    const curBr = (S.branches.find(b => b.key === S.me.bk) || {}).name || S.me.branch;
+    const curBr = (S.branches.find(b => b.key === S.me.bk) || activeBranches()[0] || {}).name || S.me.branch || "Cabang";
     const ws = X.utils.json_to_sheet([
       { Invoice: "INV261201-0001", Waktu: fmtDT(Date.now()), Cabang: curBr, Kasir: S.me.username, "No. WhatsApp": "081234567890", Pelanggan: "Contoh Customer", Produk: (S.products[0] && S.products[0].name) || "Parfum Contoh A", Harga: (S.products[0] && S.products[0].price) || 75000, Qty: 2, Diskon: 5000, Metode: "Tunai", Bayar: 150000 },
       { Invoice: "INV261201-0001", Waktu: fmtDT(Date.now()), Cabang: curBr, Kasir: S.me.username, "No. WhatsApp": "081234567890", Pelanggan: "Contoh Customer", Produk: (S.products[1] && S.products[1].name) || "Parfum Contoh B", Harga: (S.products[1] && S.products[1].price) || 50000, Qty: 1, Diskon: 5000, Metode: "Tunai", Bayar: 150000 }
@@ -1814,7 +2026,7 @@ async function openSaleImport() {
   await ensureStaff();
   S.saleImp = null;
   const brs = S.branches.filter(b => b.active !== false);
-  const defBk = (S.all && S.fBranch !== "Semua" ? (S.branches.find(b => b.name === S.fBranch) || {}).key : null) || S.me.bk;
+  const defBk = (S.all && S.fBranch !== "Semua" ? (S.branches.find(b => b.name === S.fBranch) || {}).key : null) || S.me.bk || (brs[0] && brs[0].key) || "";
   modal(`<h2>Impor Transaksi dari Excel</h2>
     <p style="color:var(--mute); margin-top:-8px">Mendukung file hasil <b>Ekspor Excel</b> (Riwayat / Pelanggan) maupun file dari template. Baris dengan nomor <b>Invoice</b> yang sama digabung menjadi satu transaksi.</p>
     <button class="btn sm" data-saletpl="1" style="margin-bottom:14px">Unduh template</button>
@@ -2085,11 +2297,17 @@ function sortTh(k, label, cls = "") {
 }
 function vPelanggan() {
   if (S.viewMember) return renderPelangganDetail();
+  const tab = S.admin && S.cusTab === "poin" ? "poin" : "list";
+  if (tab === "poin") {
+    $("#view").innerHTML = `<div id="cus-poin"></div>`;
+    rSetPoin("#cus-poin");
+    return;
+  }
   $("#view").innerHTML = `
     <div class="panel">
       <div class="hd-row">
         <h2>Daftar Customer</h2>
-        <div class="trow">${S.admin ? ib("up", "Impor Excel", 'data-memimp="1"', "btn", true) : ""}${can("pelanggan_kelola") ? ib("down", "Ekspor Excel", 'data-memexp="1"', "btn", true) : ""}${ib("userplus", "Pelanggan Baru", 'data-newmemtab="1"', "btn pri")}</div>
+        <div class="trow">${S.admin ? ib("up", "Impor Excel", 'data-memimp="1"', "btn", true) : ""}${can("pelanggan_kelola") ? ib("down", "Ekspor Excel", 'data-memexp="1"', "btn", true) : ""}${ib("userplus", "Customer Baru", 'data-newmemtab="1"', "btn pri")}</div>
       </div>
       <div class="form-group"><input type="search" id="p-search" placeholder="Cari nama atau no. HP (mis. 4 digit terakhir)" value="${esc(S.pSearch)}"></div>
       <div class="wrap"><table>
@@ -2149,7 +2367,7 @@ function renderPelangganDetail() {
       <div class="filterbox"><div class="form-row" style="flex-wrap:wrap">
         <div class="form-group" style="margin:0"><label>Dari tanggal</label><input type="date" id="hf-from" value="${esc(S.hf.from)}"></div>
         <div class="form-group" style="margin:0"><label>Sampai tanggal</label><input type="date" id="hf-to" value="${esc(S.hf.to)}"></div>
-        <div class="form-group" style="margin:0"><label>Produk</label><input id="hf-prod" placeholder="Nama produk..." value="${esc(S.hf.prod)}"></div>
+        <div class="form-group" style="margin:0"><label>Produk</label><input type="search" id="hf-prod" placeholder="Nama produk..." value="${esc(S.hf.prod)}"></div>
       </div></div>
       <div id="hist-sum" style="color:var(--mute); margin-bottom:8px"></div>
       <div class="wrap"><table>
@@ -2332,7 +2550,7 @@ function rangeLabel() {
   return (RANGES.find(r => r[0] === S.vRange) || ["", "Hari ini"])[1];
 }
 function filterCount() {
-  const rw = S.tab === "riwayat";
+  const rw = isRiwayat();
   return (S.fBranch !== "Semua" ? 1 : 0) + (rw ? (S.rK !== "Semua") + (S.rC !== "Semua") + !!S.rP.trim() : (S.fKasir !== "Semua") + (S.fCat !== "Semua") + !!S.fProd);
 }
 function rangeBar() {
@@ -2369,7 +2587,7 @@ function applyCustomRange() {
   S.vRange = "kustom"; S.dFrom = f; S.dTo = t; $("#dlg").close(); loadData();
 }
 function openFilterPop() {
-  const rw = S.tab === "riwayat", list = rw ? (S.sales || []) : (S.daily || []);
+  const rw = isRiwayat(), list = rw ? (S.sales || []) : (S.daily || []);
   const kv = rw ? S.rK : S.fKasir, cv = rw ? S.rC : S.fCat, pv = rw ? S.rP : S.fProd;
   const ks = [...new Set([...list.map(x => x.by), ...(kv !== "Semua" ? [kv] : [])])];
   const nm = by => { const r = list.find(x => x.by === by); return r ? kasirName(r) : uName(by); };
@@ -2377,11 +2595,11 @@ function openFilterPop() {
     <div class="form-group"><label>Cabang</label><select id="ff-br"><option value="Semua" ${S.fBranch === "Semua" ? "selected" : ""}>Semua Cabang</option>${S.branches.map(b => `<option value="${esc(b.name)}" ${S.fBranch === b.name ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select></div>
     <div class="form-group"><label>Kasir</label><select id="ff-k"><option value="Semua">Semua Kasir</option>${ks.map(k => `<option value="${esc(k)}" ${kv === k ? "selected" : ""}>${esc(nm(k))}</option>`).join("")}</select></div>
     <div class="form-group"><label>Kategori</label><select id="ff-c"><option value="Semua">Semua Kategori</option>${S.cats.map(c => `<option value="${esc(c.id)}" ${cv === c.id ? "selected" : ""}>${esc(c.id)}</option>`).join("")}</select></div>
-    <div class="form-group"><label>${rw ? "Cari Produk / Invoice" : "Cari Produk"}</label><input id="ff-p" placeholder="${rw ? "Nama produk atau invoice..." : "Nama produk..."}" value="${esc(pv)}"></div>
+    <div class="form-group"><label>${rw ? "Cari Produk / Invoice" : "Cari Produk"}</label><input type="search" id="ff-p" placeholder="${rw ? "Nama produk atau invoice..." : "Nama produk..."}" value="${esc(pv)}"></div>
     <div class="dlg-actions"><button class="btn" id="ff-reset">Reset</button><button class="btn pri" id="ff-apply">Terapkan</button></div>`);
 }
 function applyFilterPop(reset) {
-  const rw = S.tab === "riwayat";
+  const rw = isRiwayat();
   const br = reset ? "Semua" : $("#ff-br").value, k = reset ? "Semua" : $("#ff-k").value, c = reset ? "Semua" : $("#ff-c").value, p = reset ? "" : $("#ff-p").value;
   const changed = br !== S.fBranch;
   S.fBranch = br;
@@ -2409,8 +2627,9 @@ function reportCalc() {
   const total = branches.reduce((a, b) => ({ rev: a.rev + b.rev, qty: a.qty + b.qty, count: a.count + b.count }), { rev: 0, qty: 0, count: 0 });
   return { docs, itemFilter, branches, total };
 }
-function vLaporan() {
-  if (!S.daily) { $("#view").innerHTML = `<div class="panel"><h2>Laporan Penjualan</h2>${rangeBar()}<div class="empty">Memuat…</div></div>`; return; }
+function renderLapSummaryBody() {
+  const el = $("#lap-summary-body"); if (!el) return;
+  if (!S.daily) { el.innerHTML = `<div class="empty">Memuat…</div>`; return; }
   const R = reportCalc(), multi = R.branches.length > 1;
   const stat = r => `<div class="stats">
     <div class="stat"><span>Pendapatan ${R.itemFilter ? "Kotor" : "Bersih"}</span><b>${rp(r.rev)}</b></div>
@@ -2425,38 +2644,57 @@ function vLaporan() {
       <div class="row" style="padding:0"><div><b>${esc(k.name)}</b><div style="color:var(--mute); font-size:12px">${R.itemFilter ? "" : k.count + " transaksi · "}${k.qty} produk</div></div><b>${rp(k.rev)}</b></div>
       <div class="bar"><i style="width:${b.rev > 0 ? Math.max(2, Math.min(100, Math.round(k.rev / b.rev * 100))) : 0}%"></i></div></div>`).join("") : `<div class="empty" style="padding:10px">Belum ada penjualan.</div>`}
   </div>`;
+  el.innerHTML = `
+    ${multi ? `<h3 class="sec-t" style="margin-top:8px">Ringkasan Semua Cabang</h3>${stat(R.total)}` : ""}
+    <h3 class="sec-t">${multi ? "Per Cabang" : "Ringkasan Cabang"}</h3>
+    <div class="bgrid${multi ? "" : " one"}">${R.branches.map(card).join("")}</div>`;
+}
+function vLaporan() {
+  const lapTabs = [];
+  if (can("laporan")) lapTabs.push(["summary", "Summary"]);
+  if (can("riwayat")) lapTabs.push(["riwayat", "Riwayat"]);
+  if (!lapTabs.length) return go("kasir");
+  if (!lapTabs.some(t => t[0] === S.lapTab)) S.lapTab = lapTabs[0][0];
+  if (S.lapTab === "riwayat") {
+    $("#view").innerHTML = `
+      <div class="panel">
+        <div class="hd-row"><h2>Riwayat Transaksi ${S.all ? "" : "— " + esc(S.me.branch)}</h2>${S.admin ? `<div class="trow">${ib("up", "Impor Excel", 'data-saleimp="1"', "btn", true)}${ib("plus", "Tambah Transaksi", 'data-addsale="1"', "btn pri")}</div>` : ""}</div>
+        ${rangeBar()}
+        <div class="form-group" style="margin-top:4px"><input type="search" id="rw-q" placeholder="Cari invoice, produk, customer, atau kasir..." value="${esc(S.rP)}"></div>
+        <div class="wrap"><table>
+          <thead><tr><th>Waktu</th><th>Invoice</th>${S.all ? "<th>Cabang</th>" : ""}<th>Kasir</th><th>Customer</th><th>Metode</th><th class="n">Total</th>${S.admin ? "<th>Aksi</th>" : ""}</tr></thead>
+          <tbody id="rw-body"></tbody></table></div>
+        <div id="rw-pager"></div>
+        <p style="font-size:12px; color:var(--mute); margin-top:12px; text-align:center">Klik baris transaksi untuk melihat nota. Memuat maksimal 300 transaksi terbaru per cabang.</p>
+      </div>`;
+    renderRwBody();
+    return;
+  }
   $("#view").innerHTML = `
     <div class="panel">
       <h2>Laporan Penjualan ${S.all ? "" : "— " + esc(S.me.branch)}</h2>
       ${rangeBar()}
-      ${multi ? `<h3 class="sec-t" style="margin-top:8px">Ringkasan Semua Cabang</h3>${stat(R.total)}` : ""}
-      <h3 class="sec-t">${multi ? "Per Cabang" : "Ringkasan Cabang"}</h3>
-      <div class="bgrid${multi ? "" : " one"}">${R.branches.map(card).join("")}</div>
+      <div class="form-group" style="margin-top:4px"><input type="search" id="rf-q" placeholder="Cari produk pada laporan..." value="${esc(S.fProd)}"></div>
+      <div id="lap-summary-body"></div>
     </div>`;
+  renderLapSummaryBody();
 }
 
 // ==========================================
-// VIEW: RIWAYAT
+// RIWAYAT (Sub-tab di Laporan)
 // ==========================================
 function filteredSales() {
   let a = S.sales || [];
   if (S.rK !== "Semua") a = a.filter(x => x.by === S.rK);
   if (S.rC !== "Semua") a = a.filter(x => x.items.some(i => i.c === S.rC));
-  if (S.rP.trim()) { const q = S.rP.trim().toLowerCase(); a = a.filter(x => x.id.toLowerCase().includes(q) || x.items.some(i => String(i.name).toLowerCase().includes(q))); }
+  if (S.rP.trim()) {
+    const q = S.rP.trim().toLowerCase();
+    a = a.filter(x => x.id.toLowerCase().includes(q)
+      || kasirName(x).toLowerCase().includes(q)
+      || (x.member && ((x.member.name || "").toLowerCase().includes(q) || (x.member.phone || "").toLowerCase().includes(q)))
+      || x.items.some(i => String(i.name).toLowerCase().includes(q)));
+  }
   return a;
-}
-function vRiwayat() {
-  $("#view").innerHTML = `
-    <div class="panel">
-      <div class="hd-row"><h2>Riwayat Transaksi ${S.all ? "" : "— " + esc(S.me.branch)}</h2>${S.admin ? `<div class="trow">${ib("up", "Impor Excel", 'data-saleimp="1"', "btn", true)}${ib("plus", "Tambah Transaksi", 'data-addsale="1"', "btn pri")}</div>` : ""}</div>
-      ${rangeBar()}
-      <div class="wrap"><table>
-        <thead><tr><th>Waktu</th><th>Invoice</th>${S.all ? "<th>Cabang</th>" : ""}<th>Kasir</th><th>Pembeli</th><th>Metode</th><th class="n">Total</th>${S.admin ? "<th>Aksi</th>" : ""}</tr></thead>
-        <tbody id="rw-body"></tbody></table></div>
-      <div id="rw-pager"></div>
-      <p style="font-size:12px; color:var(--mute); margin-top:12px; text-align:center">Klik baris transaksi untuk melihat nota. Memuat maksimal 300 transaksi terbaru per cabang.</p>
-    </div>`;
-  renderRwBody();
 }
 function renderRwBody() {
   const body = $("#rw-body"); if (!body) return;
@@ -2481,13 +2719,8 @@ function vPengaturan() {
   const tabs = settingTabs();
   if (!tabs.length) return go("kasir");
   if (!tabs.some(t => t[0] === S.setTab)) S.setTab = tabs[0][0];
-  $("#view").innerHTML = `
-    <h2 style="font-size:24px">Pengaturan Sistem</h2>
-    <div class="chips" style="margin-top:0; margin-bottom:20px">
-      ${tabs.map(([k,l]) => `<button class="chip" data-settab="${k}" aria-pressed="${S.setTab === k}">${l}</button>`).join("")}
-    </div>
-    <div id="set-content"></div>`;
-  ({ produk: rSetProduk, kategori: rSetKategori, diskon: rSetDiskon, poin: rSetPoin, poin_staff: rSetPoinStaff, cabang: rSetCabang, role: rSetRole, staff: rSetStaff, struk: rSetStruk, profil: rSetProfil })[S.setTab]();
+  $("#view").innerHTML = `<div id="set-content"></div>`;
+  ({ produk: rSetProduk, diskon: rSetDiskon, cabang: rSetCabang, struk: rSetStruk, profil: rSetProfil })[S.setTab]();
 }
 
 // ---------- Produk ----------
@@ -2496,9 +2729,22 @@ function prodFiltered() {
   return S.products.filter(p => (S.pfCat === "Semua" || (S.pfCat === "Tanpa Kategori" ? !p.category : p.category === S.pfCat)) && (!q || (p.name + " " + (p.sku || "")).toLowerCase().includes(q)));
 }
 function rSetProduk() {
+  const ptabs = [];
+  if (can("produk_kelola")) ptabs.push(["data", "Data Produk"]);
+  if (can("kategori_kelola")) ptabs.push(["kategori", "Kategori"]);
+  if (!ptabs.length) return;
+  if (!ptabs.some(t => t[0] === S.prodTab)) S.prodTab = ptabs[0][0];
+  const subChips = ptabs.length > 1 ? `<div class="chips" style="margin-top:0; margin-bottom:16px">${ptabs.map(([k, l]) => `<button class="chip" data-prodtab="${k}" aria-pressed="${S.prodTab === k}">${l}</button>`).join("")}</div>` : "";
+  if (S.prodTab === "kategori") {
+    $("#set-content").innerHTML = `${subChips}<div id="prod-sub"></div>`;
+    rSetKategori("#prod-sub");
+    return;
+  }
   const fl = ["Semua", ...S.cats.map(c => c.id), "Tanpa Kategori"];
   $("#set-content").innerHTML = `
+    ${subChips}
     <div class="panel">
+      <h3 style="margin:0 0 14px">Data Produk</h3>
       <div class="pf-bar">
         <input type="search" id="pf-q" placeholder="Cari nama atau SKU..." value="${esc(S.pfQ)}">
         <div class="trow">
@@ -2733,15 +2979,24 @@ async function runImport() {
 }
 
 // ---------- Kategori ----------
-function rSetKategori() {
-  $("#set-content").innerHTML = `
-    <div class="panel" style="max-width:600px">
+function renderKatBody() {
+  const box = $("#kat-list"); if (!box) return;
+  const q = S.katQ.trim().toLowerCase();
+  const list = S.cats.filter(c => !q || c.id.toLowerCase().includes(q));
+  box.innerHTML = list.length ? list.map(c => `
+    <div class="row" style="padding:12px; border:1px solid var(--line); border-radius:8px; margin-bottom:8px">
+      <div style="min-width:0"><b style="word-break:break-word">${esc(c.id)}</b><br><small style="color:var(--mute)">${S.products.filter(p => p.category === c.id).length} produk</small></div>
+      <div style="display:flex; gap:6px; flex-shrink:0"><button class="btn sm" data-editcat="${esc(c.id)}">Edit</button><button class="btn sm del" data-delcat="${esc(c.id)}">Hapus</button></div></div>`).join("") : `<div class="empty">${S.cats.length ? "Kategori tidak ditemukan." : "Belum ada kategori."}</div>`;
+}
+function rSetKategori(target = "#prod-sub") {
+  const host = $(target) || $("#set-content"); if (!host) return;
+  host.innerHTML = `
+    <div class="panel" style="max-width:720px">
       <div class="row" style="margin-bottom:16px"><h3 style="margin:0">Manajemen Kategori</h3><button class="btn pri" data-newcat="1">+ Tambah Kategori</button></div>
-      ${S.cats.length ? S.cats.map(c => `
-        <div class="row" style="padding:12px; border:1px solid var(--line); border-radius:8px; margin-bottom:8px">
-          <div style="min-width:0"><b style="word-break:break-word">${esc(c.id)}</b><br><small style="color:var(--mute)">${S.products.filter(p => p.category === c.id).length} produk</small></div>
-          <div style="display:flex; gap:6px; flex-shrink:0"><button class="btn sm" data-editcat="${esc(c.id)}">Edit</button><button class="btn sm del" data-delcat="${esc(c.id)}">Hapus</button></div></div>`).join("") : `<div class="empty">Belum ada kategori.</div>`}
+      <div class="form-group"><input type="search" id="kat-q" placeholder="Cari kategori..." value="${esc(S.katQ)}"></div>
+      <div id="kat-list"></div>
     </div>`;
+  renderKatBody();
 }
 function openCatForm(old = "") {
   const n = old ? S.products.filter(p => p.category === old).length : 0;
@@ -2794,16 +3049,22 @@ function delKategori(id) {
 }
 
 // ---------- Cabang ----------
+function renderCabangBody() {
+  const tb = $("#br-tbody"); if (!tb) return;
+  const q = S.brQ.trim().toLowerCase();
+  const list = S.branches.filter(b => !q || (b.name + " " + (b.address || "") + " " + b.key).toLowerCase().includes(q));
+  tb.innerHTML = list.length ? list.map(b => `<tr><td><b>${esc(b.name)}</b></td><td style="min-width:160px; color:${b.address ? "inherit" : "var(--mute)"}">${esc(b.address || "belum diisi")}</td><td>${esc(b.key)}</td><td>${b.active === false ? "Nonaktif" : "Aktif"}</td>
+    <td><button class="btn sm" data-editbr="${esc(b.key)}">Edit</button></td></tr>`).join("") : `<tr><td colspan="5" class="empty">Cabang tidak ditemukan.</td></tr>`;
+}
 function rSetCabang() {
   $("#set-content").innerHTML = `
-    <div class="panel" style="max-width:800px">
+    <div class="panel" style="max-width:860px">
       <div class="row" style="margin-bottom:16px"><h3 style="margin:0">Daftar Cabang</h3><button class="btn pri" data-newbr="1">+ Tambah Cabang</button></div>
-      <div class="wrap"><table><thead><tr><th>Nama Cabang</th><th>Alamat</th><th>Kode</th><th>Status</th><th>Aksi</th></tr></thead><tbody>
-        ${S.branches.map(b => `<tr><td><b>${esc(b.name)}</b></td><td style="min-width:160px; color:${b.address ? "inherit" : "var(--mute)"}">${esc(b.address || "belum diisi")}</td><td>${esc(b.key)}</td><td>${b.active === false ? "Nonaktif" : "Aktif"}</td>
-          <td><button class="btn sm" data-editbr="${esc(b.key)}">Edit</button></td></tr>`).join("")}
-      </tbody></table></div>
+      <div class="form-group"><input type="search" id="br-q" placeholder="Cari nama, alamat, atau kode cabang..." value="${esc(S.brQ)}"></div>
+      <div class="wrap"><table><thead><tr><th>Nama Cabang</th><th>Alamat</th><th>Kode</th><th>Status</th><th>Aksi</th></tr></thead><tbody id="br-tbody"></tbody></table></div>
       <p style="font-size:12px; color:var(--mute); margin-top:12px">Kode cabang tidak bisa diubah agar data transaksi tetap terhubung. Cabang nonaktif tidak muncul saat memilih cabang di login, tetapi datanya tetap tersimpan.</p>
     </div>`;
+  renderCabangBody();
 }
 function openBranchForm(key) {
   const b = key ? S.branches.find(x => x.key === key) : { name: "", active: true };
@@ -2830,19 +3091,39 @@ async function saveBranch(key) {
   catch(e) { toast("Gagal: " + errMsg(e)); }
 }
 
-// ---------- Role ----------
+// ---------- VIEW: STAFF (Akun, Poin Staff, Performa, Role & Akses) ----------
+function vStaff() {
+  if (!S.admin) return go("kasir");
+  const tabs = ["akun", "poin", "performa", "role"];
+  if (!tabs.includes(S.staffTab)) S.staffTab = "akun";
+  $("#view").innerHTML = `<div id="staff-content"></div>`;
+  ({ akun: rSetStaff, poin: rSetPoinStaff, performa: rStaffPerforma, role: rSetRole })[S.staffTab]();
+}
+
+function renderStaffRoleBody() {
+  const tb = $("#rl-tbody"); if (!tb) return;
+  const q = S.roleQ.trim().toLowerCase();
+  const rows = Object.entries(S.roles).filter(([id, r]) => {
+    if (!q) return true;
+    const permText = PERMS.filter(([k]) => r.perms && r.perms[k]).map(([, l]) => l).join(" ");
+    return (r.name + " " + id + " " + permText).toLowerCase().includes(q);
+  });
+  const showAdmin = !q || "admin google semua akses".includes(q);
+  tb.innerHTML = `
+    ${showAdmin ? `<tr><td><b>Admin</b> <span class="tag">Google</span></td><td>Semua akses (tidak dapat diubah). Akun Google ${esc(adminEmail)} selalu admin; akun lain bisa dijadikan admin lewat Akun Staff.</td><td></td></tr>` : ""}
+    ${rows.map(([id, r]) => `<tr><td><b>${esc(r.name)}</b><br><small style="color:var(--mute)">${esc(id)}</small></td>
+      <td>${PERMS.filter(([k]) => r.perms && r.perms[k]).map(([, l]) => esc(l)).join(", ") || "<i>Tidak ada</i>"}</td>
+      <td><button class="btn sm" data-editrole="${esc(id)}">Edit</button></td></tr>`).join("")}
+    ${(!showAdmin && !rows.length) ? `<tr><td colspan="3" class="empty">Role tidak ditemukan.</td></tr>` : ""}`;
+}
 function rSetRole() {
-  const rows = Object.entries(S.roles);
-  $("#set-content").innerHTML = `
-    <div class="panel" style="max-width:800px">
-      <div class="row" style="margin-bottom:16px"><h3 style="margin:0">Role & Hak Akses</h3><button class="btn pri" data-newrole="1">+ Tambah Role</button></div>
-      <div class="wrap"><table><thead><tr><th>Role</th><th>Akses Aktif</th><th>Aksi</th></tr></thead><tbody>
-        <tr><td><b>Admin</b> <span class="tag">Google</span></td><td>Semua akses (tidak dapat diubah). Akun Google ${esc(adminEmail)} selalu admin; akun lain bisa dijadikan admin lewat Akun Staff.</td><td></td></tr>
-        ${rows.map(([id, r]) => `<tr><td><b>${esc(r.name)}</b><br><small style="color:var(--mute)">${esc(id)}</small></td>
-          <td>${PERMS.filter(([k]) => r.perms && r.perms[k]).map(([, l]) => esc(l)).join(", ") || "<i>Tidak ada</i>"}</td>
-          <td><button class="btn sm" data-editrole="${esc(id)}">Edit</button></td></tr>`).join("")}
-      </tbody></table></div>
+  $("#staff-content").innerHTML = `
+    <div class="panel" style="max-width:900px">
+      <div class="row" style="margin-bottom:16px"><h3 style="margin:0">Role &amp; Hak Akses</h3><button class="btn pri" data-newrole="1">+ Tambah Role</button></div>
+      <div class="form-group"><input type="search" id="rl-q" placeholder="Cari role atau hak akses..." value="${esc(S.roleQ)}"></div>
+      <div class="wrap"><table><thead><tr><th>Role</th><th>Akses Aktif</th><th>Aksi</th></tr></thead><tbody id="rl-tbody"></tbody></table></div>
     </div>`;
+  renderStaffRoleBody();
 }
 function openRoleForm(id) {
   const r = id ? S.roles[id] : { name: "", perms: {} };
@@ -2872,25 +3153,32 @@ async function saveRole(id) {
   } catch(e) { toast("Gagal: " + errMsg(e)); }
 }
 
-// ---------- Staff ----------
+function renderStaffAkunBody() {
+  const tb = $("#st-tbody"), pg = $("#st-pager"); if (!tb) return;
+  const q = S.staffQ.trim().toLowerCase();
+  const filtered = S.staff.filter(s => !q || (s.username + " " + (s.nama || "") + " " + roleName(s.role) + " " + (s.branches || []).map(brName).join(" ")).toLowerCase().includes(q));
+  const { items, pager } = paginate(filtered, "sstaff");
+  tb.innerHTML = items.map(s => { const me = s.id === S.me.uid; return `
+    <tr><td><b>${esc(s.username)}</b>${me ? " (Anda)" : ""}</td><td>${esc(s.nama || "-")}</td>
+      <td><span class="tag" style="background:${s.role === "admin" ? "var(--acc)" : "var(--soft)"}">${esc(roleName(s.role))}</span></td>
+      <td>${s.role === "admin" ? "Semua" : (s.branches || []).map(brName).join(", ") || "<i>belum ada</i>"}</td>
+      <td>${s.active === false ? "Nonaktif" : "Aktif"}</td>
+      <td><button class="btn sm" data-editstaff="${esc(s.id)}">Edit</button>${me ? "" : ` <button class="btn sm del" data-delstaff="${esc(s.id)}">Hapus</button>`}</td></tr>`; }).join("") || `<tr><td colspan="6" class="empty">${S.staff.length ? "Staff tidak ditemukan." : "Memuat…"}</td></tr>`;
+  if (pg) pg.innerHTML = pager;
+}
 function rSetStaff() {
-  const { items, pager } = paginate(S.staff, "sstaff");
-  $("#set-content").innerHTML = `
-    <div class="panel" style="max-width:900px">
+  $("#staff-content").innerHTML = `
+    <div class="panel" style="max-width:960px">
       <div class="row" style="margin-bottom:16px"><h3 style="margin:0">Daftar Akun</h3><button class="btn pri" data-newstaff="1">+ Tambah Akun</button></div>
+      <div class="form-group"><input type="search" id="st-q" placeholder="Cari username, nama, role, atau cabang..." value="${esc(S.staffQ)}"></div>
       <div class="wrap"><table>
         <thead><tr><th>Username</th><th>Nama</th><th>Role</th><th>Cabang</th><th>Status</th><th>Aksi</th></tr></thead>
-        <tbody>
-          ${items.map(s => { const me = s.id === S.me.uid; return `
-            <tr><td><b>${esc(s.username)}</b>${me ? " (Anda)" : ""}</td><td>${esc(s.nama || "-")}</td>
-              <td><span class="tag" style="background:${s.role === "admin" ? "var(--acc)" : "var(--soft)"}">${esc(roleName(s.role))}</span></td>
-              <td>${s.role === "admin" ? "Semua" : (s.branches || []).map(brName).join(", ") || "<i>belum ada</i>"}</td>
-              <td>${s.active === false ? "Nonaktif" : "Aktif"}</td>
-              <td><button class="btn sm" data-editstaff="${esc(s.id)}">Edit</button>${me ? "" : ` <button class="btn sm del" data-delstaff="${esc(s.id)}">Hapus</button>`}</td></tr>`; }).join("") || `<tr><td colspan="6" class="empty">Memuat…</td></tr>`}
-        </tbody></table></div>
-      ${pager}
+        <tbody id="st-tbody"></tbody></table></div>
+      <div id="st-pager"></div>
       <p style="font-size:12px; color:var(--mute); margin:12px 0 0">Password tidak disimpan di database dan tidak bisa dilihat kembali. Untuk mengganti password, hapus akunnya di Firebase Console (Authentication) lalu buat ulang di sini.</p>
     </div>`;
+  renderStaffAkunBody();
+  if (!S.staff.length) loadStaff();
 }
 function roleOptions(sel) {
   return [["admin", "Admin"], ...Object.entries(S.roles).map(([k, r]) => [k, r.name])].map(([k, n]) => `<option value="${esc(k)}" ${sel === k ? "selected" : ""}>${esc(n)}</option>`).join("");
@@ -3066,7 +3354,8 @@ function readRc() {
 }
 function updRcPrev() {
   const e = $("#rc-prev"); if (!e) return;
-  e.innerHTML = receiptHTML({ id: "INV261101-AB12", ts: Date.now(), branch: S.me.branch, bk: S.me.bk, by: S.me.username, byName: S.me.nama || S.me.username, member: { name: "Nama Pelanggan", phone: "08123456789" },
+  const defB = activeBranches()[0] || S.branches[0] || {};
+  e.innerHTML = receiptHTML({ id: "INV261101-AB12", ts: Date.now(), branch: S.me.bk ? S.me.branch : (defB.name || "Cabang Utama"), bk: S.me.bk || defB.key || "", by: S.me.username, byName: S.me.nama || S.me.username, member: { name: "Nama Customer", phone: "08123456789" },
     items: [{ name: "Parfum Contoh A", price: 75000, qty: 2 }, { name: "Parfum Contoh B", price: 50000, qty: 1 }], discount: 10000, total: 190000, method: "Tunai", paid: 200000, change: 10000, pointsEarned: 19, pointsUsed: 0, pointsBalance: 120 }, readRc());
 }
 async function saveRc() {
@@ -3090,16 +3379,24 @@ function promoDesc(p) {
   if (p.type === "bundle") return "Bundling: " + (p.items || []).map(i => `${i.qty}× ${nm(i.id)}`).join(" + ") + ` = ${rp(p.value)}${mult}${a}`;
   return `Potongan ${rp(p.value)}${m}${mult}${a}`;
 }
+function renderDiskonBody() {
+  const box = $("#dsc-list"); if (!box) return;
+  const q = S.discQ.trim().toLowerCase();
+  const list = S.promos.filter(p => !q || (p.name + " " + promoDesc(p)).toLowerCase().includes(q));
+  box.innerHTML = list.length ? list.map(p => `<div class="row" style="padding:12px; border:1px solid var(--line); border-radius:8px; margin-bottom:8px; gap:12px; flex-wrap:wrap">
+    <div style="min-width:0"><b>${esc(p.name)}</b> <span class="tag">${p.active === false ? "nonaktif" : "aktif"}</span>${p.auto ? ` <span class="tag">otomatis</span>` : ""}<div style="color:var(--mute); font-size:13px">${esc(promoDesc(p))}</div></div>
+    <div class="toolbar"><button class="btn sm" data-promoact="${esc(p.id)}">${p.active === false ? "Aktifkan" : "Nonaktifkan"}</button><button class="btn sm" data-editpromo="${esc(p.id)}">Edit</button><button class="btn sm del" data-delpromo="${esc(p.id)}">Hapus</button></div></div>`).join("") : `<div class="empty">${S.promos.length ? "Promo tidak ditemukan." : "Belum ada promo."}</div>`;
+}
 function rSetDiskon() {
   $("#set-content").innerHTML = `<div class="panel" style="max-width:900px">
-    <div class="row" style="margin-bottom:16px"><h3 style="margin:0">Diskon & Promo</h3><button class="btn pri" data-newpromo="1">+ Promo Baru</button></div>
-    ${S.promos.length ? S.promos.map(p => `<div class="row" style="padding:12px; border:1px solid var(--line); border-radius:8px; margin-bottom:8px; gap:12px; flex-wrap:wrap">
-      <div style="min-width:0"><b>${esc(p.name)}</b> <span class="tag">${p.active === false ? "nonaktif" : "aktif"}</span>${p.auto ? ` <span class="tag">otomatis</span>` : ""}<div style="color:var(--mute); font-size:13px">${esc(promoDesc(p))}</div></div>
-      <div class="toolbar"><button class="btn sm" data-promoact="${esc(p.id)}">${p.active === false ? "Aktifkan" : "Nonaktifkan"}</button><button class="btn sm" data-editpromo="${esc(p.id)}">Edit</button><button class="btn sm del" data-delpromo="${esc(p.id)}">Hapus</button></div></div>`).join("") : `<div class="empty">Belum ada promo.</div>`}
+    <div class="row" style="margin-bottom:16px"><h3 style="margin:0">Diskon &amp; Promo</h3><button class="btn pri" data-newpromo="1">+ Promo Baru</button></div>
+    <div class="form-group"><input type="search" id="dsc-q" placeholder="Cari nama atau detail promo..." value="${esc(S.discQ)}"></div>
+    <div id="dsc-list"></div>
     <p style="font-size:12px; color:var(--mute); margin:12px 0 0">Promo biasa muncul sebagai pilihan di keranjang (satu transaksi satu promo pilihan). Promo bertanda "otomatis" langsung berlaku begitu syaratnya terpenuhi, tanpa dipilih kasir.</p></div>`;
+  renderDiskonBody();
 }
 async function savePromos(list) {
-  try { await setDoc(doc(db, "meta", "promos"), { list }); S.promos = list; toast("Promo disimpan"); if (S.tab === "pengaturan" && S.setTab === "diskon") rSetDiskon(); }
+  try { await setDoc(doc(db, "meta", "promos"), { list }); S.promos = list; toast("Promo disimpan"); if (S.tab === "pengaturan" && S.setTab === "diskon") renderDiskonBody(); }
   catch(e) { toast("Gagal: " + errMsg(e)); }
 }
 const pmMode = t => t === "bundle" ? "bundle" : (t === "persen_produk" || t === "nominal_produk") ? "disc" : "";
@@ -3177,28 +3474,38 @@ function loyRewardDesc(r) {
   if (r.type === "free") { const p = S.products.find(x => x.id === r.pid); return `Gratis ${r.qty}× ${p ? p.name : "(produk dihapus)"}`; }
   return r.type === "persen" ? `Diskon ${r.value}%` : `Diskon ${rp(r.value)}`;
 }
-function rSetPoin() {
-  const L = S.loy, rules = L.rules || [], rewards = L.rewards || [];
-  $("#set-content").innerHTML = `<div class="panel" style="max-width:900px">
-    <div class="row" style="margin-bottom:8px; flex-wrap:wrap"><div><h3 style="margin:0">Program Poin Customer</h3><div style="color:var(--mute); font-size:13px">Poin hanya diberikan jika transaksi memilih customer.</div></div>
-      <label class="chk" style="margin:0"><input type="checkbox" id="lo-on" ${L.on ? "checked" : ""}> Program aktif</label></div>
-    <div class="hr"></div>
+function renderLoyBody() {
+  const box = $("#loy-body"); if (!box) return;
+  const L = S.loy, q = S.loyQ.trim().toLowerCase();
+  const rules = (L.rules || []).filter(r => !q || loyRuleDesc(r).toLowerCase().includes(q));
+  const rewards = (L.rewards || []).filter(r => !q || (r.name + " " + loyRewardDesc(r)).toLowerCase().includes(q));
+  box.innerHTML = `
     <div class="row" style="margin-bottom:12px"><h3 style="margin:0">Cara Mendapat Poin</h3><button class="btn pri sm" data-newrule="1">+ Aturan</button></div>
     ${rules.length ? rules.map(r => `<div class="row" style="padding:12px; border:1px solid var(--line); border-radius:8px; margin-bottom:8px; gap:12px; flex-wrap:wrap">
       <div style="min-width:0"><b>${esc(loyRuleDesc(r))}</b><div style="color:var(--mute); font-size:13px">${r.multiple === false ? "Tidak berlaku kelipatan — diberikan sekali per transaksi" : r.type === "produk" ? "Berlaku kelipatan per produk" : "Berlaku kelipatan dari total bayar (setelah diskon)"}</div></div>
-      <div class="toolbar"><button class="btn sm" data-editrule="${esc(r.id)}">Edit</button><button class="btn sm del" data-delrule="${esc(r.id)}">Hapus</button></div></div>`).join("") : `<div class="empty">Belum ada aturan. Tambahkan minimal satu aturan.</div>`}
+      <div class="toolbar"><button class="btn sm" data-editrule="${esc(r.id)}">Edit</button><button class="btn sm del" data-delrule="${esc(r.id)}">Hapus</button></div></div>`).join("") : `<div class="empty">${(L.rules || []).length ? "Aturan tidak ditemukan." : "Belum ada aturan. Tambahkan minimal satu aturan."}</div>`}
     <p style="font-size:12px; color:var(--mute); margin:8px 0 0">Beberapa aturan dijumlahkan. Contoh: belanja Rp 55.000 dengan aturan "setiap Rp 10.000 = 1 poin" mendapat 5 poin.</p>
     <div class="hr"></div>
     <div class="row" style="margin-bottom:12px"><h3 style="margin:0">Penukaran Poin</h3><button class="btn pri sm" data-newreward="1">+ Hadiah</button></div>
     ${rewards.length ? rewards.map(r => `<div class="row" style="padding:12px; border:1px solid var(--line); border-radius:8px; margin-bottom:8px; gap:12px; flex-wrap:wrap">
       <div style="min-width:0"><b>${esc(r.name)}</b> <span class="tag">${r.active === false ? "nonaktif" : "aktif"}</span><div style="color:var(--mute); font-size:13px">${esc(loyRewardDesc(r))} · ${r.cost} poin</div></div>
-      <div class="toolbar"><button class="btn sm" data-rewardact="${esc(r.id)}">${r.active === false ? "Aktifkan" : "Nonaktifkan"}</button><button class="btn sm" data-editreward="${esc(r.id)}">Edit</button><button class="btn sm del" data-delreward="${esc(r.id)}">Hapus</button></div></div>`).join("") : `<div class="empty">Belum ada hadiah penukaran.</div>`}
-    <p style="font-size:12px; color:var(--mute); margin:8px 0 0">Di kasir, setelah memilih customer, kasir bisa menukar poin lewat pilihan "Tukar Poin". Satu transaksi satu penukaran.</p></div>`;
+      <div class="toolbar"><button class="btn sm" data-rewardact="${esc(r.id)}">${r.active === false ? "Aktifkan" : "Nonaktifkan"}</button><button class="btn sm" data-editreward="${esc(r.id)}">Edit</button><button class="btn sm del" data-delreward="${esc(r.id)}">Hapus</button></div></div>`).join("") : `<div class="empty">${(L.rewards || []).length ? "Hadiah tidak ditemukan." : "Belum ada hadiah penukaran."}</div>`}
+    <p style="font-size:12px; color:var(--mute); margin:8px 0 0">Di kasir, setelah memilih customer, kasir bisa menukar poin lewat pilihan "Tukar Poin". Satu transaksi satu penukaran.</p>`;
+}
+function rSetPoin(target = "#cus-poin") {
+  const L = S.loy, host = $(target) || $("#set-content"); if (!host) return;
+  host.innerHTML = `<div class="panel" style="max-width:900px">
+    <div class="row" style="margin-bottom:8px; flex-wrap:wrap"><div><h3 style="margin:0">Program Poin Customer</h3><div style="color:var(--mute); font-size:13px">Poin hanya diberikan jika transaksi memilih customer.</div></div>
+      <label class="chk" style="margin:0"><input type="checkbox" id="lo-on" ${L.on ? "checked" : ""}> Program aktif</label></div>
+    <div class="hr"></div>
+    <div class="form-group"><input type="search" id="loy-q" placeholder="Cari aturan atau hadiah poin..." value="${esc(S.loyQ)}"></div>
+    <div id="loy-body"></div></div>`;
+  renderLoyBody();
 }
 async function saveLoy(next) {
   try { await setDoc(doc(db, "meta", "loyalty"), { on: !!next.on, rules: next.rules || [], rewards: next.rewards || [] }); S.loy = { ...DEF_LOY, ...next }; toast("Pengaturan poin disimpan"); }
   catch(e) { toast("Gagal: " + errMsg(e)); }
-  if (S.tab === "pengaturan" && S.setTab === "poin") rSetPoin();
+  if (S.tab === "pelanggan" && S.cusTab === "poin") renderLoyBody();
 }
 const prodOpts = sel => S.products.map(p => `<option value="${esc(p.id)}" ${p.id === sel ? "selected" : ""}>${esc(p.name)}</option>`).join("");
 function lrSync() {
@@ -3300,7 +3607,7 @@ async function loadAllStaffPoints() {
     }));
     S.staffPtsMap = map;
   } catch(_) { S.staffPtsMap = {}; }
-  if (S.tab === "pengaturan" && S.setTab === "poin_staff") rSetPoinStaff();
+  if (S.tab === "staff" && S.staffTab === "poin") renderStaffPoinBody();
 }
 function spRuleDesc(r) {
   const once = r.multiple === false ? " (maks 1×/transaksi)" : "";
@@ -3309,11 +3616,31 @@ function spRuleDesc(r) {
   const p = S.products.find(x => x.id === r.pid);
   return `${p ? p.name : "(produk dihapus)"} · setiap ${r.every}${p && isBibit(p) ? " ml" : ""} → ${pts} poin${once}`;
 }
-function rSetPoinStaff() {
-  const SP = S.staffPoin || DEF_STAFF_POIN, rules = SP.rules || [], tgt = roundPts(SP.target || 0);
-  const stList = (S.staff || []).filter(u => u.role !== "admin" && u.active !== false);
+function renderStaffPoinBody() {
+  const box = $("#sp-body"); if (!box) return;
+  const SP = S.staffPoin || DEF_STAFF_POIN, tgt = roundPts(SP.target || 0), q = S.spQ.trim().toLowerCase();
+  const rules = (SP.rules || []).filter(r => !q || spRuleDesc(r).toLowerCase().includes(q));
+  const stList = (S.staff || []).filter(u => u.role !== "admin" && u.active !== false)
+    .filter(u => !q || ((u.nama || "") + " " + u.username + " " + (u.branches || []).map(brName).join(" ")).toLowerCase().includes(q));
   const monthLabel = new Date().toLocaleDateString("id-ID", { month: "long", year: "numeric" });
-  $("#set-content").innerHTML = `<div class="panel" style="max-width:900px">
+  box.innerHTML = `
+    <div class="row" style="margin-bottom:12px"><h3 style="margin:0">Aturan Poin Staff</h3><button class="btn pri sm" data-newsprule="1">+ Aturan</button></div>
+    ${rules.length ? rules.map(r => `<div class="row" style="padding:12px; border:1px solid var(--line); border-radius:8px; margin-bottom:8px; gap:12px; flex-wrap:wrap">
+      <div style="min-width:0"><b>${esc(spRuleDesc(r))}</b><div style="color:var(--mute); font-size:13px">${r.type === "kategori" ? "Berdasarkan kategori produk" : "Berdasarkan produk tertentu"} · ${r.multiple === false ? "Sekali per transaksi" : "Berlaku kelipatan"}</div></div>
+      <div class="toolbar"><button class="btn sm" data-editsprule="${esc(r.id)}">Edit</button><button class="btn sm del" data-delsprule="${esc(r.id)}">Hapus</button></div>
+    </div>`).join("") : `<div class="empty">${(SP.rules || []).length ? "Aturan tidak ditemukan." : "Belum ada aturan poin staff. Tambahkan aturan produk atau kategori."}</div>`}
+    <div class="hr"></div>
+    <h3 style="margin:0 0 10px">Perolehan Poin Bulan Ini (${esc(monthLabel)})</h3>
+    <div class="wrap"><table><thead><tr><th>Staff</th><th>Cabang</th><th class="n">Total Poin</th><th class="n">Target</th></tr></thead><tbody>
+      ${!S.staffPtsMap ? `<tr><td colspan="4" class="empty">Memuat…</td></tr>` : stList.length ? stList.map(u => {
+        const p = roundPts(S.staffPtsMap[u.username] || 0);
+        return `<tr><td><b>${esc(u.nama || u.username)}</b><br><small style="color:var(--mute)">${esc(u.username)}</small></td><td>${(u.branches || []).map(brName).join(", ") || "-"}</td><td class="n"><b>${p}</b></td><td class="n">${tgt > 0 ? tgt : "-"}</td></tr>`;
+      }).join("") : `<tr><td colspan="4" class="empty">${(S.staff || []).some(u => u.role !== "admin" && u.active !== false) ? "Staff tidak ditemukan." : "Belum ada akun staff aktif."}</td></tr>`}
+    </tbody></table></div>`;
+}
+function rSetPoinStaff() {
+  const SP = S.staffPoin || DEF_STAFF_POIN, tgt = roundPts(SP.target || 0);
+  $("#staff-content").innerHTML = `<div class="panel" style="max-width:960px">
     <div class="row" style="margin-bottom:8px; flex-wrap:wrap">
       <div><h3 style="margin:0">Program Poin Staff</h3><div style="color:var(--mute); font-size:13px">Total poin staff dihitung otomatis dari penjualan dan direset setiap awal bulan.</div></div>
       <label class="chk" style="margin:0"><input type="checkbox" id="sp-on" ${SP.on !== false ? "checked" : ""}> Program aktif</label>
@@ -3324,20 +3651,10 @@ function rSetPoinStaff() {
       <div style="flex:none"><button class="btn pri" id="sp-save-target">Simpan Target</button></div>
     </div>
     <div class="hr"></div>
-    <div class="row" style="margin-bottom:12px"><h3 style="margin:0">Aturan Poin Staff</h3><button class="btn pri sm" data-newsprule="1">+ Aturan</button></div>
-    ${rules.length ? rules.map(r => `<div class="row" style="padding:12px; border:1px solid var(--line); border-radius:8px; margin-bottom:8px; gap:12px; flex-wrap:wrap">
-      <div style="min-width:0"><b>${esc(spRuleDesc(r))}</b><div style="color:var(--mute); font-size:13px">${r.type === "kategori" ? "Berdasarkan kategori produk" : "Berdasarkan produk tertentu"} · ${r.multiple === false ? "Sekali per transaksi" : "Berlaku kelipatan"}</div></div>
-      <div class="toolbar"><button class="btn sm" data-editsprule="${esc(r.id)}">Edit</button><button class="btn sm del" data-delsprule="${esc(r.id)}">Hapus</button></div>
-    </div>`).join("") : `<div class="empty">Belum ada aturan poin staff. Tambahkan aturan produk atau kategori.</div>`}
-    <div class="hr"></div>
-    <h3 style="margin:0 0 10px">Perolehan Poin Bulan Ini (${esc(monthLabel)})</h3>
-    <div class="wrap"><table><thead><tr><th>Staff</th><th>Cabang</th><th class="n">Total Poin</th><th class="n">Target</th></tr></thead><tbody>
-      ${!S.staffPtsMap ? `<tr><td colspan="4" class="empty">Memuat…</td></tr>` : stList.length ? stList.map(u => {
-        const p = roundPts(S.staffPtsMap[u.username] || 0);
-        return `<tr><td><b>${esc(u.nama || u.username)}</b><br><small style="color:var(--mute)">${esc(u.username)}</small></td><td>${(u.branches || []).map(brName).join(", ") || "-"}</td><td class="n"><b>${p}</b></td><td class="n">${tgt > 0 ? tgt : "-"}</td></tr>`;
-      }).join("") : `<tr><td colspan="4" class="empty">Belum ada akun staff aktif.</td></tr>`}
-    </tbody></table></div>
+    <div class="form-group"><input type="search" id="sp-q" placeholder="Cari aturan poin atau nama staff..." value="${esc(S.spQ)}"></div>
+    <div id="sp-body"></div>
   </div>`;
+  renderStaffPoinBody();
   if (!S.staffPtsMap) loadAllStaffPoints();
 }
 async function saveStaffPoin(next) {
@@ -3348,7 +3665,7 @@ async function saveStaffPoin(next) {
     loadMyStaffPoints();
     if (S.admin) loadAllStaffPoints();
   } catch(e) { toast("Gagal: " + errMsg(e)); }
-  if (S.tab === "pengaturan" && S.setTab === "poin_staff") rSetPoinStaff();
+  if (S.tab === "staff" && S.staffTab === "poin") renderStaffPoinBody();
 }
 function spSync() {
   const t = $("#spr-type").value;
@@ -3379,6 +3696,94 @@ function saveSpRule(id) {
   const rules = S.staffPoin.rules || [];
   saveStaffPoin({ ...S.staffPoin, rules: id ? rules.map(x => x.id === id ? nr : x) : [...rules, nr] });
   $("#dlg").close();
+}
+
+// ---------- Performa Staff ----------
+function getPerfRange() {
+  if (S.perf.range === "kustom") {
+    let f = S.perf.from || dkey(Date.now()), t = S.perf.to || f;
+    if (f > t) [f, t] = [t, f];
+    const pd = (v, add = 0) => { const [a, b, c] = String(v).split("-").map(Number); return new Date(a, b - 1, c + add).getTime(); };
+    return [pd(f), pd(t, 1)];
+  }
+  return getRange(S.perf.range || "bulan");
+}
+async function loadStaffPerf() {
+  if (!S.admin) return;
+  S.perf.daily = null;
+  if (S.tab === "staff" && S.staffTab === "performa") renderStaffPerfBody();
+  await ensureStaff();
+  const [f, t] = getPerfRange();
+  const keys = S.perf.br && S.perf.br !== "Semua" ? [S.perf.br] : S.branches.map(b => b.key);
+  try {
+    const r = await Promise.all(keys.map(k => getDocs(query(collection(db, "branches", k, "daily"), where("dayTs", ">=", ts(f)), where("dayTs", "<", ts(t))))));
+    S.perf.daily = r.flatMap((s, i) => s.docs.map(d => ({ ...d.data(), id: d.id, bk: keys[i], dayTs: d.data().dayTs.toMillis() })));
+  } catch(e) { toast("Gagal memuat performa: " + errMsg(e)); S.perf.daily = []; }
+  if (S.tab === "staff" && S.staffTab === "performa") renderStaffPerfBody();
+}
+function renderStaffPerfBody() {
+  const box = $("#perf-body"); if (!box) return;
+  if (!S.perf.daily) { box.innerHTML = `<div class="empty">Memuat…</div>`; return; }
+  const { rows, totals } = calcStaffPerformance(S.perf.daily, S.staff || [], S.staffPoin, S.products, { branchKey: S.perf.br, q: S.perf.q });
+  box.innerHTML = `
+    <div class="stats" style="margin:12px 0 18px">
+      <div class="stat"><span>Total Omset</span><b>${rp(totals.rev)}</b></div>
+      <div class="stat"><span>Total Transaksi</span><b>${totals.count}</b></div>
+      <div class="stat"><span>Produk Terjual</span><b>${totals.qty}</b></div>
+      <div class="stat"><span>Total Poin Staff</span><b>${roundPts(totals.pts)}</b></div>
+    </div>
+    <div class="wrap"><table>
+      <thead><tr><th>Staff</th><th>Role</th><th>Cabang</th><th class="n">Transaksi</th><th class="n">Produk</th><th class="n">Omset</th><th class="n">Rata-rata / Trx</th><th class="n">Poin Staff</th></tr></thead>
+      <tbody>
+        ${rows.length ? rows.map(r => `<tr>
+          <td><b>${esc(r.nama)}</b><br><small style="color:var(--mute)">${esc(r.by)}</small>${r.active === false ? ' <span class="tag">nonaktif</span>' : ""}</td>
+          <td>${r.role ? esc(roleName(r.role)) : "-"}</td>
+          <td>${r.branchKeys.length ? r.branchKeys.map(brName).join(", ") : (r.role === "admin" ? "Semua" : "-")}</td>
+          <td class="n">${r.count}</td>
+          <td class="n">${r.qty}</td>
+          <td class="n"><b>${rp(r.rev)}</b></td>
+          <td class="n">${rp(r.avg)}</td>
+          <td class="n"><b>${roundPts(r.pts)}</b></td>
+        </tr>`).join("") : `<tr><td colspan="8" class="empty">Tidak ada data performa pada filter ini.</td></tr>`}
+      </tbody>
+    </table></div>`;
+}
+function rStaffPerforma() {
+  const today = dkey(Date.now()), kus = S.perf.range === "kustom";
+  $("#staff-content").innerHTML = `<div class="panel" style="max-width:1100px">
+    <div class="hd-row">
+      <h3 style="margin:0">Performa Staff</h3>
+      <div class="trow">${ib("down", "Ekspor Excel", 'data-perfexp="1"', "btn", true)}${ib("refresh", "Refresh", 'data-perfref="1"', "btn", true)}</div>
+    </div>
+    <div class="filterbox" style="margin-top:12px">
+      <div class="form-row" style="flex-wrap:wrap">
+        <div class="form-group" style="margin:0"><label>Periode</label><select id="perf-range">${RANGES.map(([k, l]) => `<option value="${k}" ${S.perf.range === k ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
+        <div class="form-group" style="margin:0"><label>Cabang</label><select id="perf-br"><option value="Semua">Semua Cabang</option>${S.branches.map(b => `<option value="${esc(b.key)}" ${S.perf.br === b.key ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select></div>
+        <div class="form-group" style="margin:0"><label>Cari Staff</label><input type="search" id="perf-q" placeholder="Nama atau username..." value="${esc(S.perf.q)}"></div>
+      </div>
+      <div id="perf-kustom" class="form-row" style="display:${kus ? "flex" : "none"}; margin-top:10px">
+        <div class="form-group" style="margin:0"><label>Dari</label><input type="date" id="perf-from" value="${esc(S.perf.from || today)}" max="${today}"></div>
+        <div class="form-group" style="margin:0"><label>Sampai</label><input type="date" id="perf-to" value="${esc(S.perf.to || today)}" max="${today}"></div>
+      </div>
+    </div>
+    <div id="perf-body"></div>
+  </div>`;
+  if (!S.perf.daily) loadStaffPerf(); else renderStaffPerfBody();
+}
+async function exportStaffPerforma() {
+  if (!S.perf.daily) return toast("Data performa belum dimuat");
+  const { rows } = calcStaffPerformance(S.perf.daily, S.staff || [], S.staffPoin, S.products, { branchKey: S.perf.br, q: S.perf.q });
+  if (!rows.length) return toast("Tidak ada data performa untuk diekspor");
+  try {
+    const X = await xl(), wb = X.utils.book_new(), [f, t] = getPerfRange();
+    addSheet(X, wb, "Performa Staff", rows.map(r => ({
+      Username: r.by, Nama: r.nama, Role: r.role ? roleName(r.role) : "-",
+      Cabang: r.branchKeys.length ? r.branchKeys.map(brName).join(", ") : (r.role === "admin" ? "Semua" : "-"),
+      Transaksi: r.count, "Produk Terjual": r.qty, Omset: r.rev, "Rata-rata per Transaksi": r.avg, "Poin Staff": roundPts(r.pts)
+    })), { Username: "", Nama: "", Role: "", Cabang: "", Transaksi: 0, "Produk Terjual": 0, Omset: 0, "Rata-rata per Transaksi": 0, "Poin Staff": 0 });
+    X.writeFile(wb, `performa-staff-${dkey(f)}_${dkey(t - 864e5)}.xlsx`);
+    toast("Performa staff diekspor");
+  } catch(e) { toast("Gagal ekspor: " + errMsg(e)); }
 }
 
 function rSetProfil() {
@@ -3485,24 +3890,69 @@ const KAT = { penjualan: "Penjualan", penyesuaian: "Penyesuaian", opname: "Stok 
 const KATSTYLE = { penjualan: "background:#dbeafe; color:#1e40af", penyesuaian: "", opname: "background:#fef3c7; color:#92400e" };
 const katOf = x => x.cat || "penyesuaian";
 const SRC = { manual: "", massal: "massal", migrasi: "migrasi" };
-function stkInit() { if (!S.stk.from) { S.stk.from = dkey(Date.now() - 29 * 864e5); S.stk.to = dkey(Date.now()); } if (!S.all) S.stk.br = S.me.bk; }
+function stkInit() { if (!S.stk.from) { S.stk.from = dkey(Date.now() - 29 * 864e5); S.stk.to = dkey(Date.now()); } if (!S.all) { S.stk.br = S.me.bk; S.stk.pBr = S.me.bk; } }
+function stkProdFiltered() {
+  const q = (S.stk.q || "").trim().toLowerCase(), cat = S.stk.cat || "Semua";
+  return S.products.filter(p => (cat === "Semua" || (cat === "Tanpa Kategori" ? !p.category : p.category === cat)) && (!q || (p.name + " " + (p.sku || "") + " " + (p.category || "")).toLowerCase().includes(q)));
+}
+function renderStkProdBody() {
+  const tb = $("#skp-body"), pg = $("#skp-pager"), th = $("#skp-stkh"); if (!tb) return;
+  const brs = stkBrs(), pBr = S.all ? (S.stk.pBr && brs.some(b => b.key === S.stk.pBr) ? S.stk.pBr : "Semua") : S.me.bk;
+  if (th) th.textContent = pBr !== "Semua" && brs.length > 1 ? `Stok (${brName(pBr)})` : "Stok";
+  const list = stkProdFiltered(), { items, pager } = paginate(list, "sprod_stk");
+  const singleBr = pBr !== "Semua" ? pBr : (!S.all ? S.me.bk : (brs.length === 1 ? brs[0].key : ""));
+  const fmtOne = (p, bk) => {
+    const v = stockOf(p, bk), unit = isBibit(p) ? " ml" : "";
+    return v < 0 ? `<span class="tag bad">${v}${unit}</span>` : `<b>${v}${unit}</b>`;
+  };
+  const stockCell = p => singleBr
+    ? fmtOne(p, singleBr)
+    : brs.map(b => {
+        const v = stockOf(p, b.key), unit = isBibit(p) ? " ml" : "";
+        return `<div style="white-space:nowrap">${esc(brShort(b))}: ${v < 0 ? `<span class="tag bad">${v}${unit}</span>` : `<b>${v}${unit}</b>`}</div>`;
+      }).join("");
+  tb.innerHTML = items.length ? items.map(p => `<tr>
+    <td><div style="display:flex; align-items:center; gap:10px">${p.image ? `<img class="prod-thumb" src="${esc(p.image)}" alt="">` : ""}<div><b>${esc(p.name)}</b>${p.sku ? `<br><small style="color:var(--mute)">${esc(p.sku)}</small>` : ""}${isBibit(p) ? `<br><span class="tag">bibit</span>` : ""}</div></div></td>
+    <td>${esc(p.category || "-")}</td>
+    <td style="font-size:13px">${stockCell(p)}</td></tr>`).join("") : `<tr><td colspan="3" class="empty">Tidak ada produk pada filter ini.</td></tr>`;
+  if (pg) pg.innerHTML = pager;
+}
 function vStok() {
   stkInit();
-  const st = S.stk, adm = can("stok_kelola");
+  const st = S.stk, adm = can("stok_kelola"), brs = stkBrs(), sub = st.sub === "riwayat" ? "riwayat" : "produk";
   const nLeg = S.admin ? S.products.filter(p => typeof p.stock === "number").length : 0;
+  const fl = ["Semua", ...S.cats.map(c => c.id), "Tanpa Kategori"];
+  const actionsHtml = `<div class="trow" style="margin-bottom:14px">
+    ${ib("plus", "Stok Masuk", 'data-stkadd="in"', "btn pri", true)}${ib("minus", "Stok Keluar", 'data-stkadd="out"', "btn", true)}${ib("clip", "Opname", 'data-opname="1"', "btn", true)}
+    ${adm ? ib("down", "Ekspor", 'data-stkexp="1"', "btn", true) : ""}
+  </div>`;
+  if (sub === "produk") {
+    $("#view").innerHTML = `
+      <div class="panel">
+        <h2>List Produk${S.all ? "" : " — " + esc(S.me.branch)}</h2>
+        ${actionsHtml}
+        <div class="pf-bar">
+          <input type="search" id="skp-q" placeholder="Cari nama, SKU, atau kategori..." value="${esc(st.q)}">
+          ${S.all && brs.length > 1 ? `<select id="skp-br" style="width:auto; min-width:170px"><option value="Semua" ${st.pBr === "Semua" ? "selected" : ""}>Semua Cabang</option>${brs.map(b => `<option value="${esc(b.key)}" ${st.pBr === b.key ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select>` : ""}
+        </div>
+        <div class="chips" style="margin-top:0">${fl.map(c => `<button class="chip" data-skpcat="${esc(c)}" aria-pressed="${st.cat === c}">${esc(c)}</button>`).join("")}</div>
+        <div class="wrap"><table><thead><tr><th>Produk</th><th>Kategori</th><th id="skp-stkh">Stok</th></tr></thead><tbody id="skp-body"></tbody></table></div>
+        <div id="skp-pager"></div>
+      </div>`;
+    renderStkProdBody();
+    return;
+  }
   $("#view").innerHTML = `
     <div class="panel">
-      <h2>Riwayat Stok ${S.all ? "" : "— " + esc(S.me.branch)}</h2>
-      <div class="trow" style="margin-bottom:14px">
-        ${ib("plus", "Stok Masuk", 'data-stkadd="in"', "btn pri", true)}${ib("minus", "Stok Keluar", 'data-stkadd="out"', "btn", true)}${ib("clip", "Opname", 'data-opname="1"', "btn", true)}
-        ${adm ? ib("down", "Ekspor", 'data-stkexp="1"', "btn", true) : ""}
-      </div>
+      <h2>Riwayat Stok${S.all ? "" : " — " + esc(S.me.branch)}</h2>
+      ${actionsHtml}
       ${nLeg ? `<div class="filterbox" style="border-color:var(--warn)"><b>${nLeg} produk masih memakai stok lama (belum dipisah per cabang).</b>
         <div style="color:var(--mute); margin:4px 0 10px">Migrasikan sekali agar stok lama masuk ke salah satu cabang.</div><button class="btn pri sm" data-stkmig="1">Migrasikan stok lama</button></div>` : ""}
       <div class="fbar">
         <button class="fbtn" data-stkfilter="1">⚙ Filter${stkFilterCount() ? ` <span class="cnt">${stkFilterCount()}</span>` : ""}</button>
         <span style="color:var(--mute); font-size:13px">📅 ${esc(fmtD(st.from))} – ${esc(fmtD(st.to))}</span>
       </div>
+      <div class="form-group" style="margin-top:4px"><input type="search" id="sk-q" placeholder="Cari produk, SKU, user, atau catatan..." value="${esc(st.prod)}"></div>
       <div id="sk-sum" style="color:var(--mute); margin-bottom:8px"></div>
       <div class="wrap"><table><thead><tr><th>Waktu</th>${S.all ? "<th>Cabang</th>" : ""}<th>Produk</th><th>Kategori</th><th>Jenis</th><th class="n">Jumlah</th><th class="n">Stok</th><th>Oleh</th><th>Catatan</th></tr></thead><tbody id="sk-body"></tbody></table></div><div id="sk-pager"></div>
     </div>`;
@@ -3516,7 +3966,7 @@ function openStkFilter() {
     <div class="form-row"><div class="form-group"><label>Dari tanggal</label><input type="date" id="sx-from" value="${esc(st.from)}" max="${today}"></div>
     <div class="form-group"><label>Sampai tanggal</label><input type="date" id="sx-to" value="${esc(st.to)}" max="${today}"></div></div>
     ${S.all ? `<div class="form-group"><label>Cabang</label><select id="sx-br"><option value="Semua">Semua Cabang</option>${S.branches.map(b => `<option value="${esc(b.key)}" ${st.br === b.key ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select></div>` : ""}
-    <div class="form-group"><label>Produk</label><input id="sx-prod" list="sx-pl" placeholder="Nama / SKU..." value="${esc(st.prod)}"><datalist id="sx-pl">${S.products.map(p => `<option value="${esc(p.name)}">`).join("")}</datalist></div>
+    <div class="form-group"><label>Produk</label><input type="search" id="sx-prod" list="sx-pl" placeholder="Nama / SKU..." value="${esc(st.prod)}"><datalist id="sx-pl">${S.products.map(p => `<option value="${esc(p.name)}">`).join("")}</datalist></div>
     <div class="form-row"><div class="form-group"><label>Jenis</label><select id="sx-type"><option value="">Semua</option><option value="in" ${st.type === "in" ? "selected" : ""}>Masuk</option><option value="out" ${st.type === "out" ? "selected" : ""}>Keluar</option></select></div>
     <div class="form-group"><label>Kategori</label><select id="sx-kat"><option value="">Semua</option>${Object.entries(KAT).map(([k, l]) => `<option value="${k}" ${st.kat === k ? "selected" : ""}>${l}</option>`).join("")}</select></div></div>
     <div class="dlg-actions"><button class="btn" id="sx-reset">Reset</button><button class="btn pri" id="sx-apply">Terapkan</button></div>`);
@@ -3548,7 +3998,7 @@ async function loadStock() {
 }
 function stkFiltered() {
   const st = S.stk, q = st.prod.trim().toLowerCase();
-  return (st.logs || []).filter(x => (!st.type || x.type === st.type) && (!st.kat || katOf(x) === st.kat) && (!q || (String(x.pname) + " " + (x.sku || "")).toLowerCase().includes(q)));
+  return (st.logs || []).filter(x => (!st.type || x.type === st.type) && (!st.kat || katOf(x) === st.kat) && (!q || (String(x.pname) + " " + (x.sku || "") + " " + (x.by || "") + " " + (x.note || "")).toLowerCase().includes(q)));
 }
 function renderStkBody() {
   const body = $("#sk-body"); if (!body) return;
@@ -3587,10 +4037,11 @@ async function applyStock(entries, src = "manual") {
 function openStockForm(type) {
   const brs = stkBrs(); if (!brs.length) return toast("Tidak ada cabang aktif");
   S.stk.ft = type; S.stk.fq = {};
+  const defBk = (S.stk.br && S.stk.br !== "Semua" ? S.stk.br : "") || (S.stk.pBr && S.stk.pBr !== "Semua" ? S.stk.pBr : "") || S.me.bk || (brs[0] && brs[0].key) || "";
   modal(`<h2>Ubah Stok</h2>
     <div class="seg" style="margin-bottom:14px"><button data-sft="in" aria-pressed="${type === "in"}">＋ Masuk</button><button data-sft="out" aria-pressed="${type === "out"}">－ Keluar</button></div>
-    <div class="form-group"><label>Cabang</label><select id="sf-br" ${brs.length < 2 ? "disabled" : ""}>${brs.map(b => `<option value="${esc(b.key)}" ${b.key === S.me.bk ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select></div>
-    <div class="form-group"><label>Produk & jumlah <span id="sf-cnt" style="font-weight:400"></span></label><input id="sf-q" placeholder="Cari nama / SKU..." autocomplete="off">
+    <div class="form-group"><label>Cabang</label><select id="sf-br" ${brs.length < 2 ? "disabled" : ""}>${brs.map(b => `<option value="${esc(b.key)}" ${b.key === defBk ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select></div>
+    <div class="form-group"><label>Produk & jumlah <span id="sf-cnt" style="font-weight:400"></span></label><input type="search" id="sf-q" placeholder="Cari nama / SKU..." autocomplete="off">
       <div id="sf-list" class="wrap" style="max-height:42vh; overflow-y:auto; margin-top:6px"></div></div>
     <div class="form-group"><label>Catatan (opsional, berlaku untuk semua produk)</label><input id="sf-note" maxlength="120" placeholder="mis. Restock supplier / rusak"></div>
     <div class="dlg-actions"><button class="btn" data-close="1">Batal</button><button class="btn pri" id="sf-go">Simpan</button></div>`, true);
@@ -3609,7 +4060,7 @@ async function saveStockForm() {
   const ents = Object.entries(S.stk.fq).filter(([, v]) => v > 0).map(([id, v]) => ({ p: S.products.find(x => x.id === id), bk, type: S.stk.ft, qty: v, note })).filter(e => e.p);
   if (!ents.length) return toast("Isi jumlah minimal satu produk");
   const btn = $("#sf-go"); btn.disabled = true;
-  try { await applyStock(ents); $("#dlg").close(); toast(ents.length + " produk diperbarui"); if (S.tab === "stok") loadStock(); }
+  try { await applyStock(ents); $("#dlg").close(); toast(ents.length + " produk diperbarui"); if (S.tab === "stok") { renderStkProdBody(); loadStock(); } }
   catch (e) { toast("Gagal: " + errMsg(e)); btn.disabled = false; }
 }
 function openMigrate() {
@@ -3625,6 +4076,20 @@ async function runMigrate() {
     const zero = S.products.filter(p => p.stock === 0); const b = writeBatch(db); zero.forEach(p => b.update(getDoc("products", p.id), { stock: deleteField() })); if (zero.length) await b.commit();
     $("#dlg").close(); toast("Migrasi selesai"); loadStock();
   } catch (e) { toast("Gagal: " + errMsg(e)); btn.disabled = false; }
+}
+async function exportStockProducts() {
+  const list = stkProdFiltered(); if (!list.length) return toast("Tidak ada produk untuk diekspor");
+  try {
+    const X = await xl(), wb = X.utils.book_new(), brs = stkBrs(), pBr = S.all ? (S.stk.pBr && brs.some(b => b.key === S.stk.pBr) ? S.stk.pBr : "Semua") : S.me.bk;
+    const rows = list.map(p => {
+      const o = { SKU: p.sku || "", Produk: p.name, Kategori: p.category || "", Satuan: isBibit(p) ? "ml" : "pcs" };
+      if (pBr !== "Semua") o["Stok (" + brName(pBr) + ")"] = stockOf(p, pBr);
+      else brs.forEach(b => { o["Stok " + brShort(b)] = stockOf(p, b.key); });
+      return o;
+    });
+    addSheet(X, wb, "Stok Produk", rows, { SKU: "", Produk: "", Kategori: "", Satuan: "" });
+    X.writeFile(wb, `stok-produk-${dkey(Date.now())}.xlsx`); toast(list.length + " produk diekspor");
+  } catch (e) { toast("Gagal ekspor: " + errMsg(e)); }
 }
 async function exportStock() {
   const list = stkFiltered(); if (!list.length) return toast("Tidak ada riwayat untuk diekspor");
@@ -3660,7 +4125,7 @@ function vOpname() {
       <div class="filterbox"><div class="form-row" style="flex-wrap:wrap">
         ${S.all && brs.length > 1 ? `<div class="form-group" style="margin:0"><label>Cabang</label><select id="op-br">${brs.map(b => `<option value="${esc(b.key)}" ${b.key === bk ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select></div>` : ""}
         <div class="form-group" style="margin:0"><label>Kategori</label><select id="op-cat">${["Semua", ...S.cats.map(c => c.id), "Tanpa Kategori"].map(c => `<option value="${esc(c)}" ${OP.cat === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></div>
-        <div class="form-group" style="margin:0"><label>Cari produk</label><input id="op-q" placeholder="Nama / SKU..." value="${esc(OP.q)}"></div>
+        <div class="form-group" style="margin:0"><label>Cari produk</label><input type="search" id="op-q" placeholder="Nama / SKU..." value="${esc(OP.q)}"></div>
         <div class="form-group" style="margin:0"><label>Catatan (opsional)</label><input id="op-n" maxlength="120" placeholder="mis. Opname akhir bulan" value="${esc(OP.note)}"></div></div></div>
       <div id="op-sum" class="stats"></div>
       <div class="wrap"><table><thead><tr><th>Produk</th><th class="n">Stok Sistem</th><th style="width:150px">Stok Real <small>(bibit: gram)</small></th><th class="n">Selisih</th></tr></thead><tbody id="op-body"></tbody></table></div>
@@ -3728,6 +4193,7 @@ function vCash() {
         <button class="fbtn" data-cashfilter="1">⚙ Filter${cashFilterCount() ? ` <span class="cnt">${cashFilterCount()}</span>` : ""}</button>
         <span style="color:var(--mute); font-size:13px">📅 ${esc(fmtD(cs.from))} – ${esc(fmtD(cs.to))}</span>
       </div>
+      <div class="form-group" style="margin-top:4px"><input type="search" id="cs-q" placeholder="Cari catatan, kategori, cabang, atau user..." value="${esc(cs.q)}"></div>
       <div id="cs-sum" style="color:var(--mute); margin-bottom:8px"></div>
       <div class="wrap"><table><thead><tr><th>Waktu</th>${S.all ? "<th>Cabang</th>" : ""}<th>Kategori</th><th>Jenis</th><th class="n">Nominal</th><th class="n">Saldo</th><th>Oleh</th><th>Catatan</th></tr></thead><tbody id="cs-body"></tbody></table></div><div id="cs-pager"></div>
     </div>`;
@@ -3775,8 +4241,8 @@ async function loadCash() {
   if (S.tab === "cash") view();
 }
 function cashFiltered() {
-  const cs = S.cash;
-  return (cs.logs || []).filter(x => (!cs.type || x.type === cs.type) && (!cs.kat || cKatOf(x) === cs.kat));
+  const cs = S.cash, q = (cs.q || "").trim().toLowerCase();
+  return (cs.logs || []).filter(x => (!cs.type || x.type === cs.type) && (!cs.kat || cKatOf(x) === cs.kat) && (!q || (String(x.note || "") + " " + brName(x.bk) + " " + uName(x.by) + " " + (x.by || "") + " " + (CKAT[cKatOf(x)] || "")).toLowerCase().includes(q)));
 }
 function renderCashBody() {
   const body = $("#cs-body"); if (!body) return;
@@ -3797,7 +4263,7 @@ function renderCashBody() {
 function openCashForm(type) {
   const brs = stkBrs(); if (!brs.length) return toast("Tidak ada cabang aktif");
   S.cash.ft = type;
-  const defBk = S.me.bk;
+  const defBk = (S.cash.br && S.cash.br !== "Semua" ? S.cash.br : "") || S.me.bk || (brs[0] && brs[0].key) || "";
   modal(`<h2>Cash Masuk / Keluar</h2>
     <div class="seg" style="margin-bottom:14px"><button data-cft="in" aria-pressed="${type === "in"}">＋ Cash Masuk</button><button data-cft="out" aria-pressed="${type === "out"}">－ Cash Keluar</button></div>
     <div class="form-group"><label>Cabang</label><select id="cf-br" ${brs.length < 2 ? "disabled" : ""}>${brs.map(b => `<option value="${esc(b.key)}" ${b.key === defBk ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select>
@@ -3980,14 +4446,23 @@ initPwaLock();
 // EVENTS
 // ==========================================
 document.addEventListener("click", e => {
+  if (S.navOpen && isFloatingNav() && !e.target.closest("#nav")) { S.navOpen = ""; nav(); }
   const t = e.target.closest("button, tr");
   if (!t) return;
   const d = t.dataset;
 
   if (t.id === "side-tg") toggleSide();
   else if (d.pg) { S.pg[d.pg] = +d.to; PG_RENDER[d.pg](); }
-  else if (d.tab) go(d.tab);
-  else if (d.settab) { S.setTab = d.settab; view(); if (d.settab === "staff") loadStaff(); }
+  else if (d.subtab && d.parent) goSub(d.parent, d.subtab);
+  else if (d.tab) {
+    const subs = subTabsFor(d.tab);
+    if (subs.length && S.tab === d.tab) { S.navOpen = S.navOpen === d.tab ? "" : d.tab; nav(); }
+    else go(d.tab, { openDrop: subs.length > 0 });
+  }
+  else if (d.prodtab) { S.prodTab = d.prodtab; view(); }
+  else if (d.skpcat) { S.stk.cat = d.skpcat; S.pg.sprod_stk = 1; vStok(); }
+  else if (d.perfref) loadStaffPerf();
+  else if (d.perfexp) exportStaffPerforma();
   else if (d.openrange) openRangePop();
   else if (d.openfilter) openFilterPop();
   else if (d.pickrange) pickRange(d.pickrange);
@@ -4019,7 +4494,7 @@ document.addEventListener("click", e => {
   else if (d.rcedit) openRcInfo(d.rcedit);
   else if (t.id === "rcc-save") saveRcInfo(d.cid);
   else if (d.refresh) loadData();
-  else if (d.expview) (S.tab === "laporan" ? exportLaporan() : exportRiwayat());
+  else if (d.expview) (isRiwayat() ? exportRiwayat() : exportLaporan());
   else if (d.cartpop) openCartPop();
   else if (d.stkadd) openStockForm(d.stkadd);
   else if (d.sft) { S.stk.ft = d.sft; document.querySelectorAll("[data-sft]").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.sft === d.sft))); }
@@ -4027,7 +4502,7 @@ document.addEventListener("click", e => {
   else if (t.id === "op-save") saveOpname();
   else if (d.opclr) { const bk = opBk(); Object.keys(OP.vals).filter(k => k.startsWith(bk + "|")).forEach(k => delete OP.vals[k]); renderOpBody(); }
   else if (d.opname) go("opname");
-  else if (d.stkexp) exportStock();
+  else if (d.stkexp) (S.stk.sub === "produk" ? exportStockProducts() : exportStock());
   else if (d.stkmig) openMigrate();
   else if (t.id === "mg-go") runMigrate();
   else if (d.cashadd) openCashForm(d.cashadd);
@@ -4137,9 +4612,10 @@ document.addEventListener("click", e => {
   else if (t.id === "rc-reset") { S.receipt = { ...DEF_RECEIPT }; rSetStruk(); toast("Dikembalikan ke default (klik Simpan untuk menerapkan)"); }
 
   // Nota & cabang login
-  else if (d.shownota) { const s = S.salesMap[d.shownota]; if (s) showNota(s, can("riwayat_batal") && S.tab === "riwayat", S.admin && S.tab === "riwayat"); }
+  else if (d.shownota) { const s = S.salesMap[d.shownota]; if (s) showNota(s, can("riwayat_batal") && isRiwayat(), S.admin && isRiwayat()); }
   else if (d.wa) sendWA(S.cur);
   else if (d.print) printNota(S.cur);
+  else if (d.brall) startApp(S.pick.me, S.pick.fullOpt);
   else if (d.br) startApp(S.pick.me, S.pick.list[+d.br]);
   else if (t.id === "br-out") doLogout();
 });
@@ -4157,9 +4633,11 @@ document.addEventListener("input", e => {
   else if (id === "es-disc") { ES.disc = +el.value || 0; esSum(); }
   else if (id === "es-paid") { ES.paid = +el.value || 0; esSum(); }
   else if (id === "es-method") { ES.method = el.value; esSum(); }
-  else if (id === "sk-prod") { S.stk.prod = el.value; S.pg.slog = 1; renderStkBody(); }
+  else if (id === "skp-q") { S.stk.q = el.value; S.pg.sprod_stk = 1; renderStkProdBody(); }
+  else if (id === "sk-q" || id === "sk-prod") { S.stk.prod = el.value; S.pg.slog = 1; renderStkBody(); }
   else if (id === "sk-type") { S.stk.type = el.value; S.pg.slog = 1; renderStkBody(); }
   else if (id === "sk-kat") { S.stk.kat = el.value; S.pg.slog = 1; renderStkBody(); }
+  else if (id === "cs-q") { S.cash.q = el.value; S.pg.clog = 1; renderCashBody(); }
   else if (el.dataset.sfq) { S.stk.fq[el.dataset.sfq] = Math.round(+el.value) || 0; cntSf(); }
   else if (id === "sf-q" || id === "sf-br") fillSf();
   else if (el.dataset.opv) { OP.vals[opBk() + "|" + el.dataset.opv] = el.value; updOp(); }
@@ -4187,16 +4665,44 @@ document.addEventListener("input", e => {
   else if (id === "hf-from") { S.hf.from = el.value; S.pg.hist = 1; renderHist(); }
   else if (id === "hf-to") { S.hf.to = el.value; S.pg.hist = 1; renderHist(); }
   else if (id === "hf-prod") { S.hf.prod = el.value; S.pg.hist = 1; renderHist(); }
+  else if (id === "rf-q") { S.fProd = el.value; renderLapSummaryBody(); }
+  else if (id === "rw-q") { S.rP = el.value; S.pg.rw = 1; renderRwBody(); }
   else if (id === "rw-k") { S.rK = el.value; S.pg.rw = 1; renderRwBody(); }
   else if (id === "rw-c") { S.rC = el.value; S.pg.rw = 1; renderRwBody(); }
   else if (id === "rw-p") { S.rP = el.value; S.pg.rw = 1; renderRwBody(); }
+  else if (id === "loy-q") { S.loyQ = el.value; renderLoyBody(); }
   else if (id === "pf-q") { S.pfQ = el.value; S.pg.sprod = 1; renderProdTable(); }
+  else if (id === "kat-q") { S.katQ = el.value; renderKatBody(); }
+  else if (id === "dsc-q") { S.discQ = el.value; renderDiskonBody(); }
+  else if (id === "br-q") { S.brQ = el.value; renderCabangBody(); }
+  else if (id === "st-q") { S.staffQ = el.value; S.pg.sstaff = 1; renderStaffAkunBody(); }
+  else if (id === "sp-q") { S.spQ = el.value; renderStaffPoinBody(); }
+  else if (id === "perf-q") { S.perf.q = el.value; renderStaffPerfBody(); }
+  else if (id === "rl-q") { S.roleQ = el.value; renderStaffRoleBody(); }
   else if (id.startsWith("rc-")) updRcPrev();
 });
 document.addEventListener("focusin", e => { const el = e.target; if (el && el.dataset && el.dataset.qtyml !== undefined) setTimeout(() => { try { el.select(); } catch(_) {} }, 0); });
 document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id === "fc-name") { e.preventDefault(); $("#fc-add").click(); } });
 document.addEventListener("change", async e => {
   const cid = e.target.id;
+  if (e.target.classList && e.target.classList.contains("ks-br-sel")) {
+    S.kasirBk = e.target.value;
+    document.querySelectorAll(".ks-br-sel").forEach(s => { s.value = S.kasirBk; });
+    renderGrid(); renderCart(); return;
+  }
+  if (cid === "skp-br") { S.stk.pBr = e.target.value; S.pg.sprod_stk = 1; renderStkProdBody(); return; }
+  if (cid === "perf-range") {
+    S.perf.range = e.target.value;
+    const pk = $("#perf-kustom"); if (pk) pk.style.display = S.perf.range === "kustom" ? "flex" : "none";
+    if (S.perf.range !== "kustom") loadStaffPerf();
+    return;
+  }
+  if (cid === "perf-br") { S.perf.br = e.target.value; loadStaffPerf(); return; }
+  if (cid === "perf-from" || cid === "perf-to") {
+    S.perf[cid === "perf-from" ? "from" : "to"] = e.target.value;
+    if (S.perf.from && S.perf.to && S.perf.from > S.perf.to) { if (cid === "perf-from") S.perf.to = S.perf.from; else S.perf.from = S.perf.to; }
+    loadStaffPerf(); return;
+  }
   if (cid === "pm-type") { pmSync(true); return; }
   if (cid === "pm-mult") { e.target.dataset.touched = "1"; return; }
   if (cid === "es-br") { esFillBy(null); return; }
@@ -4308,27 +4814,27 @@ async function loadMe(user) {
 async function afterAuth(user, restore) {
   showLoader("Masuk…");
   const me = await withTimeout(loadMe(user), 12000, "Gagal memuat profil akun (koneksi lambat). Coba lagi.");
-  const all = me.role === "admin" || !!(S.roles[me.role] && S.roles[me.role].perms && S.roles[me.role].perms.lengkap);
-  const list = S.branches.filter(b => b.active !== false && (all || (me.branches || []).includes(b.key)));
+  const { all, list, fullOpt, autoPick } = resolveLoginBranchSelection({
+    branches: S.branches, me, roles: S.roles, restore, savedKey: lsGet("ps_branch") || ""
+  });
   if (!list.length && !all) { await signOut(auth); throw new Error("Akun ini belum ditugaskan ke cabang. Hubungi admin."); }
   if (!list.length) { await signOut(auth); throw new Error("Belum ada cabang aktif. Hubungi admin."); }
-  const saved = lsGet("ps_branch"), pre = restore && list.find(b => b.key === saved);
-  if (pre) startApp(me, pre);
-  else if (list.length === 1) startApp(me, list[0]);
-  else showBranchPicker(me, list);
+  if (autoPick) startApp(me, autoPick);
+  else showBranchPicker(me, list, fullOpt);
 }
-function showBranchPicker(me, list) {
+function showBranchPicker(me, list, fullOpt = null) {
   animView();
   hideLoader();
   document.body.classList.add("login-mode");
   $("#main-header").style.display = "none";
-  S.pick = { me, list };
+  S.pick = { me, list, fullOpt };
   $("#view").innerHTML = `
     <div style="max-width:380px; margin:10vh auto; text-align:center">
       <h1 style="font-weight:800; font-size:28px; margin-bottom:4px; letter-spacing:-1px">PARFUM SARJANA</h1>
-      <p style="color:var(--mute); margin-bottom:24px">Halo, ${esc(me.nama || me.username)}. Pilih cabang tempat Anda bertugas.</p>
+      <p style="color:var(--mute); margin-bottom:24px">Halo, ${esc(me.nama || me.username)}. Pilih ${fullOpt ? "akses atau cabang tempat Anda bertugas" : "cabang tempat Anda bertugas"}.</p>
       <div class="panel" style="display:grid; gap:10px">
-        ${list.map((b, i) => `<button class="btn pri" data-br="${i}" style="padding:14px">${esc(b.name)}</button>`).join("")}
+        ${fullOpt ? `<button class="btn pri" data-brall="1" style="padding:14px">Akses Penuh (Semua Cabang)</button>` : ""}
+        ${list.map((b, i) => `<button class="btn ${fullOpt ? "" : "pri"}" data-br="${i}" style="padding:14px">${esc(b.name)}</button>`).join("")}
         <button class="btn" id="br-out">Keluar</button>
       </div>
     </div>`;
@@ -4346,16 +4852,19 @@ async function startApp(me, br) {
     $("#main-header").style.display = "flex";
     document.body.classList.toggle("side-min", (lsGet("ps_side") || (innerWidth < 1100 ? "min" : "max")) === "min");
     applyLogo();
-    lsSet("ps_branch", br.key);
-    S.me = { ...me, branch: br.name, bk: br.key }; S.admin = me.role === "admin";
+    const isFull = !!(br && (br.full || br.key === "__all__"));
+    lsSet("ps_branch", isFull ? "__all__" : br.key);
+    S.fullAccess = isFull;
+    S.kasirBk = isFull ? "" : br.key;
+    S.me = { ...me, branch: isFull ? "Akses Penuh" : br.name, bk: isFull ? "" : br.key }; S.admin = me.role === "admin";
     if (me.nama) S.nameMap[me.username] = me.nama;
     S.all = can("lengkap");
-    S.fBranch = S.all ? "Semua" : br.name;
-    const ok = allowedTabs(); S.tab = ok.length ? ok[0][0] : "kasir";
+    S.fBranch = (S.all || isFull) ? "Semua" : br.name;
+    S.tab = homeTab();
 
     const nm = me.nama || me.username || "";
     $("#who-name").textContent = nm; $("#who-name").title = nm;
-    $("#who-br").textContent = br.name; $("#who-br").title = br.name;
+    $("#who-br").textContent = S.me.branch; $("#who-br").title = S.me.branch;
     renderStaffPtsPanel();
     $("#out-btn").onclick = doLogout;
     initBack();
