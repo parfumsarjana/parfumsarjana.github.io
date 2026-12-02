@@ -87,10 +87,10 @@ service cloud.firestore {
 
       match /purchases/{sid} {
         allow read: if perm('pelanggan') || perm('pelanggan_kelola');
-        allow create: if perm('jual') && branchOk(request.resource.data.bk);
-        // update = edit transaksi (admin); delete = hapus/batal transaksi
+        allow create: if isAdmin() || (perm('jual') && branchOk(request.resource.data.get('bk', '')));
+        // update = edit transaksi (admin); delete = hapus/batal transaksi atau hapus customer
         allow update: if isAdmin();
-        allow delete: if (perm('riwayat_batal') && branchOk(resource.data.bk)) || isAdmin();
+        allow delete: if isAdmin() || perm('pelanggan_kelola') || (perm('riwayat_batal') && branchOk(resource.data.get('bk', '')));
       }
     }
 
