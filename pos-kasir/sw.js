@@ -1,6 +1,6 @@
 // Service worker PARFUM SARJANA POS
 // Ubah VERSION setiap kali index.html diperbarui agar cache lama dibuang.
-const VERSION = "ps-v3";
+const VERSION = "ps-v4";
 const SHELL = ["./", "./index.html", "./config.js", "./manifest.json", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png"];
 
 self.addEventListener("install", e => {
