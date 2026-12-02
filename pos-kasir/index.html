@@ -1235,7 +1235,7 @@ function voidSale(id, del = false) {
 }
 
 // ---------- EDIT TRANSAKSI (khusus admin) ----------
-const ES = { id: "", items: [], disc: 0, method: "Tunai", paid: 0 };
+const ES = { id: "", items: [], disc: 0, method: "Tunai", paid: 0, isNew: false };
 const esQty = (v, ml) => { const n = +v || 0; return ml ? Math.round(n * 10) / 10 : Math.round(n); };
 function esCalc() {
   const sub = ES.items.reduce((a, i) => a + Math.round(i.price * i.qty), 0);
@@ -1260,13 +1260,54 @@ function renderEs() {
     </div>`).join("") : `<div class="empty">Semua item dihapus. Tambahkan produk, atau tutup lalu pakai tombol Hapus untuk menghapus transaksi.</div>`;
   esSum();
 }
-function openEditSale(id) {
-  if (!S.admin) return toast("Hanya admin yang bisa mengedit transaksi");
-  const s = S.salesMap[id]; if (!s) return;
-  ES.id = id; ES.items = s.items.map(i => ({ ...i })); ES.disc = s.discount || 0; ES.method = s.method || "Tunai"; ES.paid = s.paid || 0;
+const dtLocal = ms => { const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16); };
+const esTs = () => { const v = $("#es-dt") && $("#es-dt").value, t = v ? new Date(v).getTime() : NaN; return isNaN(t) ? 0 : t; };
+const kasirLabel = by => { const u = (S.staff || []).find(x => x.username === by); return (u && u.nama) || S.nameMap[by] || (S.me && by === S.me.username && S.me.nama) || by; };
+function kasirOptions(bk) {
+  const seen = new Set(), out = [];
+  const add = (u, n) => { if (!u || seen.has(u)) return; seen.add(u); out.push({ u, n: n || u }); };
+  (S.staff || []).filter(u => u.role === "admin" || (u.branches || []).includes(bk)).forEach(u => add(u.username, u.nama));
+  add(S.me.username, S.me.nama);
+  return out;
+}
+function esFillBy(sel) {
+  const list = kasirOptions($("#es-br").value);
+  if (sel && !list.find(x => x.u === sel)) list.push({ u: sel, n: kasirLabel(sel) });
+  const cur = sel || $("#es-by").value;
+  $("#es-by").innerHTML = list.map(x => `<option value="${esc(x.u)}" ${x.u === cur ? "selected" : ""}>${esc(x.n)}</option>`).join("");
+}
+function esSetDay(off) {
+  const t = new Date(esTs() || Date.now()), d = new Date();
+  d.setDate(d.getDate() - off); d.setHours(t.getHours(), t.getMinutes(), 0, 0);
+  if (d.getTime() > Date.now()) d.setTime(Date.now());
+  $("#es-dt").value = dtLocal(d.getTime());
+}
+function asRenderMember() {
+  const m = S.asMember, box = $("#as-msel"); if (!box) return;
+  box.innerHTML = m ? `<div class="row" style="padding:8px 12px; border:1px solid var(--line); border-radius:8px; gap:8px"><div style="min-width:0"><b>${esc(m.name)}</b> <small style="color:var(--mute)">${esc(m.phone || "")}</small></div><button class="btn sm del" data-asnomem="1" aria-label="Hapus pelanggan">✕</button></div>` : "";
+  $("#as-mq").style.display = m ? "none" : "block";
+  $("#as-mres").innerHTML = m ? "" : (S.asRes || []).map((x, i) => `<button class="opt" style="margin-top:6px" data-aspick="${i}"><span>${esc(x.name)}</span><small style="color:var(--mute)">${esc(x.phone || "")}</small></button>`).join("");
+}
+let ast;
+function asSearch(v) {
+  clearTimeout(ast);
+  ast = setTimeout(async () => {
+    if (!v.trim()) { S.asRes = []; asRenderMember(); return; }
+    try { S.asRes = (await findMembers(v)).slice(0, 5); asRenderMember(); } catch(e) { toast("Gagal mencari: " + errMsg(e)); }
+  }, 250);
+}
+function buildSaleModal(o) {
   const methods = METHODS.includes(ES.method) ? METHODS : [ES.method, ...METHODS];
-  modal(`<h2>Edit Transaksi</h2>
-    <p style="margin:-8px 0 14px; color:var(--mute); font-size:13px">${esc(id)} · ${esc(fmtDT(s.ts))} · ${esc(s.branch)} · kasir ${esc(s.by)}${s.member ? " · " + esc(s.member.name) : ""}</p>
+  const brs = S.branches.filter(b => b.active !== false || b.key === o.bk);
+  modal(`<h2>${o.isNew ? "Tambah Transaksi" : "Edit Transaksi"}</h2>
+    ${o.isNew ? "" : `<p style="margin:-8px 0 14px; color:var(--mute); font-size:13px">${esc(o.id)}${o.member ? " · " + esc(o.member.name) : ""}</p>`}
+    <div class="form-row">
+      <div class="form-group"><label>Tanggal & jam transaksi</label><input type="datetime-local" id="es-dt" value="${dtLocal(o.ts)}" max="${dtLocal(Date.now())}"></div>
+      <div class="form-group"><label>Cabang</label><select id="es-br">${brs.map(b => `<option value="${esc(b.key)}" ${b.key === o.bk ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select></div>
+    </div>
+    <div style="display:flex; gap:8px; margin:-4px 0 12px"><button class="chip" data-esday="0">Hari ini</button><button class="chip" data-esday="1">Kemarin</button></div>
+    <div class="form-group"><label>Atas nama kasir</label><select id="es-by"></select></div>
+    ${o.isNew ? `<div class="form-group"><label>Pelanggan (opsional)</label><div id="as-msel"></div><input id="as-mq" placeholder="Cari nama atau no. HP..." autocomplete="off"><div id="as-mres"></div></div>` : ""}
     <div id="es-items"></div>
     <div class="row" style="gap:8px; margin:10px 0 16px"><select id="es-prod" style="flex:1; min-width:0">${S.products.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select><button class="btn sm" data-esadd="1">+ Tambah</button></div>
     <div class="form-row">
@@ -1280,9 +1321,24 @@ function openEditSale(id) {
       <div class="row big"><span>Total</span><b id="es-total"></b></div>
       <div class="row"><span>Kembalian</span><b id="es-chg"></b></div>
     </div>
-    <p style="font-size:12px; color:var(--mute); margin:10px 0 0">Stok, laporan, dan data pelanggan ikut disesuaikan. Tanggal, kasir, dan pelanggan transaksi tidak berubah.</p>
-    <div class="dlg-actions"><button class="btn" data-close="1">Batal</button><button class="btn pri" id="es-save">Simpan Perubahan</button></div>`, true);
+    <p style="font-size:12px; color:var(--mute); margin:10px 0 0">${o.isNew ? "Stok produk dikurangi, laporan dan data pelanggan ikut diperbarui sesuai tanggal, cabang, dan kasir yang dipilih." : "Stok, laporan, dan data pelanggan ikut disesuaikan, termasuk jika tanggal, cabang, atau kasir diubah. Pelanggan transaksi tidak berubah."}</p>
+    <div class="dlg-actions"><button class="btn" data-close="1">Batal</button><button class="btn pri" id="es-save">${o.isNew ? "Simpan Transaksi" : "Simpan Perubahan"}</button></div>`, true);
+  esFillBy(o.by);
+  if (o.isNew) asRenderMember();
   renderEs();
+}
+function openEditSale(id) {
+  if (!S.admin) return toast("Hanya admin yang bisa mengedit transaksi");
+  const s = S.salesMap[id]; if (!s) return;
+  ES.id = id; ES.isNew = false; ES.items = s.items.map(i => ({ ...i })); ES.disc = s.discount || 0; ES.method = s.method || "Tunai"; ES.paid = s.paid || 0;
+  buildSaleModal({ isNew: false, id, ts: s.ts, bk: bkOf(s), by: s.by, member: s.member });
+}
+async function openAddSale() {
+  if (!S.admin) return toast("Hanya admin yang bisa menambah transaksi");
+  await ensureStaff();
+  ES.id = ""; ES.isNew = true; ES.items = []; ES.disc = 0; ES.method = "Tunai"; ES.paid = 0; S.asMember = null; S.asRes = [];
+  const fb = S.all && S.fBranch !== "Semua" ? (S.branches.find(b => b.name === S.fBranch) || {}).key : null;
+  buildSaleModal({ isNew: true, ts: Date.now(), bk: fb || S.me.bk, by: S.me.username });
 }
 function addEsProd() {
   const pid = $("#es-prod").value, p = S.products.find(x => x.id === pid); if (!p) return;
@@ -1291,6 +1347,96 @@ function addEsProd() {
   else ES.items.push({ id: p.id, name: p.name, c: p.category || "", price: p.price, qty: 1, ...(isBibit(p) ? { u: "ml" } : {}), note: null });
   renderEs();
 }
+async function saveNewSale() {
+  if (!S.admin) return;
+  const items0 = ES.items.filter(i => i.qty > 0);
+  if (!items0.length) return toast("Tambahkan minimal 1 produk");
+  const { sub, disc, total, paid } = esCalc();
+  if (paid < total) return toast("Uang diterima kurang!");
+  const bk = $("#es-br").value, by = $("#es-by").value, nts = esTs();
+  if (!bk || !by) return toast("Pilih cabang dan kasir");
+  if (!nts) return toast("Tanggal transaksi tidak valid");
+  if (nts > Date.now() + 60000) return toast("Tanggal transaksi tidak boleh di masa depan");
+  const btn = $("#es-save"); btn.disabled = true; btn.textContent = "Menyimpan...";
+  try {
+    const now = Date.now(), day = dkey(nts), byName = kasirLabel(by), method = ES.method;
+    const id = "INV" + day.slice(2).replace(/-/g, "") + "-" + Math.random().toString(36).slice(2, 6).toUpperCase();
+    const m = S.asMember ? { id: S.asMember.id, name: S.asMember.name, phone: S.asMember.phone } : null;
+    let ptsBefore = 0;
+    if (m && loyOn()) { const ms = await fsGetDoc(getDoc("members", m.id)); ptsBefore = ms.exists() ? (+ms.data().points || 0) : 0; }
+    const run = {};
+    const rows = items0.map(i => {
+      const p = S.products.find(x => x.id === i.id), before = run[i.id] !== undefined ? run[i.id] : (p ? stockOf(p, bk) : 0), after = r2(before - i.qty); run[i.id] = after;
+      return { p, before, after, it: { id: i.id, name: i.name, c: i.c || "", price: i.price, qty: i.qty, ...(i.u ? { u: i.u } : {}), note: after < 0 ? "stok minus" : null } };
+    });
+    const items = rows.map(r => r.it), useLoy = !!m && loyOn(), earn = useLoy ? calcEarn(items, total) : 0;
+    const sale = { ts: ts(nts), day, branch: brName(bk), bk, by, byName, member: m, items, subtotal: sub, discount: disc, promo: disc > 0 ? { id: "manual", name: "Diskon manual" } : null, reward: null, total, method, paid, change: paid - total, addedBy: S.me.username, addedAt: ts(now), ...(useLoy ? { pointsEarned: earn, pointsUsed: 0, pointsBalance: ptsBefore + earn } : {}) };
+    const b = writeBatch(db);
+    b.set(doc(db, "branches", bk, "sales", id), sale);
+    rows.forEach(({ p, before, after, it }, k) => {
+      if (!p) return;
+      b.update(getDoc("products", it.id), { ["stockBy." + bk]: increment(-it.qty) });
+      b.set(doc(db, "branches", bk, "stockLogs", "L" + id + "-" + k), { ts: ts(nts), bk, branch: brName(bk), pid: it.id, pname: it.name, sku: p.sku || "", type: "out", qty: it.qty, before, after, by: S.me.username, note: "Penjualan " + id + " (input admin)", src: "penjualan", cat: "penjualan", ref: id });
+    });
+    b.set(doc(db, "branches", bk, "daily", day + "_" + by), dd(nts, by, 1, total, items.reduce((a, i) => a + i.qty, 0), method, items.map(i => ({ ...i, q: i.qty })), byName), { merge: true });
+    if (m) {
+      b.set(getDoc("members", m.id), { spend: increment(total), visits: increment(1), ...(useLoy ? { points: increment(earn) } : {}) }, { merge: true });
+      b.set(doc(db, "members", m.id, "purchases", id), sale);
+    }
+    await b.commit(); memInval();
+    $("#dlg").close(); toast("Transaksi ditambahkan (" + fmtD(day) + ")"); loadData();
+  } catch(e) {
+    toast("Gagal menyimpan: " + errMsg(e));
+    const bt = $("#es-save"); if (bt) { bt.disabled = false; bt.textContent = "Simpan Transaksi"; }
+  }
+}
+
+// Edit yang mengubah cabang / kasir / tanggal: batalkan efek lama, terapkan efek baru
+async function saveEditMoved(old, o) {
+  const { items0, sub, disc, total, paid, nb, nby, nts } = o, bk = bkOf(old);
+  const btn = $("#es-save"); btn.disabled = true; btn.textContent = "Menyimpan...";
+  try {
+    const now = Date.now(), day = dkey(nts), method = ES.method, oldMethod = old.method || "Tunai";
+    const byName = nby === old.by ? (old.byName || kasirLabel(nby)) : kasirLabel(nby);
+    const oldQ = {}, newQ = {};
+    old.items.forEach(i => oldQ[i.id] = r2((oldQ[i.id] || 0) + i.qty));
+    items0.forEach(i => newQ[i.id] = r2((newQ[i.id] || 0) + i.qty));
+    const items = items0.map(i => {
+      const p = S.products.find(x => x.id === i.id), after = p ? r2(stockOf(p, nb) + (nb === bk ? (oldQ[i.id] || 0) : 0) - newQ[i.id]) : 0;
+      return { id: i.id, name: i.name, c: i.c || "", price: i.price, qty: i.qty, ...(i.u ? { u: i.u } : {}), ...(i.free ? { free: true } : {}), note: after < 0 ? "stok minus" : null };
+    });
+    const promo = disc > 0 ? (old.promo || { id: "manual", name: "Diskon manual" }) : null;
+    const { id: _id, ts: _ts, ...rest } = old;
+    const hadPts = !!old.member && old.pointsEarned !== undefined;
+    const newEarn = hadPts ? (loyOn() ? calcEarn(items, total) : (old.pointsEarned || 0)) : 0, dPts = hadPts ? newEarn - (old.pointsEarned || 0) : 0;
+    const sale = { ...rest, ts: ts(nts), day, branch: brName(nb), bk: nb, by: nby, byName, items, subtotal: sub, discount: disc, promo, total, method, paid, change: paid - total, editedAt: ts(now), editedBy: S.me.username, ...(hadPts ? { pointsEarned: newEarn, pointsBalance: (old.pointsBalance || 0) + dPts } : {}) };
+    const b = writeBatch(db);
+    if (nb !== bk) b.delete(doc(db, "branches", bk, "sales", old.id));
+    b.set(doc(db, "branches", nb, "sales", old.id), sale);
+    const dl = {};
+    old.items.forEach(i => { const k = bk + "|" + i.id; dl[k] = r2((dl[k] || 0) + i.qty); });
+    items0.forEach(i => { const k = nb + "|" + i.id; dl[k] = r2((dl[k] || 0) - i.qty); });
+    Object.entries(dl).forEach(([k, v], n) => {
+      if (!v) return;
+      const at = k.indexOf("|"), kb = k.slice(0, at), pid = k.slice(at + 1), p = S.products.find(x => x.id === pid); if (!p) return;
+      const bf = stockOf(p, kb);
+      b.update(getDoc("products", pid), { ["stockBy." + kb]: increment(v) });
+      b.set(doc(db, "branches", kb, "stockLogs", "E" + old.id + "-" + now + "-" + n), { ts: ts(now), bk: kb, branch: brName(kb), pid, pname: p.name, sku: p.sku || "", type: v > 0 ? "in" : "out", qty: Math.abs(v), before: bf, after: r2(bf + v), by: S.me.username, note: "Edit transaksi " + old.id, src: "penjualan", cat: "penjualan", ref: old.id });
+    });
+    const sum = (arr, f) => arr.reduce((a, i) => a + f(i), 0), dI = arr => arr.map(i => ({ id: i.id, name: i.name, c: i.c || "", price: i.price, q: i.qty }));
+    b.set(doc(db, "branches", bk, "daily", old.day + "_" + old.by), dd(old.ts, old.by, -1, old.total, sum(old.items, i => i.qty), oldMethod, dI(old.items)), { merge: true });
+    b.set(doc(db, "branches", nb, "daily", day + "_" + nby), dd(nts, nby, 1, total, sum(items, i => i.qty), method, dI(items), byName), { merge: true });
+    if (old.member) {
+      b.set(getDoc("members", old.member.id), { spend: increment(total - old.total), ...(dPts ? { points: increment(dPts) } : {}) }, { merge: true });
+      b.set(doc(db, "members", old.member.id, "purchases", old.id), sale);
+    }
+    await b.commit(); memInval();
+    $("#dlg").close(); toast("Transaksi diperbarui"); loadData();
+  } catch(e) {
+    toast("Gagal menyimpan: " + errMsg(e));
+    const bt = $("#es-save"); if (bt) { bt.disabled = false; bt.textContent = "Simpan Perubahan"; }
+  }
+}
 async function saveEditSale() {
   const old = S.salesMap[ES.id]; if (!old || !S.admin) return;
   const items0 = ES.items.filter(i => i.qty > 0);
@@ -1298,6 +1444,11 @@ async function saveEditSale() {
   const { sub, disc, total, paid } = esCalc();
   if (paid < total) return toast("Uang diterima kurang!");
   const bk = bkOf(old); if (!bk) return toast("Cabang transaksi tidak ditemukan");
+  const nb = $("#es-br").value || bk, nby = $("#es-by").value || old.by, rt = esTs();
+  if (!rt) return toast("Tanggal transaksi tidak valid");
+  if (rt > Date.now() + 60000) return toast("Tanggal transaksi tidak boleh di masa depan");
+  const nts = Math.floor(rt / 60000) === Math.floor(old.ts / 60000) ? old.ts : rt;
+  if (nb !== bk || nby !== old.by || dkey(nts) !== old.day) return saveEditMoved(old, { items0, sub, disc, total, paid, nb, nby, nts });
   const btn = $("#es-save"); btn.disabled = true; btn.textContent = "Menyimpan...";
   try {
     const now = Date.now(), by = old.by, day = old.day, oldMethod = old.method || "Tunai", method = ES.method;
@@ -1312,7 +1463,7 @@ async function saveEditSale() {
     const { id: _id, ts: _ts, ...rest } = old;
     const hadPts = !!old.member && old.pointsEarned !== undefined;
     const newEarn = hadPts ? (loyOn() ? calcEarn(items, total) : (old.pointsEarned || 0)) : 0, dPts = hadPts ? newEarn - (old.pointsEarned || 0) : 0;
-    const sale = { ...rest, ts: ts(old.ts), items, subtotal: sub, discount: disc, promo, total, method, paid, change: paid - total, editedAt: ts(now), editedBy: S.me.username, ...(hadPts ? { pointsEarned: newEarn, pointsBalance: (old.pointsBalance || 0) + dPts } : {}) };
+    const sale = { ...rest, ts: ts(nts), items, subtotal: sub, discount: disc, promo, total, method, paid, change: paid - total, editedAt: ts(now), editedBy: S.me.username, ...(hadPts ? { pointsEarned: newEarn, pointsBalance: (old.pointsBalance || 0) + dPts } : {}) };
     const b = writeBatch(db);
     b.set(doc(db, "branches", bk, "sales", old.id), sale);
     Object.keys({ ...oldQ, ...newQ }).forEach((pid, k) => {
@@ -1614,7 +1765,7 @@ function filteredSales() {
 function vRiwayat() {
   $("#view").innerHTML = `
     <div class="panel">
-      <h2>Riwayat Transaksi ${S.all ? "" : "— " + esc(S.me.branch)}</h2>
+      <div class="hd-row"><h2>Riwayat Transaksi ${S.all ? "" : "— " + esc(S.me.branch)}</h2>${S.admin ? `<div class="trow">${ib("plus", "Tambah Transaksi", 'data-addsale="1"', "btn pri")}</div>` : ""}</div>
       ${rangeBar()}
       <div class="wrap"><table>
         <thead><tr><th>Waktu</th><th>Invoice</th>${S.all ? "<th>Cabang</th>" : ""}<th>Kasir</th><th>Pembeli</th><th>Metode</th><th class="n">Total</th>${S.admin ? "<th>Aksi</th>" : ""}</tr></thead>
@@ -2737,7 +2888,11 @@ document.addEventListener("click", e => {
   else if (d.delsale) voidSale(d.delsale, true);
   else if (d.esrm !== undefined) { ES.items.splice(+d.esrm, 1); renderEs(); }
   else if (d.esadd) addEsProd();
-  else if (t.id === "es-save") saveEditSale();
+  else if (t.id === "es-save") ES.isNew ? saveNewSale() : saveEditSale();
+  else if (d.addsale) openAddSale();
+  else if (d.esday !== undefined) esSetDay(+d.esday);
+  else if (d.aspick !== undefined) { S.asMember = S.asRes[+d.aspick]; S.asRes = []; asRenderMember(); }
+  else if (d.asnomem) { S.asMember = null; asRenderMember(); }
   else if (d.void) voidSale(d.void);
   else if (d.close) { const dl = t.closest("dialog"); if (dl) dl.close(); }
 
@@ -2831,6 +2986,7 @@ document.addEventListener("input", e => {
   }
   else if (el.dataset.esq !== undefined) { const i = ES.items[+el.dataset.esq]; if (i) { i.qty = esQty(el.value, i.u === "ml"); esSum(); } }
   else if (el.dataset.esp !== undefined) { const i = ES.items[+el.dataset.esp]; if (i) { i.price = Math.max(0, +el.value || 0); esSum(); } }
+  else if (id === "as-mq") asSearch(el.value);
   else if (id === "es-disc") { ES.disc = +el.value || 0; esSum(); }
   else if (id === "es-paid") { ES.paid = +el.value || 0; esSum(); }
   else if (id === "es-method") { ES.method = el.value; esSum(); }
@@ -2863,6 +3019,7 @@ document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.id
 document.addEventListener("change", e => {
   const cid = e.target.id;
   if (cid === "pm-type") { pmSync(); return; }
+  if (cid === "es-br") { esFillBy(null); return; }
   if (cid === "lr-type") { lrSync(); return; }
   if (cid === "lw-type") { lwSync(); return; }
   if (cid === "lo-on") { saveLoy({ ...S.loy, on: e.target.checked }); return; }
