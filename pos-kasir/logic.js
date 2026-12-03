@@ -231,5 +231,198 @@ export function getNavSubTabs(tabKey, { admin = false, perms = {}, hasProd = fal
   return [];
 }
 
+function matchCondLines(paid, c) {
+  const targetType = c.targetType || "kategori";
+  const reqSet = targetType === "produk" ? new Set(Array.isArray(c.reqIds) ? c.reqIds : []) : null;
+  const targetCat = c.category || "";
+  return paid.filter(l => {
+    if (targetType === "semua") return true;
+    if (targetType === "produk") return reqSet.has(l.id);
+    const cat = l.category !== undefined && l.category !== "" ? l.category : (l.c || "");
+    return cat === targetCat;
+  });
+}
+
+function takeCheapestDiscount(lines, needQty) {
+  let rem = Math.max(0, +needQty || 0), disc = 0;
+  const sorted = lines.slice().sort((a, b) => (+a.price || 0) - (+b.price || 0));
+  for (const l of sorted) {
+    if (rem <= 0) break;
+    const take = Math.min(+l.qty || 0, rem);
+    disc += Math.round((+l.price || 0) * take);
+    rem = Math.round((rem - take) * 1000) / 1000;
+  }
+  return disc;
+}
+
+export function evalPromoBonus(p, lines = [], sub = 0, usedBonusMap = null) {
+  const empty = { qualQty: 0, matchedTier: null, matched: false, mult: 0, granted: [], applied: [], missing: [], discount: 0, claimedById: new Map() };
+  if (!p || (p.type !== "gratis_produk" && p.type !== "paket_gratis")) return empty;
+  if (sub < (p.min || 0)) return empty;
+  const paid = (lines || []).filter(l => l && !l.free && (+l.qty || 0) > 0);
+  if (!paid.length) return empty;
+
+  if (p.type === "paket_gratis") {
+    const conds = Array.isArray(p.conditions) ? p.conditions : [];
+    const bonuses = Array.isArray(p.bonuses) ? p.bonuses : [];
+    if (!conds.length || !bonuses.length) return empty;
+    const condRes = [];
+    for (const c of conds) {
+      const minQty = +c.minQty || 0;
+      if (!(minQty > 0)) return empty;
+      const mLines = matchCondLines(paid, c);
+      let qualQty = 0, matchedLines = mLines, matchedPrice = null;
+      if (c.samePrice) {
+        const byPrice = new Map();
+        for (const l of mLines) {
+          const pr = Math.round(+l.price || 0);
+          if (!byPrice.has(pr)) byPrice.set(pr, { qty: 0, lines: [] });
+          const g = byPrice.get(pr);
+          g.qty += (+l.qty || 0);
+          g.lines.push(l);
+        }
+        const passing = [...byPrice.entries()]
+          .map(([pr, g]) => ({ pr, qty: Math.round(g.qty * 1000) / 1000, lines: g.lines }))
+          .filter(g => g.qty >= minQty)
+          .sort((a, b) => a.pr - b.pr);
+        if (!passing.length) return empty;
+        qualQty = passing[0].qty;
+        matchedLines = passing[0].lines;
+        matchedPrice = passing[0].pr;
+      } else {
+        qualQty = Math.round(mLines.reduce((a, l) => a + (+l.qty || 0), 0) * 1000) / 1000;
+        if (qualQty < minQty) return empty;
+      }
+      condRes.push({ cond: c, minQty, qualQty, matchedLines, matchedPrice });
+    }
+    const mult = p.multiple === true ? Math.max(1, Math.min(...condRes.map(r => Math.floor(r.qualQty / r.minQty)))) : 1;
+    const claimedById = new Map();
+    const granted = [], applied = [], missing = [];
+    let discount = 0;
+
+    // 1. Condition-based bonuses first (deducted from qualifying lines)
+    for (const b of bonuses) {
+      if (!b || b.source !== "condition") continue;
+      const cr = condRes[+b.condIdx];
+      const qty = Math.round((+b.qty || 0) * mult * 1000) / 1000;
+      if (!cr || !(qty > 0)) continue;
+      const freeQty = Math.min(cr.qualQty, qty);
+      const itemDisc = cr.matchedPrice !== null
+        ? Math.round(freeQty * cr.matchedPrice)
+        : takeCheapestDiscount(cr.matchedLines, freeQty);
+      discount += itemDisc;
+      // Track claimed qty against matching lines sorted cheapest first
+      let rem = freeQty;
+      for (const l of cr.matchedLines.slice().sort((a, x) => (+a.price || 0) - (+x.price || 0))) {
+        if (rem <= 0) break;
+        const already = (usedBonusMap ? (usedBonusMap.get(l.id) || 0) : 0) + (claimedById.get(l.id) || 0);
+        const avail = Math.max(0, (+l.qty || 0) - already);
+        const take = Math.min(avail, rem);
+        if (take > 0) claimedById.set(l.id, Math.round(((claimedById.get(l.id) || 0) + take) * 1000) / 1000);
+        rem = Math.round((rem - take) * 1000) / 1000;
+      }
+      if (freeQty > 0) applied.push({ source: "condition", condIdx: +b.condIdx, needQty: qty, freeQty, discount: itemDisc });
+    }
+
+    // 2. Fixed-product bonuses (must be input to cart by cashier)
+    const prodNeed = new Map();
+    for (const b of bonuses) {
+      if (!b || b.source === "condition" || !b.id) continue;
+      const bq = Math.round((+b.qty || 0) * mult * 1000) / 1000;
+      if (bq > 0) prodNeed.set(b.id, Math.round(((prodNeed.get(b.id) || 0) + bq) * 1000) / 1000);
+    }
+    for (const [id, needQty] of prodNeed.entries()) {
+      granted.push({ id, qty: needQty });
+      const matchLines = paid.filter(l => l.id === id);
+      const rawHave = Math.round(matchLines.reduce((a, l) => a + (+l.qty || 0), 0) * 1000) / 1000;
+      const usedPrev = (usedBonusMap ? (usedBonusMap.get(id) || 0) : 0) + (claimedById.get(id) || 0);
+      const haveQty = Math.max(0, Math.round((rawHave - usedPrev) * 1000) / 1000);
+      const freeQty = Math.min(haveQty, needQty);
+      const itemDisc = takeCheapestDiscount(matchLines, freeQty);
+      discount += itemDisc;
+      if (freeQty > 0) {
+        claimedById.set(id, Math.round(((claimedById.get(id) || 0) + freeQty) * 1000) / 1000);
+        applied.push({ id, needQty, freeQty, discount: itemDisc });
+      }
+      if (haveQty < needQty) missing.push({ id, needQty, haveQty, remainingQty: Math.round((needQty - haveQty) * 1000) / 1000 });
+    }
+    return { qualQty: condRes[0].qualQty, matchedTier: { minQty: condRes[0].minQty }, matched: true, mult, granted, applied, missing, discount, claimedById };
+  }
+
+  const mLines = matchCondLines(paid, p);
+  const qualQty = Math.round(mLines.reduce((a, l) => a + (+l.qty || 0), 0) * 1000) / 1000;
+  const validTiers = (Array.isArray(p.tiers) ? p.tiers : [])
+    .filter(t => t && (+t.minQty || 0) > 0 && Array.isArray(t.bonuses) && t.bonuses.some(b => b && b.id && (+b.qty || 0) > 0))
+    .slice()
+    .sort((a, b) => (+b.minQty || 0) - (+a.minQty || 0));
+  const matchedTier = validTiers.find(t => qualQty >= (+t.minQty || 0)) || null;
+  if (!matchedTier) return { ...empty, qualQty };
+  const mult = p.multiple === true ? Math.max(1, Math.floor(qualQty / (+matchedTier.minQty || 1))) : 1;
+  const grantedMap = new Map();
+  for (const b of matchedTier.bonuses) {
+    if (!b || !b.id) continue;
+    const bq = Math.round((+b.qty || 0) * mult * 1000) / 1000;
+    if (bq > 0) grantedMap.set(b.id, Math.round(((grantedMap.get(b.id) || 0) + bq) * 1000) / 1000);
+  }
+  const granted = [], applied = [], missing = [], claimedById = new Map();
+  let discount = 0;
+  for (const [id, needQty] of grantedMap.entries()) {
+    granted.push({ id, qty: needQty });
+    const matchLines = paid.filter(l => l.id === id);
+    const rawHave = Math.round(matchLines.reduce((a, l) => a + (+l.qty || 0), 0) * 1000) / 1000;
+    const usedPrev = usedBonusMap ? (usedBonusMap.get(id) || 0) : 0;
+    const haveQty = Math.max(0, Math.round((rawHave - usedPrev) * 1000) / 1000);
+    const freeQty = Math.min(haveQty, needQty);
+    const itemDisc = takeCheapestDiscount(matchLines, freeQty);
+    discount += itemDisc;
+    if (freeQty > 0) {
+      claimedById.set(id, freeQty);
+      applied.push({ id, needQty, freeQty, discount: itemDisc });
+    }
+    if (haveQty < needQty) missing.push({ id, needQty, haveQty, remainingQty: Math.round((needQty - haveQty) * 1000) / 1000 });
+  }
+  return { qualQty, matchedTier, matched: true, mult, granted, applied, missing, discount, claimedById };
+}
+
+export function calcPromo(p, lines = [], sub = 0, usedBonusMap = null) {
+  if (!p) return 0;
+  if (p.type === "gratis_produk" || p.type === "paket_gratis") return evalPromoBonus(p, lines, sub, usedBonusMap).discount;
+  if (p.type === "bundle") {
+    if (!p.items || !p.items.length) return 0;
+    let n = Infinity, base = 0;
+    for (const it of p.items) {
+      const l = lines.find(x => x.id === it.id);
+      if (!l) return 0;
+      n = Math.min(n, Math.floor(l.qty / it.qty));
+      base += l.price * it.qty;
+    }
+    if (!(n > 0 && isFinite(n))) return 0;
+    if (p.multiple === false) n = 1;
+    return Math.max(0, Math.round((base - p.value) * n));
+  }
+  if (sub < (p.min || 0)) return 0;
+  if (p.type === "persen_produk" || p.type === "nominal_produk") {
+    let v = 0;
+    const mult = p.multiple !== false;
+    const items = Array.isArray(p.items) ? p.items : [];
+    const allRule = items.find(it => it && it.id === "__all__") || null;
+    const specMap = new Map(items.filter(it => it && it.id && it.id !== "__all__").map(it => [it.id, it]));
+    for (const l of (lines || [])) {
+      if (!l || l.free || !(l.qty > 0) || !(l.price > 0)) continue;
+      const rule = specMap.get(l.id) || allRule;
+      if (!rule) continue;
+      const lt = Math.round(l.price * l.qty);
+      v += p.type === "persen_produk"
+        ? Math.round(lt * Math.min(+rule.value || 0, 100) / 100)
+        : Math.min(Math.round((+rule.value || 0) * (mult ? l.qty : 1)), lt);
+    }
+    return v;
+  }
+  if (p.type === "persen") return Math.round(sub * p.value / 100);
+  if (p.multiple === true && (p.min || 0) > 0) return Math.floor(sub / p.min) * p.value;
+  return p.value;
+}
+
+
 
 

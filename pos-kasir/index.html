@@ -416,7 +416,13 @@ dialog.closing::backdrop { animation: bdOut .15s ease-in forwards; }
 .sa { width: 8px; height: 12px; flex: none; }
 .sa path { fill: currentColor; opacity: .25; }
 .sa path.on { opacity: 1; }
-.auto-info { font-size: 12px; color: var(--mute); margin: -4px 0 10px; }
+.auto-info { font-size: 12px; color: var(--mute); margin: -4px 0 10px; line-height: 1.45; }
+.pm-tier { border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-bottom: 10px; background: var(--soft); }
+.pm-tier-hd { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: space-between; margin-bottom: 10px; }
+.pm-tier-req { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-weight: 600; font-size: 13px; }
+.pm-tb-lbl { font-size: 12px; color: var(--mute); font-weight: 600; margin: 0 0 6px; }
+.pm-clist { max-height: 150px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; background: var(--panel); margin-top: 6px; }
+.pm-clist .chk { margin: 2px 0; font-size: 13px; font-weight: 400; padding: 3px 4px; }
 .rc-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 6px; background: var(--panel); }
 .rc-item .rc-lab { display: flex; align-items: center; gap: 8px; font-weight: 600; min-width: 0; flex: 1; }
 .rc-item .rc-lab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -693,8 +699,130 @@ const _logicFallback = {
     }
     return [];
   },
-  calcPromo(p, lines = [], sub = 0) {
+  _matchCondLines(paid, c) {
+    const targetType = c.targetType || "kategori";
+    const reqSet = targetType === "produk" ? new Set(Array.isArray(c.reqIds) ? c.reqIds : []) : null;
+    const targetCat = c.category || "";
+    return paid.filter(l => {
+      if (targetType === "semua") return true;
+      if (targetType === "produk") return reqSet.has(l.id);
+      const cat = l.category !== undefined && l.category !== "" ? l.category : (l.c || "");
+      return cat === targetCat;
+    });
+  },
+  _takeCheapestDiscount(lines, needQty) {
+    let rem = Math.max(0, +needQty || 0), disc = 0;
+    const sorted = lines.slice().sort((a, b) => (+a.price || 0) - (+b.price || 0));
+    for (const l of sorted) {
+      if (rem <= 0) break;
+      const take = Math.min(+l.qty || 0, rem);
+      disc += Math.round((+l.price || 0) * take);
+      rem = Math.round((rem - take) * 1000) / 1000;
+    }
+    return disc;
+  },
+  evalPromoBonus(p, lines = [], sub = 0, usedBonusMap = null) {
+    const empty = { qualQty: 0, matchedTier: null, matched: false, mult: 0, granted: [], applied: [], missing: [], discount: 0, claimedById: new Map() };
+    if (!p || (p.type !== "gratis_produk" && p.type !== "paket_gratis")) return empty;
+    if (sub < (p.min || 0)) return empty;
+    const paid = (lines || []).filter(l => l && !l.free && (+l.qty || 0) > 0);
+    if (!paid.length) return empty;
+    if (p.type === "paket_gratis") {
+      const conds = Array.isArray(p.conditions) ? p.conditions : [], bonuses = Array.isArray(p.bonuses) ? p.bonuses : [];
+      if (!conds.length || !bonuses.length) return empty;
+      const condRes = [];
+      for (const c of conds) {
+        const minQty = +c.minQty || 0;
+        if (!(minQty > 0)) return empty;
+        const mLines = _logicFallback._matchCondLines(paid, c);
+        let qualQty = 0, matchedLines = mLines, matchedPrice = null;
+        if (c.samePrice) {
+          const byPrice = new Map();
+          for (const l of mLines) {
+            const pr = Math.round(+l.price || 0);
+            if (!byPrice.has(pr)) byPrice.set(pr, { qty: 0, lines: [] });
+            const g = byPrice.get(pr); g.qty += (+l.qty || 0); g.lines.push(l);
+          }
+          const passing = [...byPrice.entries()].map(([pr, g]) => ({ pr, qty: Math.round(g.qty * 1000) / 1000, lines: g.lines })).filter(g => g.qty >= minQty).sort((a, b) => a.pr - b.pr);
+          if (!passing.length) return empty;
+          qualQty = passing[0].qty; matchedLines = passing[0].lines; matchedPrice = passing[0].pr;
+        } else {
+          qualQty = Math.round(mLines.reduce((a, l) => a + (+l.qty || 0), 0) * 1000) / 1000;
+          if (qualQty < minQty) return empty;
+        }
+        condRes.push({ cond: c, minQty, qualQty, matchedLines, matchedPrice });
+      }
+      const mult = p.multiple === true ? Math.max(1, Math.min(...condRes.map(r => Math.floor(r.qualQty / r.minQty)))) : 1;
+      const claimedById = new Map(), granted = [], applied = [], missing = [];
+      let discount = 0;
+      for (const b of bonuses) {
+        if (!b || b.source !== "condition") continue;
+        const cr = condRes[+b.condIdx], qty = Math.round((+b.qty || 0) * mult * 1000) / 1000;
+        if (!cr || !(qty > 0)) continue;
+        const freeQty = Math.min(cr.qualQty, qty);
+        const itemDisc = cr.matchedPrice !== null ? Math.round(freeQty * cr.matchedPrice) : _logicFallback._takeCheapestDiscount(cr.matchedLines, freeQty);
+        discount += itemDisc;
+        let rem = freeQty;
+        for (const l of cr.matchedLines.slice().sort((a, x) => (+a.price || 0) - (+x.price || 0))) {
+          if (rem <= 0) break;
+          const already = (usedBonusMap ? (usedBonusMap.get(l.id) || 0) : 0) + (claimedById.get(l.id) || 0);
+          const take = Math.min(Math.max(0, (+l.qty || 0) - already), rem);
+          if (take > 0) claimedById.set(l.id, Math.round(((claimedById.get(l.id) || 0) + take) * 1000) / 1000);
+          rem = Math.round((rem - take) * 1000) / 1000;
+        }
+        if (freeQty > 0) applied.push({ source: "condition", condIdx: +b.condIdx, needQty: qty, freeQty, discount: itemDisc });
+      }
+      const prodNeed = new Map();
+      for (const b of bonuses) {
+        if (!b || b.source === "condition" || !b.id) continue;
+        const bq = Math.round((+b.qty || 0) * mult * 1000) / 1000;
+        if (bq > 0) prodNeed.set(b.id, Math.round(((prodNeed.get(b.id) || 0) + bq) * 1000) / 1000);
+      }
+      for (const [id, needQty] of prodNeed.entries()) {
+        granted.push({ id, qty: needQty });
+        const matchLines = paid.filter(l => l.id === id);
+        const rawHave = Math.round(matchLines.reduce((a, l) => a + (+l.qty || 0), 0) * 1000) / 1000;
+        const usedPrev = (usedBonusMap ? (usedBonusMap.get(id) || 0) : 0) + (claimedById.get(id) || 0);
+        const haveQty = Math.max(0, Math.round((rawHave - usedPrev) * 1000) / 1000), freeQty = Math.min(haveQty, needQty);
+        const itemDisc = _logicFallback._takeCheapestDiscount(matchLines, freeQty);
+        discount += itemDisc;
+        if (freeQty > 0) { claimedById.set(id, Math.round(((claimedById.get(id) || 0) + freeQty) * 1000) / 1000); applied.push({ id, needQty, freeQty, discount: itemDisc }); }
+        if (haveQty < needQty) missing.push({ id, needQty, haveQty, remainingQty: Math.round((needQty - haveQty) * 1000) / 1000 });
+      }
+      return { qualQty: condRes[0].qualQty, matchedTier: { minQty: condRes[0].minQty }, matched: true, mult, granted, applied, missing, discount, claimedById };
+    }
+    const mLines = _logicFallback._matchCondLines(paid, p);
+    const qualQty = Math.round(mLines.reduce((a, l) => a + (+l.qty || 0), 0) * 1000) / 1000;
+    const validTiers = (Array.isArray(p.tiers) ? p.tiers : [])
+      .filter(t => t && (+t.minQty || 0) > 0 && Array.isArray(t.bonuses) && t.bonuses.some(b => b && b.id && (+b.qty || 0) > 0))
+      .slice().sort((a, b) => (+b.minQty || 0) - (+a.minQty || 0));
+    const matchedTier = validTiers.find(t => qualQty >= (+t.minQty || 0)) || null;
+    if (!matchedTier) return { ...empty, qualQty };
+    const mult = p.multiple === true ? Math.max(1, Math.floor(qualQty / (+matchedTier.minQty || 1))) : 1;
+    const grantedMap = new Map();
+    for (const b of matchedTier.bonuses) {
+      if (!b || !b.id) continue;
+      const bq = Math.round((+b.qty || 0) * mult * 1000) / 1000;
+      if (bq > 0) grantedMap.set(b.id, Math.round(((grantedMap.get(b.id) || 0) + bq) * 1000) / 1000);
+    }
+    const granted = [], applied = [], missing = [], claimedById = new Map();
+    let discount = 0;
+    for (const [id, needQty] of grantedMap.entries()) {
+      granted.push({ id, qty: needQty });
+      const matchLines = paid.filter(l => l.id === id);
+      const rawHave = Math.round(matchLines.reduce((a, l) => a + (+l.qty || 0), 0) * 1000) / 1000;
+      const usedPrev = usedBonusMap ? (usedBonusMap.get(id) || 0) : 0;
+      const haveQty = Math.max(0, Math.round((rawHave - usedPrev) * 1000) / 1000), freeQty = Math.min(haveQty, needQty);
+      const itemDisc = _logicFallback._takeCheapestDiscount(matchLines, freeQty);
+      discount += itemDisc;
+      if (freeQty > 0) { claimedById.set(id, freeQty); applied.push({ id, needQty, freeQty, discount: itemDisc }); }
+      if (haveQty < needQty) missing.push({ id, needQty, haveQty, remainingQty: Math.round((needQty - haveQty) * 1000) / 1000 });
+    }
+    return { qualQty, matchedTier, matched: true, mult, granted, applied, missing, discount, claimedById };
+  },
+  calcPromo(p, lines = [], sub = 0, usedBonusMap = null) {
     if (!p) return 0;
+    if (p.type === "gratis_produk" || p.type === "paket_gratis") return _logicFallback.evalPromoBonus(p, lines, sub, usedBonusMap).discount;
     if (p.type === "bundle") {
       if (!p.items || !p.items.length) return 0;
       let n = Infinity, base = 0;
@@ -724,7 +852,7 @@ const _logicFallback = {
   }
 };
 const _logic = await import("./logic.js").catch(() => _logicFallback);
-const { DENOMS, roundPts, parsePtsInput, calcStaffPoints, calcStaffPointsFromDailyProd, validateKasirCheckout, sumDenomCounts, calcCashAudit, isBackdropOutsideClick, withTimeout, resolveInitialAuth, resolveLoginBranchSelection, calcStaffPerformance, getNavSubTabs, calcPromo } = { ..._logicFallback, ..._logic };
+const { DENOMS, roundPts, parsePtsInput, calcStaffPoints, calcStaffPointsFromDailyProd, validateKasirCheckout, sumDenomCounts, calcCashAudit, isBackdropOutsideClick, withTimeout, resolveInitialAuth, resolveLoginBranchSelection, calcStaffPerformance, getNavSubTabs, evalPromoBonus, calcPromo } = { ..._logicFallback, ..._logic };
 
 const app = initializeApp(firebaseConfig), db = getFirestore(app), auth = getAuth(app);
 
@@ -1418,9 +1546,17 @@ function renderGrid() {
 function getCartData() {
   const lines = Object.entries(S.cart).map(([id, qty]) => { const p = S.products.find(x => x.id === id); return p ? { ...p, stock: kasirStockOf(p), qty } : null; }).filter(Boolean);
   const sub = lines.reduce((a, l) => a + Math.round(l.price * l.qty), 0);
+  const usedBonus = new Map();
+  const isBonusPromo = p => p && (p.type === "gratis_produk" || p.type === "paket_gratis");
   const promo = (S.promos || []).find(p => p.id === S.promo && p.active !== false && !p.auto) || null;
-  const mdisc = Math.min(Math.max(calcPromo(promo, lines, sub), 0), sub);
-  const autos = (S.promos || []).filter(p => p.active !== false && p.auto).map(p => ({ id: p.id, name: p.name, v: Math.min(Math.max(calcPromo(p, lines, sub), 0), sub) })).filter(a => a.v > 0);
+  const mEval = isBonusPromo(promo) ? evalPromoBonus(promo, lines, sub, usedBonus) : null;
+  if (mEval && mEval.claimedById) mEval.claimedById.forEach((v, k) => usedBonus.set(k, (usedBonus.get(k) || 0) + v));
+  const mdisc = Math.min(Math.max(mEval ? mEval.discount : calcPromo(promo, lines, sub), 0), sub);
+  const autos = (S.promos || []).filter(p => p.active !== false && p.auto).map(p => {
+    const ev = isBonusPromo(p) ? evalPromoBonus(p, lines, sub, usedBonus) : null;
+    if (ev && ev.claimedById) ev.claimedById.forEach((v, k) => usedBonus.set(k, (usedBonus.get(k) || 0) + v));
+    return { id: p.id, name: p.name, v: Math.min(Math.max(ev ? ev.discount : calcPromo(p, lines, sub), 0), sub) };
+  }).filter(a => a.v > 0);
   const disc = Math.min(mdisc + autos.reduce((a, x) => a + x.v, 0), sub);
   const pts = (S.member && +S.member.points) || 0;
   let rw = activeRewards().find(r => r.id === S.reward) || null;
@@ -1458,9 +1594,13 @@ function fillReward(d) {
   document.querySelectorAll(".earn-row").forEach(r => { r.style.display = loyOn() && S.member && d.earn > 0 ? "flex" : "none"; r.querySelector("b").textContent = "+" + d.earn + " poin"; });
 }
 function fillPromo(d) {
-  const opts = `<option value="">Tanpa promo</option>` + (S.promos || []).filter(p => p.active !== false && !p.auto).map(p => { const v = Math.min(calcPromo(p, d.lines, d.sub), d.sub); return `<option value="${esc(p.id)}">${esc(p.name)} — ${v ? "potong " + rp(v) : "belum memenuhi syarat"}</option>`; }).join("");
+  const opts = `<option value="">Tanpa promo</option>` + (S.promos || []).filter(p => p.active !== false && !p.auto).map(p => {
+    const v = Math.min(calcPromo(p, d.lines, d.sub), d.sub);
+    return `<option value="${esc(p.id)}">${esc(p.name)} — ${v ? "potong " + rp(v) : "belum memenuhi syarat"}</option>`;
+  }).join("");
   document.querySelectorAll(".promo-sel").forEach(el => { if (el.dataset.h !== opts) { el.innerHTML = opts; el.dataset.h = opts; } el.value = d.promo ? d.promo.id : ""; });
-  document.querySelectorAll(".auto-info").forEach(el => { el.style.display = d.autos.length ? "block" : "none"; el.textContent = d.autos.length ? "🏷 Promo otomatis: " + d.autos.map(a => `${a.name} (−${rp(a.v)})`).join(", ") : ""; });
+  const infoHtml = d.autos.length ? `<div>🏷 Promo otomatis: ${esc(d.autos.map(a => `${a.name} (−${rp(a.v)})`).join(", "))}</div>` : "";
+  document.querySelectorAll(".auto-info").forEach(el => { el.style.display = infoHtml ? "block" : "none"; el.innerHTML = infoHtml; });
   document.querySelectorAll(".dsc-row").forEach(r => { r.style.display = d.disc ? "flex" : "none"; r.querySelector(".dsc-v").textContent = "− " + rp(d.disc); });
 }
 function renderCart() {
@@ -3373,10 +3513,28 @@ async function saveRc() {
 // VIEW: DISKON (admin) & PROFIL TOKO
 // ==========================================
 const promoIsMultiple = p => p.multiple !== undefined ? !!p.multiple : (p.type === "bundle" || p.type === "nominal_produk");
+const pmCondShort = (c, i) => {
+  const req = c.targetType === "semua" ? "Semua Produk" : c.targetType === "produk" ? `${(c.reqIds || []).length} produk` : `Kategori ${c.category || "-"}`;
+  return `Syarat ${i + 1} (${req})`;
+};
 function promoDesc(p) {
   const m = p.min ? ` · min. belanja ${rp(p.min)}` : "", a = p.auto ? " · otomatis" : "";
-  const mult = p.type === "bundle" ? (p.multiple === false ? " · tidak kelipatan" : " · kelipatan") : p.type === "nominal_produk" ? (p.multiple === false ? " · tidak kelipatan (maks 1×/produk)" : " · kelipatan") : p.type === "nominal" ? (p.multiple === true && p.min ? " · kelipatan" : " · tidak kelipatan") : "";
+  const mult = p.type === "bundle" ? (p.multiple === false ? " · tidak kelipatan" : " · kelipatan") : p.type === "nominal_produk" ? (p.multiple === false ? " · tidak kelipatan (maks 1×/produk)" : " · kelipatan") : p.type === "nominal" ? (p.multiple === true && p.min ? " · kelipatan" : " · tidak kelipatan") : (p.type === "gratis_produk" || p.type === "paket_gratis") ? (p.multiple === true ? " · kelipatan" : " · tidak kelipatan") : "";
   const nm = id => id === "__all__" ? "Semua Produk" : ((S.products.find(x => x.id === id) || {}).name || "(produk dihapus)");
+  if (p.type === "paket_gratis") {
+    const cs = (p.conditions || []).map((c, idx) => {
+      const req = c.targetType === "semua" ? "Semua Produk" : c.targetType === "produk" ? ((c.reqIds || []).length > 3 ? `${(c.reqIds || []).length} produk terpilih` : ((c.reqIds || []).map(nm).join(", ") || "Produk terpilih")) : `Kategori ${c.category || "-"}`;
+      return `${req} ≥${c.minQty}${c.samePrice ? " (harga sama)" : ""}`;
+    }).join(" + ");
+    const bs = (p.bonuses || []).map(b => b.source === "condition" ? `${b.qty}× Syarat ${(+b.condIdx || 0) + 1}` : `${b.qty || 1}× ${nm(b.id)}`).join(" + ");
+    return `Syarat: ${cs || "-"} → Gratis: ${bs || "-"}${m}${mult}${a}`;
+  }
+  if (p.type === "gratis_produk") {
+    const req = p.targetType === "semua" ? "Semua Produk" : p.targetType === "produk" ? ((p.reqIds || []).map(nm).join(", ") || "Produk tertentu") : `Kategori ${p.category || "-"}`;
+    const ts = (p.tiers || []).slice().sort((x, y) => (+x.minQty || 0) - (+y.minQty || 0))
+      .map(t => `≥${t.minQty} → ${(t.bonuses || []).map(b => `${b.qty || 1}× ${nm(b.id)}`).join(" + ")}`).join("; ");
+    return `Beli ${req} (gabungan): ${ts || "-"}${m}${mult}${a}`;
+  }
   if (p.type === "persen_produk") return (p.items || []).map(i => `${nm(i.id)} ${i.value}%`).join(", ") + m + a;
   if (p.type === "nominal_produk") return (p.items || []).map(i => `${nm(i.id)} −${rp(i.value)}`).join(", ") + m + mult + a;
   if (p.type === "persen") return `Potongan ${p.value}%${m}${a}`;
@@ -3388,8 +3546,8 @@ function renderDiskonBody() {
   const q = S.discQ.trim().toLowerCase();
   const list = S.promos.filter(p => !q || (p.name + " " + promoDesc(p)).toLowerCase().includes(q));
   box.innerHTML = list.length ? list.map(p => `<div class="row" style="padding:12px; border:1px solid var(--line); border-radius:8px; margin-bottom:8px; gap:12px; flex-wrap:wrap">
-    <div style="min-width:0"><b>${esc(p.name)}</b> <span class="tag">${p.active === false ? "nonaktif" : "aktif"}</span>${p.auto ? ` <span class="tag">otomatis</span>` : ""}<div style="color:var(--mute); font-size:13px">${esc(promoDesc(p))}</div></div>
-    <div class="toolbar"><button class="btn sm" data-promoact="${esc(p.id)}">${p.active === false ? "Aktifkan" : "Nonaktifkan"}</button><button class="btn sm" data-editpromo="${esc(p.id)}">Edit</button><button class="btn sm del" data-delpromo="${esc(p.id)}">Hapus</button></div></div>`).join("") : `<div class="empty">${S.promos.length ? "Promo tidak ditemukan." : "Belum ada promo."}</div>`;
+    <div style="min-width:0; flex:1 1 260px"><b>${esc(p.name)}</b> <span class="tag">${p.active === false ? "nonaktif" : "aktif"}</span>${p.auto ? ` <span class="tag">otomatis</span>` : ""}<div style="color:var(--mute); font-size:13px">${esc(promoDesc(p))}</div></div>
+    <div class="toolbar"><button class="btn sm" data-promoact="${esc(p.id)}">${p.active === false ? "Aktifkan" : "Nonaktifkan"}</button><button class="btn sm" data-duppromo="${esc(p.id)}">Duplikat</button><button class="btn sm" data-editpromo="${esc(p.id)}">Edit</button><button class="btn sm del" data-delpromo="${esc(p.id)}">Hapus</button></div></div>`).join("") : `<div class="empty">${S.promos.length ? "Promo tidak ditemukan." : "Belum ada promo."}</div>`;
 }
 function rSetDiskon() {
   $("#set-content").innerHTML = `<div class="panel" style="max-width:900px">
@@ -3404,56 +3562,270 @@ async function savePromos(list) {
   catch(e) { toast("Gagal: " + errMsg(e)); }
 }
 const pmMode = t => t === "bundle" ? "bundle" : (t === "persen_produk" || t === "nominal_produk") ? "disc" : "";
+const pmProdSelectOpts = (selId = "") => {
+  const hasSel = selId && S.products.some(p => p.id === selId);
+  return (selId && !hasSel ? `<option value="${esc(selId)}" selected>(produk dihapus)</option>` : "")
+    + S.products.map(p => `<option value="${esc(p.id)}" ${p.id === selId ? "selected" : ""}>${esc(p.name)}</option>`).join("");
+};
+const pmCatSelectOpts = (selCat = "") => {
+  const cats = [...new Set([...S.cats.map(c => c.id), ...(selCat ? [selCat] : [])].filter(Boolean))];
+  return cats.length
+    ? cats.map(c => `<option value="${esc(c)}" ${c === (selCat || cats[0]) ? "selected" : ""}>${esc(c)}</option>`).join("")
+    : `<option value="">Belum ada kategori</option>`;
+};
 function pmRow(it = {}, mode = "bundle") {
   const b = mode === "bundle";
-  const opts = (mode === "disc" ? `<option value="__all__" ${it.id === "__all__" ? "selected" : ""}>Semua Produk</option>` : "")
-    + S.products.map(p => `<option value="${esc(p.id)}" ${p.id === it.id ? "selected" : ""}>${esc(p.name)}</option>`).join("");
+  const opts = (mode === "disc" ? `<option value="__all__" ${it.id === "__all__" ? "selected" : ""}>Semua Produk</option>` : "") + pmProdSelectOpts(it.id);
   return `<div class="row pm-row" style="gap:8px; margin-bottom:8px"><select class="pm-pid" style="flex:1; min-width:0">${opts}</select><input class="pm-q" type="number" min="${b ? 1 : 0}" step="any" inputmode="decimal" value="${b ? (it.qty || 1) : (it.value || "")}" style="width:${b ? 70 : 100}px"><button class="btn sm del" data-pbrm="1">✕</button></div>`;
 }
+function pmGProdRow(pid = "") {
+  return `<div class="row pm-gprow" style="gap:8px; margin-bottom:8px"><select class="pm-gpid" style="flex:1; min-width:0">${pmProdSelectOpts(pid)}</select><button class="btn sm del" data-gpbrm="1" aria-label="Hapus produk syarat">✕</button></div>`;
+}
+function pmBonusRow(b = {}) {
+  return `<div class="row pm-tbrow" style="gap:8px; margin-bottom:8px"><select class="pm-tbpid" style="flex:1; min-width:0">${pmProdSelectOpts(b.id)}</select><input class="pm-tbq" type="number" min="1" step="1" inputmode="numeric" value="${b.qty || 1}" style="width:72px" aria-label="Jumlah bonus"><button class="btn sm del" data-tbrm="1" aria-label="Hapus produk bonus">✕</button></div>`;
+}
+function pmTierCard(t = {}) {
+  const bonuses = Array.isArray(t.bonuses) && t.bonuses.length ? t.bonuses : [{}];
+  return `<div class="pm-tier">
+    <div class="pm-tier-hd">
+      <div class="pm-tier-req"><span>Mulai pembelian</span><input class="pm-tmin" type="number" min="0.1" step="any" inputmode="decimal" value="${t.minQty || ""}" placeholder="mis. 15" style="width:92px"><span>qty / ml</span></div>
+      <button class="btn sm del" data-trm="1" aria-label="Hapus tingkatan">Hapus</button>
+    </div>
+    <div class="pm-tb-lbl">Produk gratis yang didapat:</div>
+    <div class="pm-tbrows">${bonuses.map(b => pmBonusRow(b)).join("")}</div>
+    <button class="btn sm" data-tbadd="1">+ Produk Gratis</button>
+  </div>`;
+}
+function pmCondCard(c = {}, idx = 0) {
+  const tt = c.targetType || "kategori", reqSet = new Set(Array.isArray(c.reqIds) ? c.reqIds : []);
+  const chkHtml = S.products.length
+    ? S.products.map(p => `<label class="chk pm-citem" data-cname="${esc((p.name + " " + (p.category || "")).toLowerCase())}"><input type="checkbox" class="pm-cchk" value="${esc(p.id)}" ${reqSet.has(p.id) ? "checked" : ""}><span>${esc(p.name)} <small style="color:var(--mute)">(${esc(p.category || "-")})</small></span></label>`).join("")
+    : `<div class="empty" style="padding:8px">Belum ada produk.</div>`;
+  return `<div class="pm-tier pm-cond">
+    <div class="pm-tier-hd">
+      <b class="pm-cond-title">Syarat ${idx + 1}</b>
+      <button class="btn sm del" data-crm="1" aria-label="Hapus syarat">Hapus</button>
+    </div>
+    <div class="form-group" style="margin-bottom:8px"><label>Target produk</label><select class="pm-ctype">
+      <option value="kategori" ${tt === "kategori" ? "selected" : ""}>Kategori tertentu</option>
+      <option value="produk" ${tt === "produk" ? "selected" : ""}>Produk tertentu (pilih varian)</option>
+      <option value="semua" ${tt === "semua" ? "selected" : ""}>Semua produk</option>
+    </select></div>
+    <div class="form-group pm-ccatw" style="margin-bottom:8px; display:${tt === "kategori" ? "block" : "none"}"><label>Pilih kategori</label><select class="pm-ccat">${pmCatSelectOpts(c.category || "")}</select></div>
+    <div class="pm-cprodw" style="margin-bottom:10px; display:${tt === "produk" ? "block" : "none"}">
+      <div class="row" style="margin-bottom:4px"><label style="margin:0">Pilih produk syarat (gabungan)</label><small class="pm-ccount" style="color:var(--mute)">${reqSet.size} dipilih</small></div>
+      <input type="search" class="pm-csearch" placeholder="Cari produk..." style="padding:7px 10px 7px 34px; font-size:13px">
+      <div class="pm-clist">${chkHtml}</div>
+    </div>
+    <div class="row" style="gap:10px; flex-wrap:wrap; align-items:center">
+      <div style="display:flex; align-items:center; gap:8px"><span style="font-size:13px; font-weight:600">Total minimal (bayar + bonus)</span><input class="pm-cmin" type="number" min="0.1" step="any" inputmode="decimal" value="${c.minQty || ""}" placeholder="mis. 45" style="width:90px"><span style="font-size:13px">qty / ml</span></div>
+      <label class="chk" style="margin:0; font-size:13px"><input type="checkbox" class="pm-csame" ${c.samePrice ? "checked" : ""}> Harga satuan (/ml atau /pcs) harus sama</label>
+    </div>
+  </div>`;
+}
+function pmCondOptionsHTML(selIdx = 0) {
+  const cards = [...document.querySelectorAll("#pm-conds-list .pm-cond")];
+  if (!cards.length) return `<option value="0">Syarat 1</option>`;
+  return cards.map((card, i) => {
+    const tt = card.querySelector(".pm-ctype").value;
+    const label = tt === "semua" ? "Semua Produk" : tt === "produk" ? `${card.querySelectorAll(".pm-cchk:checked").length} produk` : `Kategori ${card.querySelector(".pm-ccat").value || "-"}`;
+    return `<option value="${i}" ${i === +selIdx ? "selected" : ""}>Syarat ${i + 1} (${esc(label)})</option>`;
+  }).join("");
+}
+function pmPaketBonusRow(b = {}) {
+  const src = b.source === "condition" ? "condition" : "product";
+  const refOpts = src === "condition" ? pmCondOptionsHTML(b.condIdx || 0) : pmProdSelectOpts(b.id);
+  return `<div class="pm-tier pm-pbonus" style="padding:10px">
+    <div class="row" style="gap:8px; flex-wrap:wrap">
+      <select class="pm-pbsource" style="width:170px">
+        <option value="condition" ${src === "condition" ? "selected" : ""}>Dari produk syarat</option>
+        <option value="product" ${src === "product" ? "selected" : ""}>Produk tetap</option>
+      </select>
+      <select class="pm-pbref" style="flex:1; min-width:150px">${refOpts}</select>
+      <input class="pm-pbq" type="number" min="0.1" step="any" inputmode="decimal" value="${b.qty || 1}" style="width:78px" aria-label="Jumlah gratis">
+      <button class="btn sm del" data-pbrm2="1" aria-label="Hapus bonus">✕</button>
+    </div>
+  </div>`;
+}
+function pmSyncCondCards() {
+  document.querySelectorAll("#pm-conds-list .pm-cond").forEach((card, i) => {
+    const ttl = card.querySelector(".pm-cond-title"); if (ttl) ttl.textContent = "Syarat " + (i + 1);
+    const tt = card.querySelector(".pm-ctype").value;
+    card.querySelector(".pm-ccatw").style.display = tt === "kategori" ? "block" : "none";
+    card.querySelector(".pm-cprodw").style.display = tt === "produk" ? "block" : "none";
+    const cnt = card.querySelectorAll(".pm-cchk:checked").length;
+    const ce = card.querySelector(".pm-ccount"); if (ce) ce.textContent = cnt + " dipilih";
+  });
+  document.querySelectorAll("#pm-pbonuses-list .pm-pbonus").forEach(row => {
+    const src = row.querySelector(".pm-pbsource").value, ref = row.querySelector(".pm-pbref");
+    if (src === "condition") { const cur = ref.value; ref.innerHTML = pmCondOptionsHTML(cur); }
+  });
+}
 function pmAddRow() { const r = $("#pm-rows"); r.insertAdjacentHTML("beforeend", pmRow({}, r.dataset.mode || "bundle")); pmSync(); }
+function pmGratisSync() {
+  const gw = $("#pm-gtype"); if (!gw) return;
+  const gt = gw.value;
+  $("#pm-gcatw").style.display = gt === "kategori" ? "block" : "none";
+  $("#pm-gprodw").style.display = gt === "produk" ? "block" : "none";
+  if (gt === "produk" && !$("#pm-gprods").children.length) $("#pm-gprods").innerHTML = pmGProdRow("");
+}
 function pmSync(typeChanged = false) {
-  const t = $("#pm-type").value, mode = pmMode(t), rows = $("#pm-rows");
+  const t = $("#pm-type").value, mode = pmMode(t), isG = t === "gratis_produk", isP = t === "paket_gratis", rows = $("#pm-rows");
   $("#pm-prods").style.display = mode ? "block" : "none";
-  $("#pm-valg").style.display = mode === "disc" ? "none" : "block";
+  $("#pm-gratis").style.display = isG ? "block" : "none";
+  $("#pm-paket").style.display = isP ? "block" : "none";
+  $("#pm-valg").style.display = (mode === "disc" || isG || isP) ? "none" : "block";
   $("#pm-minw").style.display = t === "bundle" ? "none" : "block";
   if (mode && rows.dataset.mode !== mode) { rows.dataset.mode = mode; rows.innerHTML = pmRow({}, mode); }
+  if (isG) {
+    if (!$("#pm-tiers-list").children.length) $("#pm-tiers-list").innerHTML = pmTierCard({ minQty: 15, bonuses: [{}] });
+    pmGratisSync();
+  }
+  if (isP) {
+    if (!$("#pm-conds-list").children.length) {
+      $("#pm-conds-list").innerHTML = pmCondCard({ targetType: "kategori", minQty: 45, samePrice: true }, 0) + pmCondCard({ targetType: "kategori", minQty: 3, samePrice: false }, 1);
+    }
+    pmSyncCondCards();
+    if (!$("#pm-pbonuses-list").children.length) {
+      $("#pm-pbonuses-list").innerHTML = pmPaketBonusRow({ source: "condition", condIdx: 0, qty: 15 }) + pmPaketBonusRow({ source: "product", qty: 1 }) + pmPaketBonusRow({ source: "product", qty: 2 });
+    }
+  }
   $("#pm-pl").textContent = t === "bundle" ? "Produk dalam paket (jumlah per paket)" : t === "persen_produk" ? "Produk & potongan persen (%) masing-masing" : "Produk & potongan nominal (Rp) per item, masing-masing";
   rows.querySelectorAll(".pm-q").forEach(i => { i.placeholder = mode === "disc" ? (t === "persen_produk" ? "%" : "Rp") : ""; });
   $("#pm-vl").textContent = t === "persen" ? "Besar potongan (%)" : t === "bundle" ? "Harga paket (Rp)" : "Besar potongan (Rp)";
   const mw = $("#pm-multw"), mc = $("#pm-mult"), mh = $("#pm-multh");
   if (mw) {
-    const showM = t === "nominal" || t === "nominal_produk" || t === "bundle";
+    const showM = t === "nominal" || t === "nominal_produk" || t === "bundle" || isG || isP;
     mw.style.display = showM ? "block" : "none";
     if (typeChanged && mc && mc.dataset.touched !== "1" && mc.dataset.isnew === "1") mc.checked = t === "bundle" || t === "nominal_produk";
-    if (mh) mh.textContent = t === "bundle" ? "Jika aktif, harga paket berlaku kelipatan (mis. beli 2 paket); jika mati, maksimal 1 paket per transaksi." : t === "nominal_produk" ? "Jika aktif, potongan dikali jumlah produk yang dibeli; jika mati, potongan hanya 1× per produk." : "Jika aktif, potongan dikali setiap kelipatan minimal belanja (wajib isi minimal belanja).";
+    if (mh) mh.textContent = isP ? "Jika mati (disarankan), bonus diberikan maksimal 1× per transaksi." : isG ? "Jika mati (disarankan), hanya mengambil tingkatan tertinggi yang tercapai (1× per transaksi, tidak kelipatan). Jika aktif, bonus tingkatan tertinggi dikali kelipatan minimal qty/ml." : t === "bundle" ? "Jika aktif, harga paket berlaku kelipatan (mis. beli 2 paket); jika mati, maksimal 1 paket per transaksi." : t === "nominal_produk" ? "Jika aktif, potongan dikali jumlah produk yang dibeli; jika mati, potongan hanya 1× per produk." : "Jika aktif, potongan dikali setiap kelipatan minimal belanja (wajib isi minimal belanja).";
   }
 }
-function openPromoForm(id) {
-  const p = S.promos.find(x => x.id === id) || { type: "nominal", active: true, items: [], multiple: false }, mode = pmMode(p.type);
-  modal(`<h2>${id ? "Edit Promo" : "Promo Baru"}</h2>
+function openPromoForm(id, duplicate = false) {
+  const src = S.promos.find(x => x.id === id);
+  const saveId = duplicate ? "" : id;
+  const p = src ? { ...src, name: duplicate ? src.name + " (Salinan)" : src.name } : { type: "nominal", active: true, items: [], multiple: false, targetType: "kategori", tiers: [], conditions: [], bonuses: [] };
+  const mode = pmMode(p.type), gType = p.targetType || "kategori";
+  const gProdHtml = (p.reqIds && p.reqIds.length ? p.reqIds : [""]).map(pid => pmGProdRow(pid)).join("");
+  const tiersHtml = (p.tiers && p.tiers.length ? p.tiers : [{ minQty: 15, bonuses: [{}] }]).map(t => pmTierCard(t)).join("");
+  const condsHtml = (p.conditions && p.conditions.length ? p.conditions : []).map((c, i) => pmCondCard(c, i)).join("");
+  modal(`<h2>${saveId ? "Edit Promo" : "Promo Baru"}</h2>
     <div class="form-group"><label>Nama promo</label><input id="pm-name" value="${esc(p.name || "")}"></div>
-    <div class="form-group"><label>Jenis</label><select id="pm-type">${[["nominal", "Potongan harga (Rp)"], ["persen", "Potongan persen (%)"], ["persen_produk", "Potongan persen produk tertentu"], ["nominal_produk", "Potongan nominal produk tertentu"], ["bundle", "Bundling (harga paket)"]].map(([k, l]) => `<option value="${k}" ${p.type === k ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+    <div class="form-group"><label>Jenis</label><select id="pm-type">${[["nominal", "Potongan harga (Rp)"], ["persen", "Potongan persen (%)"], ["persen_produk", "Potongan persen produk tertentu"], ["nominal_produk", "Potongan nominal produk tertentu"], ["bundle", "Bundling (harga paket)"], ["gratis_produk", "Gratis / bonus produk (bertingkat)"], ["paket_gratis", "Paket / BOGO multi-syarat + bonus"]].map(([k, l]) => `<option value="${k}" ${p.type === k ? "selected" : ""}>${l}</option>`).join("")}</select></div>
     <div id="pm-prods" style="display:none"><label id="pm-pl"></label><div id="pm-rows" data-mode="${mode}">${mode ? (p.items || []).map(i => pmRow(i, mode)).join("") : ""}</div><button class="btn sm" data-pbadd="1" style="margin-bottom:16px">+ Produk</button></div>
+    <div id="pm-gratis" style="display:none">
+      <div class="form-group"><label>Syarat pembelian (dihitung gabungan qty / ml)</label><select id="pm-gtype">
+        <option value="kategori" ${gType === "kategori" ? "selected" : ""}>Kategori tertentu (mis. Bibit Premium)</option>
+        <option value="produk" ${gType === "produk" ? "selected" : ""}>Produk tertentu (gabungan)</option>
+        <option value="semua" ${gType === "semua" ? "selected" : ""}>Semua produk</option>
+      </select></div>
+      <div class="form-group" id="pm-gcatw"><label>Kategori syarat</label><select id="pm-gcat">${pmCatSelectOpts(p.category || "")}</select></div>
+      <div id="pm-gprodw" style="display:none; margin-bottom:16px"><label>Produk syarat (digabung qty / ml)</label><div id="pm-gprods">${gProdHtml}</div><button class="btn sm" data-gpbadd="1">+ Produk Syarat</button></div>
+      <label style="margin-bottom:4px">Tingkatan bonus produk gratis</label>
+      <div style="font-size:12px; color:var(--mute); margin-bottom:8px">Produk bonus dipotong harganya apabila sudah diinput ke keranjang kasir.</div>
+      <div id="pm-tiers-list">${p.type === "gratis_produk" ? tiersHtml : ""}</div>
+      <button class="btn sm" data-tadd="1" style="margin-bottom:16px">+ Tambah Tingkatan</button>
+    </div>
+    <div id="pm-paket" style="display:none">
+      <label style="margin-bottom:4px">Syarat pembelian (semua syarat di bawah harus terpenuhi di keranjang)</label>
+      <div style="font-size:12px; color:var(--mute); margin-bottom:8px">Isi total qty/ml yang diinput kasir di keranjang (gabungan barang dibayar + barang bonus).</div>
+      <div id="pm-conds-list">${p.type === "paket_gratis" ? condsHtml : ""}</div>
+      <button class="btn sm" data-cadd="1" style="margin-bottom:14px">+ Tambah Syarat</button>
+      <label style="margin-bottom:4px">Produk gratis / potongan bonus</label>
+      <div style="font-size:12px; color:var(--mute); margin-bottom:8px">Pilih bagian mana saja yang dipotong harganya menjadi gratis (harus sudah diinput di keranjang kasir).</div>
+      <div id="pm-pbonuses-list"></div>
+      <button class="btn sm" data-pbadd2="1" style="margin-bottom:16px">+ Tambah Bonus</button>
+    </div>
     <div class="form-group" id="pm-valg"><label id="pm-vl"></label><input id="pm-val" type="number" min="0" value="${p.value || ""}"></div>
     <div class="form-group" id="pm-minw"><label>Minimal belanja (Rp, opsional)</label><input id="pm-min" type="number" min="0" value="${p.min || ""}"></div>
-    <div id="pm-multw"><label class="chk" style="margin-bottom:4px"><input type="checkbox" id="pm-mult" data-isnew="${id ? "0" : "1"}" ${promoIsMultiple(p) ? "checked" : ""}> Berlaku kelipatan</label>
+    <div id="pm-multw"><label class="chk" style="margin-bottom:4px"><input type="checkbox" id="pm-mult" data-isnew="${saveId ? "0" : "1"}" ${promoIsMultiple(p) ? "checked" : ""}> Berlaku kelipatan</label>
     <div id="pm-multh" style="font-size:12px; color:var(--mute); margin-bottom:12px"></div></div>
     <label class="chk" style="margin-bottom:4px"><input type="checkbox" id="pm-auto" ${p.auto ? "checked" : ""}> Terapkan otomatis (kasir tidak perlu memilih promo)</label>
-    <div style="font-size:12px; color:var(--mute); margin-bottom:12px">Promo otomatis berlaku sendiri begitu minimal belanja tercapai. Boleh dikombinasikan dengan promo pilihan kasir dan promo otomatis lain.</div>
-    <div class="dlg-actions"><button class="btn" data-close="1">Batal</button><button class="btn pri" id="pm-save" data-pid="${esc(id)}">Simpan</button></div>`);
+    <div style="font-size:12px; color:var(--mute); margin-bottom:12px">Promo otomatis berlaku sendiri begitu syarat tercapai. Matikan bila kasir memilih promo secara manual.</div>
+    <div class="dlg-actions"><button class="btn" data-close="1">Batal</button><button class="btn pri" id="pm-save" data-pid="${esc(saveId)}">Simpan</button></div>`, true);
+  if (p.type === "paket_gratis" && p.bonuses && p.bonuses.length) {
+    $("#pm-pbonuses-list").innerHTML = p.bonuses.map(b => pmPaketBonusRow(b)).join("");
+  }
   pmSync(false);
 }
 function savePromoForm(id) {
-  const name = $("#pm-name").value.trim(), type = $("#pm-type").value, mode = pmMode(type);
+  const name = $("#pm-name").value.trim(), type = $("#pm-type").value, mode = pmMode(type), isG = type === "gratis_produk", isP = type === "paket_gratis";
   let value = +$("#pm-val").value || 0;
   const min = +$("#pm-min").value || 0, auto = $("#pm-auto").checked;
-  const mult = (type === "nominal" || type === "nominal_produk" || type === "bundle") ? $("#pm-mult").checked : false;
+  const mult = (type === "nominal" || type === "nominal_produk" || type === "bundle" || isG || isP) ? $("#pm-mult").checked : false;
   if (!name) return toast("Nama promo wajib diisi");
-  if (mode !== "disc" && value <= 0) return toast("Besar potongan / harga paket wajib diisi");
+  if (!isG && !isP && mode !== "disc" && value <= 0) return toast("Besar potongan / harga paket wajib diisi");
   if (type === "persen" && value > 100) return toast("Persen maksimal 100");
   if (type === "nominal" && mult && min <= 0) return toast("Isi minimal belanja agar potongan nominal bisa berlaku kelipatan");
-  let items = [];
-  if (mode) {
+  let items = [], extra = {};
+  if (isP) {
+    const conditions = [];
+    let badCond = "";
+    document.querySelectorAll("#pm-conds-list .pm-cond").forEach((card, i) => {
+      if (badCond) return;
+      const targetType = card.querySelector(".pm-ctype").value;
+      const minQty = Math.round((+card.querySelector(".pm-cmin").value || 0) * 1000) / 1000;
+      const samePrice = card.querySelector(".pm-csame").checked;
+      let category = "", reqIds = [];
+      if (targetType === "kategori") {
+        category = card.querySelector(".pm-ccat").value;
+        if (!category) { badCond = `Pilih kategori di Syarat ${i + 1}`; return; }
+      } else if (targetType === "produk") {
+        reqIds = [...card.querySelectorAll(".pm-cchk:checked")].map(ch => ch.value).filter(Boolean);
+        if (!reqIds.length) { badCond = `Pilih minimal 1 produk di Syarat ${i + 1}`; return; }
+      }
+      if (!(minQty > 0)) { badCond = `Isi minimal qty / ml di Syarat ${i + 1}`; return; }
+      conditions.push({ targetType, category, reqIds, minQty, samePrice });
+    });
+    if (badCond) return toast(badCond);
+    if (!conditions.length) return toast("Tambahkan minimal 1 syarat pembelian");
+    const bonuses = [];
+    let badBonus = "";
+    document.querySelectorAll("#pm-pbonuses-list .pm-pbonus").forEach(row => {
+      if (badBonus) return;
+      const source = row.querySelector(".pm-pbsource").value, ref = row.querySelector(".pm-pbref").value;
+      const qty = Math.round((+row.querySelector(".pm-pbq").value || 0) * 1000) / 1000;
+      if (!(qty > 0)) { badBonus = "Isi jumlah gratis yang valid di setiap baris bonus"; return; }
+      if (source === "condition") bonuses.push({ source: "condition", condIdx: Math.max(0, Math.min(conditions.length - 1, Math.round(+ref || 0))), qty });
+      else { if (!ref) { badBonus = "Pilih produk tetap untuk bonus"; return; } bonuses.push({ source: "product", id: ref, qty }); }
+    });
+    if (badBonus) return toast(badBonus);
+    if (!bonuses.length) return toast("Tambahkan minimal 1 produk bonus");
+    value = 0;
+    extra = { conditions, bonuses };
+  } else if (isG) {
+    const targetType = $("#pm-gtype").value;
+    let category = "", reqIds = [];
+    if (targetType === "kategori") {
+      category = $("#pm-gcat").value;
+      if (!category) return toast("Pilih kategori syarat pembelian");
+    } else if (targetType === "produk") {
+      reqIds = [...new Set([...document.querySelectorAll("#pm-gprods .pm-gpid")].map(s => s.value).filter(Boolean))];
+      if (!reqIds.length) return toast("Pilih minimal 1 produk syarat pembelian");
+    }
+    const tiers = [], seenMin = new Set();
+    let badTier = "";
+    document.querySelectorAll("#pm-tiers-list .pm-tier").forEach(tr => {
+      if (badTier) return;
+      const minQty = Math.round((+tr.querySelector(".pm-tmin").value || 0) * 1000) / 1000;
+      if (!(minQty > 0)) { badTier = "Isi minimal qty / ml di setiap tingkatan"; return; }
+      if (seenMin.has(minQty)) { badTier = "Setiap tingkatan harus punya minimal qty / ml yang berbeda"; return; }
+      seenMin.add(minQty);
+      const bMap = {};
+      tr.querySelectorAll(".pm-tbrow").forEach(br => {
+        const bid = br.querySelector(".pm-tbpid").value, bq = Math.max(0, Math.round(+br.querySelector(".pm-tbq").value || 0));
+        if (bid && bq > 0) bMap[bid] = (bMap[bid] || 0) + bq;
+      });
+      const bonuses = Object.entries(bMap).map(([bid, bq]) => ({ id: bid, qty: bq }));
+      if (!bonuses.length) { badTier = "Pilih minimal 1 produk bonus di setiap tingkatan"; return; }
+      tiers.push({ minQty, bonuses });
+    });
+    if (badTier) return toast(badTier);
+    if (!tiers.length) return toast("Tambahkan minimal 1 tingkatan bonus");
+    tiers.sort((a, b) => a.minQty - b.minQty);
+    value = 0;
+    extra = { targetType, category, reqIds, tiers };
+  } else if (mode) {
     const m = {}; let bad = false;
     document.querySelectorAll(".pm-row").forEach(r => {
       const pid = r.querySelector(".pm-pid").value, raw = +r.querySelector(".pm-q").value || 0;
@@ -3467,7 +3839,7 @@ function savePromoForm(id) {
   }
   if (mode === "disc") value = 0;
   const old = S.promos.find(x => x.id === id);
-  const np = { id: id || "P" + Date.now().toString(36), name, type, value, min: type === "bundle" ? 0 : min, items, multiple: mult, auto, active: old ? old.active !== false : true };
+  const np = { id: id || "P" + Date.now().toString(36), name, type, value, min: type === "bundle" ? 0 : min, items, multiple: mult, auto, active: old ? old.active !== false : true, ...extra };
   savePromos(id ? S.promos.map(x => x.id === id ? np : x) : [...S.promos, np]);
   $("#dlg").close();
 }
@@ -4604,10 +4976,21 @@ document.addEventListener("click", e => {
   // Diskon & profil toko
   else if (d.newpromo) openPromoForm("");
   else if (d.editpromo) openPromoForm(d.editpromo);
+  else if (d.duppromo) openPromoForm(d.duppromo, true);
   else if (d.delpromo) customConfirm("Hapus promo ini?", () => savePromos(S.promos.filter(p => p.id !== d.delpromo)));
   else if (d.promoact) savePromos(S.promos.map(p => p.id === d.promoact ? { ...p, active: p.active === false } : p));
   else if (d.pbadd) pmAddRow();
   else if (d.pbrm) t.closest(".pm-row").remove();
+  else if (d.gpbadd) $("#pm-gprods").insertAdjacentHTML("beforeend", pmGProdRow(""));
+  else if (d.gpbrm) t.closest(".pm-gprow").remove();
+  else if (d.tadd) $("#pm-tiers-list").insertAdjacentHTML("beforeend", pmTierCard({ bonuses: [{}] }));
+  else if (d.trm) t.closest(".pm-tier").remove();
+  else if (d.tbadd) t.closest(".pm-tier").querySelector(".pm-tbrows").insertAdjacentHTML("beforeend", pmBonusRow({}));
+  else if (d.tbrm) t.closest(".pm-tbrow").remove();
+  else if (d.cadd) { const n = $("#pm-conds-list").children.length; $("#pm-conds-list").insertAdjacentHTML("beforeend", pmCondCard({ targetType: "kategori" }, n)); pmSyncCondCards(); }
+  else if (d.crm) { t.closest(".pm-cond").remove(); pmSyncCondCards(); }
+  else if (d.pbadd2) $("#pm-pbonuses-list").insertAdjacentHTML("beforeend", pmPaketBonusRow({ source: "product", qty: 1 }));
+  else if (d.pbrm2) t.closest(".pm-pbonus").remove();
   else if (t.id === "pm-save") savePromoForm(d.pid);
   else if (t.id === "lg-del") customConfirm("Hapus gambar profil toko?", async () => {
     try { await deleteDoc(doc(db, "meta", "shop")); S.logo = ""; applyLogo(); toast("Dihapus"); rSetProfil(); } catch(err) { toast("Gagal: " + errMsg(err)); }
@@ -4685,6 +5068,10 @@ document.addEventListener("input", e => {
   else if (id === "sp-q") { S.spQ = el.value; renderStaffPoinBody(); }
   else if (id === "perf-q") { S.perf.q = el.value; renderStaffPerfBody(); }
   else if (id === "rl-q") { S.roleQ = el.value; renderStaffRoleBody(); }
+  else if (el.classList.contains("pm-csearch")) {
+    const q = el.value.trim().toLowerCase(), box = el.closest(".pm-cprodw");
+    if (box) box.querySelectorAll(".pm-citem").forEach(it => { it.style.display = !q || (it.dataset.cname || "").includes(q) ? "" : "none"; });
+  }
   else if (id.startsWith("rc-")) updRcPrev();
 });
 document.addEventListener("focusin", e => { const el = e.target; if (el && el.dataset && el.dataset.qtyml !== undefined) setTimeout(() => { try { el.select(); } catch(_) {} }, 0); });
@@ -4710,6 +5097,13 @@ document.addEventListener("change", async e => {
     loadStaffPerf(); return;
   }
   if (cid === "pm-type") { pmSync(true); return; }
+  if (cid === "pm-gtype") { pmGratisSync(); return; }
+  if (e.target.classList && (e.target.classList.contains("pm-ctype") || e.target.classList.contains("pm-ccat") || e.target.classList.contains("pm-cchk"))) { pmSyncCondCards(); return; }
+  if (e.target.classList && e.target.classList.contains("pm-pbsource")) {
+    const row = e.target.closest(".pm-pbonus"), ref = row && row.querySelector(".pm-pbref");
+    if (ref) ref.innerHTML = e.target.value === "condition" ? pmCondOptionsHTML(0) : pmProdSelectOpts("");
+    return;
+  }
   if (cid === "pm-mult") { e.target.dataset.touched = "1"; return; }
   if (cid === "es-br") { esFillBy(null); return; }
   if (cid === "lr-type") { lrSync(); return; }
@@ -4731,6 +5125,7 @@ document.addEventListener("change", async e => {
   }
   if (e.target.dataset.qtyml) {
     const id = e.target.dataset.qtyml, p = S.products.find(x => x.id === id);
+    if (document.activeElement === e.target) e.target.blur();
     if (String(e.target.value).trim() === "") { renderCart(); return; }
     const raw = +e.target.value || 0, v = p && isBibit(p) ? Math.round(raw * 10) / 10 : Math.round(raw);
     if (v > 0) S.cart[id] = v; else delete S.cart[id];
