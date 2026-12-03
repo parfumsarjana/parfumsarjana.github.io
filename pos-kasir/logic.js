@@ -346,7 +346,12 @@ function evalPaketSingle(conds, bonuses, multiple, paid, usedBonusMap = null) {
     }
     return out;
   };
-  const fixedProdIds = new Set(bonuses.filter(b => b && b.source !== "condition" && b.source !== "category" && b.id).map(b => b.id));
+  const fixedProdIds = new Set();
+  for (const b of bonuses) {
+    if (!b || b.source === "condition" || b.source === "category") continue;
+    if (b.id) fixedProdIds.add(b.id);
+    if (Array.isArray(b.ids)) b.ids.forEach(id => { if (id) fixedProdIds.add(id); });
+  }
   const bonusCats = new Set(bonuses.filter(b => b && b.source === "category" && b.category).map(b => String(b.category).trim()));
 
   const runAtMult = m => {
@@ -433,10 +438,15 @@ function evalPaketSingle(conds, bonuses, multiple, paid, usedBonusMap = null) {
     }
 
     const prodNeed = new Map();
+    const prodMultiBonuses = [];
     for (const b of bonuses) {
-      if (!b || b.source === "condition" || b.source === "category" || !b.id) continue;
+      if (!b || b.source === "condition" || b.source === "category") continue;
       const bq = round3((+b.qty || 0) * m);
-      if (bq > 0) prodNeed.set(b.id, round3((prodNeed.get(b.id) || 0) + bq));
+      if (!(bq > 0)) continue;
+      const bIds = Array.isArray(b.ids) && b.ids.length ? [...new Set(b.ids.filter(Boolean))] : (b.id ? [b.id] : []);
+      if (!bIds.length) continue;
+      if (bIds.length === 1) prodNeed.set(bIds[0], round3((prodNeed.get(bIds[0]) || 0) + bq));
+      else prodMultiBonuses.push({ ids: bIds, needQty: bq });
     }
     for (const [id, needQty] of prodNeed.entries()) {
       granted.push({ id, qty: needQty });
@@ -445,6 +455,15 @@ function evalPaketSingle(conds, bonuses, multiple, paid, usedBonusMap = null) {
       const { haveQty, freeQty, itemDisc } = takeFromIdxs(idxs, needQty);
       if (freeQty > 0) applied.push({ id, needQty, freeQty, discount: itemDisc });
       if (haveQty < needQty) missing.push({ id, needQty, haveQty, remainingQty: round3(needQty - haveQty) });
+    }
+    for (const mb of prodMultiBonuses) {
+      const idSet = new Set(mb.ids);
+      granted.push({ source: "product", ids: mb.ids, qty: mb.needQty });
+      const idxs = [];
+      for (let i = 0; i < paid.length; i++) if (idSet.has(paid[i].id)) idxs.push(i);
+      const { haveQty, freeQty, itemDisc } = takeFromIdxs(idxs, mb.needQty);
+      if (freeQty > 0) applied.push({ source: "product", ids: mb.ids, needQty: mb.needQty, freeQty, discount: itemDisc });
+      if (haveQty < mb.needQty) missing.push({ source: "product", ids: mb.ids, needQty: mb.needQty, haveQty, remainingQty: round3(mb.needQty - haveQty) });
     }
 
     const catNeed = new Map();

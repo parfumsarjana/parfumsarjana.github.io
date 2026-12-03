@@ -449,6 +449,31 @@ test("evalPromoBonus and calcPromo support paket_gratis multi-condition paid sya
   ];
   assert.equal(calcPromo(sameCatBonus, sameCatLines, 245000), 75000);
 
+  // Combined multi-product bonus (ids: multiple chosen variants pooled together, preserved when overlapping Syarat)
+  const multiProdBonus = {
+    id: "P_MULTI_PROD_BONUS",
+    name: "Bibit 30ml + Botol 30ml 2x Gratis 1 Hermes Pilihan",
+    type: "paket_gratis",
+    multiple: false,
+    conditions: [
+      { targetType: "kategori", category: "Bibit Premium", minQty: 30, samePrice: true },
+      { targetType: "kategori", category: "Botol 30ml", minQty: 2, samePrice: false }
+    ],
+    bonuses: [
+      { source: "product", ids: ["bot_hermes_bening", "bot_hermes_amber"], qty: 1 },
+      { source: "product", ids: ["t10_a", "t10_b"], qty: 2 }
+    ]
+  };
+  const multiProdLines = [
+    { id: "bib_a", category: "Bibit Premium", price: 5000, qty: 30 },
+    { id: "bot_polos", category: "Botol 30ml", price: 10000, qty: 2 },
+    { id: "bot_hermes_amber", category: "Botol 30ml", price: 18000, qty: 1 },
+    { id: "t10_a", category: "Tester", price: 12000, qty: 1 },
+    { id: "t10_b", category: "Tester", price: 15000, qty: 1 }
+  ];
+  // Hermes Amber (18k) + t10_a (12k) + t10_b (15k) = 45,000
+  assert.equal(calcPromo(multiProdBonus, multiProdLines, 215000), 45000);
+
   // When usedBonusMap already claimed 2x t10 from manual BOGO, auto gratis_produk does NOT double-discount t10
   const autoTier = {
     id: "P_AUTO",

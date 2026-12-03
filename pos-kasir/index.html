@@ -778,7 +778,12 @@ const _logicFallback = {
       }
       return out;
     };
-    const fixedProdIds = new Set(bonuses.filter(b => b && b.source !== "condition" && b.source !== "category" && b.id).map(b => b.id));
+    const fixedProdIds = new Set();
+    for (const b of bonuses) {
+      if (!b || b.source === "condition" || b.source === "category") continue;
+      if (b.id) fixedProdIds.add(b.id);
+      if (Array.isArray(b.ids)) b.ids.forEach(id => { if (id) fixedProdIds.add(id); });
+    }
     const bonusCats = new Set(bonuses.filter(b => b && b.source === "category" && b.category).map(b => String(b.category).trim()));
 
     const runAtMult = m => {
@@ -856,11 +861,15 @@ const _logicFallback = {
         if (freeQty > 0) applied.push({ source: "condition", condIdx: +b.condIdx, needQty, freeQty, discount: itemDisc });
         if (haveQty < needQty) missing.push({ source: "condition", condIdx: +b.condIdx, needQty, haveQty, remainingQty: round3(needQty - haveQty) });
       }
-      const prodNeed = new Map();
+      const prodNeed = new Map(), prodMultiBonuses = [];
       for (const b of bonuses) {
-        if (!b || b.source === "condition" || b.source === "category" || !b.id) continue;
+        if (!b || b.source === "condition" || b.source === "category") continue;
         const bq = round3((+b.qty || 0) * m);
-        if (bq > 0) prodNeed.set(b.id, round3((prodNeed.get(b.id) || 0) + bq));
+        if (!(bq > 0)) continue;
+        const bIds = Array.isArray(b.ids) && b.ids.length ? [...new Set(b.ids.filter(Boolean))] : (b.id ? [b.id] : []);
+        if (!bIds.length) continue;
+        if (bIds.length === 1) prodNeed.set(bIds[0], round3((prodNeed.get(bIds[0]) || 0) + bq));
+        else prodMultiBonuses.push({ ids: bIds, needQty: bq });
       }
       for (const [id, needQty] of prodNeed.entries()) {
         granted.push({ id, qty: needQty });
@@ -869,6 +878,15 @@ const _logicFallback = {
         const { haveQty, freeQty, itemDisc } = takeFromIdxs(idxs, needQty);
         if (freeQty > 0) applied.push({ id, needQty, freeQty, discount: itemDisc });
         if (haveQty < needQty) missing.push({ id, needQty, haveQty, remainingQty: round3(needQty - haveQty) });
+      }
+      for (const mb of prodMultiBonuses) {
+        const idSet = new Set(mb.ids);
+        granted.push({ source: "product", ids: mb.ids, qty: mb.needQty });
+        const idxs = [];
+        for (let i = 0; i < paid.length; i++) if (idSet.has(paid[i].id)) idxs.push(i);
+        const { haveQty, freeQty, itemDisc } = takeFromIdxs(idxs, mb.needQty);
+        if (freeQty > 0) applied.push({ source: "product", ids: mb.ids, needQty: mb.needQty, freeQty, discount: itemDisc });
+        if (haveQty < mb.needQty) missing.push({ source: "product", ids: mb.ids, needQty: mb.needQty, haveQty, remainingQty: round3(mb.needQty - haveQty) });
       }
       const catNeed = new Map();
       for (const b of bonuses) {
@@ -3666,7 +3684,13 @@ function promoDesc(p) {
   const m = p.min ? ` · min. belanja ${rp(p.min)}` : "", a = p.auto ? " · otomatis" : "";
   const mult = p.type === "bundle" ? (p.multiple === false ? " · tidak kelipatan" : " · kelipatan") : p.type === "nominal_produk" ? (p.multiple === false ? " · tidak kelipatan (maks 1×/produk)" : " · kelipatan") : p.type === "nominal" ? (p.multiple === true && p.min ? " · kelipatan" : " · tidak kelipatan") : (p.type === "gratis_produk" || p.type === "paket_gratis" || p.type === "paket_gratis_bertingkat") ? (p.multiple === true ? " · kelipatan" : " · tidak kelipatan") : "";
   const nm = id => id === "__all__" ? "Semua Produk" : ((S.products.find(x => x.id === id) || {}).name || "(produk dihapus)");
-  const fmtBonus = b => b.source === "condition" ? `${b.qty}× Syarat ${(+b.condIdx || 0) + 1}` : b.source === "category" ? `${b.qty || 1}× Kategori ${b.category || "-"}` : `${b.qty || 1}× ${nm(b.id)}`;
+  const fmtBonus = b => {
+    if (b.source === "condition") return `${b.qty}× Syarat ${(+b.condIdx || 0) + 1}`;
+    if (b.source === "category") return `${b.qty || 1}× Kategori ${b.category || "-"}`;
+    const ids = Array.isArray(b.ids) && b.ids.length ? b.ids : (b.id ? [b.id] : []);
+    const label = ids.length > 3 ? `${ids.length} produk pilihan` : (ids.map(nm).join(" / ") || "(produk)");
+    return `${b.qty || 1}× ${label}`;
+  };
   if (p.type === "paket_gratis_bertingkat") {
     const ts = (p.tiers || []).map((t, idx) => {
       const cs = (t.conditions || []).map(c => {
@@ -3800,17 +3824,29 @@ function pmCondOptionsHTML(selIdx = 0, scopeOrConds = null) {
 }
 function pmPaketBonusRow(b = {}, scopeOrConds = null) {
   const src = b.source === "condition" ? "condition" : b.source === "category" ? "category" : "product";
-  const refOpts = src === "condition" ? pmCondOptionsHTML(b.condIdx || 0, scopeOrConds) : src === "category" ? pmCatSelectOpts(b.category || "") : pmProdSelectOpts(b.id);
+  const refOpts = src === "condition" ? pmCondOptionsHTML(b.condIdx || 0, scopeOrConds) : src === "category" ? pmCatSelectOpts(b.category || "") : "";
+  const idSet = new Set([...(Array.isArray(b.ids) ? b.ids : []), ...(b.id ? [b.id] : [])].filter(Boolean));
+  const chkHtml = S.products.length
+    ? S.products.map(p => `<label class="chk pm-citem" data-cname="${esc((p.name + " " + (p.category || "")).toLowerCase())}"><input type="checkbox" class="pm-pbchk" value="${esc(p.id)}" ${idSet.has(p.id) ? "checked" : ""}><span>${esc(p.name)} <small style="color:var(--mute)">(${esc(p.category || "-")})</small></span></label>`).join("")
+    : `<div class="empty" style="padding:8px">Belum ada produk.</div>`;
   return `<div class="pm-tier pm-pbonus" style="padding:10px">
     <div class="row" style="gap:8px; flex-wrap:wrap">
-      <select class="pm-pbsource" style="width:170px">
+      <select class="pm-pbsource" style="width:175px">
         <option value="product" ${src === "product" ? "selected" : ""}>Produk tertentu</option>
         <option value="category" ${src === "category" ? "selected" : ""}>Kategori tertentu</option>
         <option value="condition" ${src === "condition" ? "selected" : ""}>Dari produk syarat</option>
       </select>
-      <select class="pm-pbref" style="flex:1; min-width:150px">${refOpts}</select>
+      <select class="pm-pbref" style="flex:1; min-width:150px; display:${src === "product" ? "none" : "block"}">${refOpts}</select>
+      <div class="pm-pbcount-wrap" style="flex:1; min-width:150px; display:${src === "product" ? "flex" : "none"}; align-items:center; justify-content:space-between; gap:8px; padding:0 4px">
+        <span style="font-size:13px; color:var(--mute)">Produk bonus pilihan (gabungan)</span>
+        <small class="pm-pbcount" style="color:var(--ink); font-weight:600">${idSet.size} dipilih</small>
+      </div>
       <input class="pm-pbq" type="number" min="0.1" step="any" inputmode="decimal" value="${b.qty || 1}" style="width:78px" aria-label="Jumlah gratis">
       <button class="btn sm del" data-pbrm2="1" aria-label="Hapus bonus">✕</button>
+    </div>
+    <div class="pm-pbprodw" style="margin-top:8px; display:${src === "product" ? "block" : "none"}">
+      <input type="search" class="pm-csearch" placeholder="Cari produk bonus..." style="padding:7px 10px 7px 34px; font-size:13px">
+      <div class="pm-clist">${chkHtml}</div>
     </div>
   </div>`;
 }
@@ -3890,7 +3926,11 @@ function pmReadBonuses(scope, condCount, prefix = "") {
     if (!(qty > 0)) { bad = `${prefix}Isi jumlah gratis yang valid di setiap baris bonus`; return; }
     if (source === "condition") bonuses.push({ source: "condition", condIdx: Math.max(0, Math.min(condCount - 1, Math.round(+ref || 0))), qty });
     else if (source === "category") { if (!ref) { bad = `${prefix}Pilih kategori untuk bonus`; return; } bonuses.push({ source: "category", category: ref, qty }); }
-    else { if (!ref) { bad = `${prefix}Pilih produk tertentu untuk bonus`; return; } bonuses.push({ source: "product", id: ref, qty }); }
+    else {
+      const ids = [...row.querySelectorAll(".pm-pbchk:checked")].map(ch => ch.value).filter(Boolean);
+      if (!ids.length) { bad = `${prefix}Pilih minimal 1 produk untuk bonus`; return; }
+      bonuses.push({ source: "product", ids, ...(ids.length === 1 ? { id: ids[0] } : {}), qty });
+    }
   });
   return { bonuses, error: bad };
 }
@@ -3907,7 +3947,8 @@ function pmReadPaketTierFromEl(card) {
     const qty = +row.querySelector(".pm-pbq").value || 1;
     if (source === "condition") return { source: "condition", condIdx: +ref || 0, qty };
     if (source === "category") return { source: "category", category: ref, qty };
-    return { source: "product", id: ref, qty };
+    const ids = [...row.querySelectorAll(".pm-pbchk:checked")].map(ch => ch.value).filter(Boolean);
+    return { source: "product", ids, ...(ids.length === 1 ? { id: ids[0] } : {}), qty };
   });
   return { conditions: conds, bonuses };
 }
@@ -5342,7 +5383,7 @@ document.addEventListener("input", e => {
   else if (id === "perf-q") { S.perf.q = el.value; renderStaffPerfBody(); }
   else if (id === "rl-q") { S.roleQ = el.value; renderStaffRoleBody(); }
   else if (el.classList.contains("pm-csearch")) {
-    const q = el.value.trim().toLowerCase(), box = el.closest(".pm-cprodw");
+    const q = el.value.trim().toLowerCase(), box = el.closest(".pm-cprodw, .pm-pbprodw");
     if (box) box.querySelectorAll(".pm-citem").forEach(it => { it.style.display = !q || (it.dataset.cname || "").includes(q) ? "" : "none"; });
   }
   else if (id.startsWith("rc-")) updRcPrev();
@@ -5371,15 +5412,21 @@ document.addEventListener("change", async e => {
   if (cid === "pm-type") { pmSync(true); return; }
   if (cid === "pm-gtype") { pmGratisSync(); return; }
   if (e.target.classList && (e.target.classList.contains("pm-ctype") || e.target.classList.contains("pm-ccat") || e.target.classList.contains("pm-cchk"))) { pmSyncCondCards(e.target.closest(".pm-ptier")); return; }
+  if (e.target.classList && e.target.classList.contains("pm-pbchk")) {
+    const row = e.target.closest(".pm-pbonus"), ce = row && row.querySelector(".pm-pbcount");
+    if (ce) ce.textContent = row.querySelectorAll(".pm-pbchk:checked").length + " dipilih";
+    return;
+  }
   if (e.target.classList && e.target.classList.contains("pm-pbsource")) {
-    const row = e.target.closest(".pm-pbonus"), ref = row && row.querySelector(".pm-pbref"), pt = e.target.closest(".pm-ptier");
+    const row = e.target.closest(".pm-pbonus"), ref = row && row.querySelector(".pm-pbref"), cw = row && row.querySelector(".pm-pbcount-wrap"), pw = row && row.querySelector(".pm-pbprodw"), pt = e.target.closest(".pm-ptier");
+    const v = e.target.value;
     if (ref) {
-      ref.innerHTML = e.target.value === "condition"
-        ? pmCondOptionsHTML(0, pt ? pt.querySelector(".pm-ptconds") : null)
-        : e.target.value === "category"
-          ? pmCatSelectOpts("")
-          : pmProdSelectOpts("");
+      ref.style.display = v === "product" ? "none" : "block";
+      if (v === "condition") ref.innerHTML = pmCondOptionsHTML(0, pt ? pt.querySelector(".pm-ptconds") : null);
+      else if (v === "category") ref.innerHTML = pmCatSelectOpts("");
     }
+    if (cw) cw.style.display = v === "product" ? "flex" : "none";
+    if (pw) pw.style.display = v === "product" ? "block" : "none";
     return;
   }
   if (cid === "pm-mult") { e.target.dataset.touched = "1"; return; }
