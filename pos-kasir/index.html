@@ -692,10 +692,39 @@ const _logicFallback = {
       return t;
     }
     return [];
+  },
+  calcPromo(p, lines = [], sub = 0) {
+    if (!p) return 0;
+    if (p.type === "bundle") {
+      if (!p.items || !p.items.length) return 0;
+      let n = Infinity, base = 0;
+      for (const it of p.items) { const l = lines.find(x => x.id === it.id); if (!l) return 0; n = Math.min(n, Math.floor(l.qty / it.qty)); base += l.price * it.qty; }
+      if (!(n > 0 && isFinite(n))) return 0;
+      if (p.multiple === false) n = 1;
+      return Math.max(0, Math.round((base - p.value) * n));
+    }
+    if (sub < (p.min || 0)) return 0;
+    if (p.type === "persen_produk" || p.type === "nominal_produk") {
+      let v = 0;
+      const mult = p.multiple !== false, items = Array.isArray(p.items) ? p.items : [];
+      const allRule = items.find(it => it && it.id === "__all__") || null;
+      const specMap = new Map(items.filter(it => it && it.id && it.id !== "__all__").map(it => [it.id, it]));
+      for (const l of (lines || [])) {
+        if (!l || l.free || !(l.qty > 0) || !(l.price > 0)) continue;
+        const rule = specMap.get(l.id) || allRule;
+        if (!rule) continue;
+        const lt = Math.round(l.price * l.qty);
+        v += p.type === "persen_produk" ? Math.round(lt * Math.min(+rule.value || 0, 100) / 100) : Math.min(Math.round((+rule.value || 0) * (mult ? l.qty : 1)), lt);
+      }
+      return v;
+    }
+    if (p.type === "persen") return Math.round(sub * p.value / 100);
+    if (p.multiple === true && (p.min || 0) > 0) return Math.floor(sub / p.min) * p.value;
+    return p.value;
   }
 };
 const _logic = await import("./logic.js").catch(() => _logicFallback);
-const { DENOMS, roundPts, parsePtsInput, calcStaffPoints, calcStaffPointsFromDailyProd, validateKasirCheckout, sumDenomCounts, calcCashAudit, isBackdropOutsideClick, withTimeout, resolveInitialAuth, resolveLoginBranchSelection, calcStaffPerformance, getNavSubTabs } = { ..._logicFallback, ..._logic };
+const { DENOMS, roundPts, parsePtsInput, calcStaffPoints, calcStaffPointsFromDailyProd, validateKasirCheckout, sumDenomCounts, calcCashAudit, isBackdropOutsideClick, withTimeout, resolveInitialAuth, resolveLoginBranchSelection, calcStaffPerformance, getNavSubTabs, calcPromo } = { ..._logicFallback, ..._logic };
 
 const app = initializeApp(firebaseConfig), db = getFirestore(app), auth = getAuth(app);
 
@@ -1402,31 +1431,6 @@ function getCartData() {
   const free = rw && rc.free ? [{ ...rc.free.p, stock: kasirStockOf(rc.free.p), qty: rc.free.qty, price: 0, free: true }] : [];
   const total = sub - disc - rdisc;
   return { lines, sub, disc, mdisc, autos, promo, rw, rdisc, free, pts, total, earn: S.member ? calcEarn(lines, total) : 0 };
-}
-function calcPromo(p, lines, sub) {
-  if (!p) return 0;
-  if (p.type === "bundle") {
-    if (!p.items || !p.items.length) return 0;
-    let n = Infinity, base = 0;
-    for (const it of p.items) { const l = lines.find(x => x.id === it.id); if (!l) return 0; n = Math.min(n, Math.floor(l.qty / it.qty)); base += l.price * it.qty; }
-    if (!(n > 0 && isFinite(n))) return 0;
-    if (p.multiple === false) n = 1;
-    return Math.max(0, Math.round((base - p.value) * n));
-  }
-  if (sub < (p.min || 0)) return 0;
-  if (p.type === "persen_produk" || p.type === "nominal_produk") {
-    let v = 0;
-    const mult = p.multiple !== false;
-    for (const it of (p.items || [])) {
-      const l = lines.find(x => x.id === it.id); if (!l) continue;
-      const lt = Math.round(l.price * l.qty);
-      v += p.type === "persen_produk" ? Math.round(lt * Math.min(it.value, 100) / 100) : Math.min(Math.round(it.value * (mult ? l.qty : 1)), lt);
-    }
-    return v;
-  }
-  if (p.type === "persen") return Math.round(sub * p.value / 100);
-  if (p.multiple === true && (p.min || 0) > 0) return Math.floor(sub / p.min) * p.value;
-  return p.value;
 }
 const cartLines = d => d.lines.length ? d.lines.map(l => {
   const ml = isBibit(l);
@@ -3372,7 +3376,7 @@ const promoIsMultiple = p => p.multiple !== undefined ? !!p.multiple : (p.type =
 function promoDesc(p) {
   const m = p.min ? ` · min. belanja ${rp(p.min)}` : "", a = p.auto ? " · otomatis" : "";
   const mult = p.type === "bundle" ? (p.multiple === false ? " · tidak kelipatan" : " · kelipatan") : p.type === "nominal_produk" ? (p.multiple === false ? " · tidak kelipatan (maks 1×/produk)" : " · kelipatan") : p.type === "nominal" ? (p.multiple === true && p.min ? " · kelipatan" : " · tidak kelipatan") : "";
-  const nm = id => (S.products.find(x => x.id === id) || {}).name || "(produk dihapus)";
+  const nm = id => id === "__all__" ? "Semua Produk" : ((S.products.find(x => x.id === id) || {}).name || "(produk dihapus)");
   if (p.type === "persen_produk") return (p.items || []).map(i => `${nm(i.id)} ${i.value}%`).join(", ") + m + a;
   if (p.type === "nominal_produk") return (p.items || []).map(i => `${nm(i.id)} −${rp(i.value)}`).join(", ") + m + mult + a;
   if (p.type === "persen") return `Potongan ${p.value}%${m}${a}`;
@@ -3402,7 +3406,9 @@ async function savePromos(list) {
 const pmMode = t => t === "bundle" ? "bundle" : (t === "persen_produk" || t === "nominal_produk") ? "disc" : "";
 function pmRow(it = {}, mode = "bundle") {
   const b = mode === "bundle";
-  return `<div class="row pm-row" style="gap:8px; margin-bottom:8px"><select class="pm-pid" style="flex:1; min-width:0">${S.products.map(p => `<option value="${esc(p.id)}" ${p.id === it.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select><input class="pm-q" type="number" min="${b ? 1 : 0}" step="any" inputmode="decimal" value="${b ? (it.qty || 1) : (it.value || "")}" style="width:${b ? 70 : 100}px"><button class="btn sm del" data-pbrm="1">✕</button></div>`;
+  const opts = (mode === "disc" ? `<option value="__all__" ${it.id === "__all__" ? "selected" : ""}>Semua Produk</option>` : "")
+    + S.products.map(p => `<option value="${esc(p.id)}" ${p.id === it.id ? "selected" : ""}>${esc(p.name)}</option>`).join("");
+  return `<div class="row pm-row" style="gap:8px; margin-bottom:8px"><select class="pm-pid" style="flex:1; min-width:0">${opts}</select><input class="pm-q" type="number" min="${b ? 1 : 0}" step="any" inputmode="decimal" value="${b ? (it.qty || 1) : (it.value || "")}" style="width:${b ? 70 : 100}px"><button class="btn sm del" data-pbrm="1">✕</button></div>`;
 }
 function pmAddRow() { const r = $("#pm-rows"); r.insertAdjacentHTML("beforeend", pmRow({}, r.dataset.mode || "bundle")); pmSync(); }
 function pmSync(typeChanged = false) {
