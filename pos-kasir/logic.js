@@ -22,16 +22,16 @@ export function calcStaffPoints(items, cfg, products = []) {
     if (!(every > 0) || !(points > 0)) continue;
     let qty = 0;
     if (r.type === "kategori") {
-      const targetCat = r.category || "";
+      const targetCat = String(r.category || "").trim();
       qty = paid.filter(i => {
-        const c = (i.c !== undefined && i.c !== "") ? i.c : (prodCat.get(i.id) || "");
+        const c = String((i.c !== undefined && i.c !== "") ? i.c : (prodCat.get(i.id) || "")).trim();
         return c === targetCat;
       }).reduce((a, i) => a + (+i.qty || 0), 0);
     } else if (r.type === "produk") {
       qty = paid.filter(i => i.id === r.pid).reduce((a, i) => a + (+i.qty || 0), 0);
     }
     if (qty <= 0) continue;
-    const mult = r.multiple === false ? (qty >= every ? 1 : 0) : Math.floor(qty / every);
+    const mult = r.multiple === false ? (qty >= every ? 1 : 0) : (every === 1 ? qty : Math.floor(qty / every));
     pts += mult * points;
   }
   return Math.max(0, roundPts(pts));
@@ -46,6 +46,16 @@ export function calcStaffPointsFromDailyProd(prodMap, cfg, products = []) {
     free: false
   }));
   return calcStaffPoints(items, cfg, products);
+}
+
+export function calcDailyStaffPoints(dailyDoc, cfg, products = []) {
+  if (!dailyDoc || !cfg || cfg.on === false) return 0;
+  const rules = Array.isArray(cfg.rules) ? cfg.rules : [];
+  if (!rules.length) return 0;
+  if (dailyDoc.prod && typeof dailyDoc.prod === "object") {
+    return calcStaffPointsFromDailyProd(dailyDoc.prod, cfg, products);
+  }
+  return typeof dailyDoc.staffPoints === "number" ? Math.max(0, roundPts(dailyDoc.staffPoints)) : 0;
 }
 
 export function validateKasirCheckout({ lines, member, method, paid, total }) {
@@ -186,7 +196,7 @@ export function calcStaffPerformance(dailyDocs = [], staffList = [], cfg = null,
     if (d.byName && row.nama === row.by) row.nama = d.byName;
     if (d.bk) row.docBranches.add(d.bk);
     const cnt = +d.count || 0, qt = +d.qty || 0, rv = +d.revenue || 0;
-    const pt = typeof d.staffPoints === "number" ? d.staffPoints : calcStaffPointsFromDailyProd(d.prod, cfg, products);
+    const pt = calcDailyStaffPoints(d, cfg, products);
     row.count += cnt;
     row.qty = roundPts(row.qty + qt);
     row.rev += rv;
@@ -606,6 +616,289 @@ export function calcPromo(p, lines = [], sub = 0, usedBonusMap = null) {
   return p.value;
 }
 
+export function bottleWeightOf(p, bk = "") {
+  if (!p) return 0;
+  if (bk && p.bottleBy && typeof p.bottleBy === "object" && Object.prototype.hasOwnProperty.call(p.bottleBy, bk)) {
+    const v = p.bottleBy[bk];
+    if (typeof v === "number" && Number.isFinite(v)) return Math.max(0, v);
+  }
+  return typeof p.bottleG === "number" && Number.isFinite(p.bottleG) ? Math.max(0, p.bottleG) : 0;
+}
 
+export function calcBibitMlFromWeight(grossG, bottleG, gPerMl) {
+  const gml = +gPerMl || 0;
+  if (!(gml > 0)) return null;
+  return Math.max(0, Math.round((((+grossG || 0) - (+bottleG || 0)) / gml) * 10) / 10);
+}
 
+export function parseImportDecimal(v) {
+  if (v === null || v === undefined) return null;
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  const raw = String(v).trim();
+  if (!raw) return null;
+  let c = raw.replace(/[^\d.,-]/g, "");
+  if (!c || c === "-" || c === "." || c === ",") return null;
+  const hasDot = c.includes(".");
+  const hasComma = c.includes(",");
+  if (hasDot && hasComma) {
+    if (c.lastIndexOf(",") > c.lastIndexOf(".")) c = c.replace(/\./g, "").replace(/,/g, ".");
+    else c = c.replace(/,/g, "");
+  } else if (hasComma) {
+    const commas = (c.match(/,/g) || []).length;
+    c = commas > 1 ? c.replace(/,/g, "") : c.replace(/,/g, ".");
+  } else if (hasDot) {
+    const dots = (c.match(/\./g) || []).length;
+    if (dots > 1) c = c.replace(/\./g, "");
+  }
+  const n = parseFloat(c);
+  return Number.isFinite(n) ? n : null;
+}
 
+export function parseImportPrice(v) {
+  if (v === null || v === undefined) return null;
+  if (typeof v === "number") return Number.isFinite(v) ? Math.round(v) : null;
+  const raw = String(v).trim();
+  if (!raw) return null;
+  const cleaned = raw.replace(/rp/gi, "").trim();
+  if (/^-?\d{1,3}(\.\d{3})+$/.test(cleaned)) return parseInt(cleaned.replace(/\./g, ""), 10);
+  if (/^-?\d{1,3}(,\d{3})+$/.test(cleaned)) return parseInt(cleaned.replace(/,/g, ""), 10);
+  const dec = parseImportDecimal(raw);
+  return dec === null ? null : Math.round(dec);
+}
+
+export function parseProductImportRows(rawRows = [], { products = [], branches = [] } = {}) {
+  const brShort = b => String((b && (b.name || b.key)) || "").replace(/^parfum sarjana\s*/i, "") || (b && b.name) || "";
+  const normHdr = s => String(s || "").toLowerCase().replace(/\((g|gr|gram|ml|pcs|info)\)/gi, "").replace(/[^a-z0-9]/g, "");
+  const normVal = s => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+  const brIndex = (branches || []).map(b => ({
+    key: b.key,
+    tokens: [...new Set([normVal(b.key), normVal(brShort(b)), normVal(b.name)].filter(Boolean))]
+  }));
+  const findBranch = tok => {
+    if (!tok) return null;
+    return brIndex.find(b => b.tokens.includes(tok)) || null;
+  };
+
+  const alias = {
+    id: ["id", "idproduk"],
+    sku: ["sku", "kode", "kodesku", "kodeproduk"],
+    name: ["nama", "namaproduk", "name", "produk", "namaparfum", "aroma"],
+    category: ["kategori", "category", "kat"],
+    price: ["harga", "price", "hargajual"],
+    gPerMl: ["grml", "gperml", "gml", "gramperml", "beratjenis", "densitas", "1mlberapagram", "1mlgram"],
+    cabang: ["cabang", "branch", "namacabang", "kodecabang"],
+    genericBottle: ["beratbotol", "beratbotolbibit", "beratbotolkosong", "bottleg", "botol", "tare"],
+    genericStock: ["stok", "stock", "qty", "jumlah"]
+  };
+  const botPrefixes = ["beratbotol", "botolkosong", "bottleg", "botol", "tare"];
+  const stkPrefixes = ["stok", "stock", "qty"];
+
+  const byId = new Map((products || []).map(p => [p.id, p]));
+  const bySku = new Map((products || []).filter(p => p.sku).map(p => [String(p.sku).toLowerCase(), p]));
+
+  const rows = new Map();
+  const errs = [];
+
+  (rawRows || []).forEach((r, i) => {
+    if (!r || typeof r !== "object") return;
+    const o = {};
+    const rowBot = {};
+    const rowBotPresent = new Set();
+    const rowStk = {};
+    let hasGmlCol = false;
+    let hasCabangCol = false;
+    let hasCatCol = false;
+
+    Object.entries(r).forEach(([k, v]) => {
+      const nk = normHdr(k);
+      if (!nk) return;
+      let matched = false;
+      for (const f in alias) {
+        if (alias[f].includes(nk)) {
+          o[f] = v;
+          if (f === "gPerMl") hasGmlCol = true;
+          if (f === "cabang") hasCabangCol = true;
+          if (f === "category") hasCatCol = true;
+          matched = true;
+          break;
+        }
+      }
+      if (matched) return;
+      for (const pref of botPrefixes) {
+        if (nk.startsWith(pref)) {
+          const br = findBranch(nk.slice(pref.length));
+          if (br) {
+            rowBotPresent.add(br.key);
+            rowBot[br.key] = v;
+            matched = true;
+            break;
+          }
+        }
+      }
+      if (matched) return;
+      for (const pref of stkPrefixes) {
+        if (nk.startsWith(pref)) {
+          const br = findBranch(nk.slice(pref.length));
+          if (br) {
+            rowStk[br.key] = v;
+            matched = true;
+            break;
+          }
+        }
+      }
+    });
+
+    const name = String(o.name || "").trim();
+    const sku = String(o.sku || "").trim();
+    const id = String(o.id || "").trim();
+    const rowLine = i + 2;
+
+    if (!name && !sku && !id && (o.price === undefined || o.price === "")) return;
+    if (!name) return errs.push(`Baris ${rowLine}: nama kosong`);
+
+    const parsedPrice = o.price === undefined || o.price === "" ? null : parseImportPrice(o.price);
+    if (o.price !== undefined && o.price !== "" && parsedPrice === null) {
+      return errs.push(`Baris ${rowLine} (${name}): harga tidak valid`);
+    }
+    if (parsedPrice !== null && parsedPrice < 0) {
+      return errs.push(`Baris ${rowLine} (${name}): harga negatif`);
+    }
+
+    let gml = null;
+    if (hasGmlCol) {
+      const rawGml = String(o.gPerMl ?? "").trim();
+      if (rawGml === "") gml = 0;
+      else {
+        gml = parseImportDecimal(o.gPerMl);
+        if (gml === null || gml < 0) return errs.push(`Baris ${rowLine} (${name}): gr/ml tidak valid`);
+      }
+    }
+
+    const rowBotParsed = {};
+    const rowBotCols = new Set(rowBotPresent);
+    for (const [bk, val] of Object.entries(rowBot)) {
+      const s = String(val ?? "").trim();
+      if (s === "") {
+        rowBotParsed[bk] = null;
+      } else {
+        const d = parseImportDecimal(val);
+        if (d === null || d < 0) return errs.push(`Baris ${rowLine} (${name}): berat botol tidak valid`);
+        rowBotParsed[bk] = Math.round(d * 100) / 100;
+      }
+    }
+
+    const rowStkParsed = {};
+    for (const [bk, val] of Object.entries(rowStk)) {
+      const s = String(val ?? "").trim();
+      if (s === "") continue;
+      const d = parseImportDecimal(val);
+      if (d === null) return errs.push(`Baris ${rowLine} (${name}): stok tidak valid`);
+      rowStkParsed[bk] = d;
+    }
+
+    const cabRaw = String(o.cabang || "").trim();
+    if (hasCabangCol && cabRaw) {
+      const br = findBranch(normVal(cabRaw));
+      if (!br) return errs.push(`Baris ${rowLine} (${name}): cabang "${cabRaw}" tidak dikenal`);
+      if (o.genericBottle !== undefined) {
+        rowBotCols.add(br.key);
+        const s = String(o.genericBottle ?? "").trim();
+        if (s === "") rowBotParsed[br.key] = null;
+        else {
+          const d = parseImportDecimal(o.genericBottle);
+          if (d === null || d < 0) return errs.push(`Baris ${rowLine} (${name}): berat botol tidak valid`);
+          rowBotParsed[br.key] = Math.round(d * 100) / 100;
+        }
+      }
+      if (o.genericStock !== undefined && String(o.genericStock ?? "").trim() !== "") {
+        const d = parseImportDecimal(o.genericStock);
+        if (d === null) return errs.push(`Baris ${rowLine} (${name}): stok tidak valid`);
+        rowStkParsed[br.key] = d;
+      }
+    } else if (!hasCabangCol && o.genericBottle !== undefined && String(o.genericBottle ?? "").trim() !== "") {
+      const d = parseImportDecimal(o.genericBottle);
+      if (d === null || d < 0) return errs.push(`Baris ${rowLine} (${name}): berat botol tidak valid`);
+      const rounded = Math.round(d * 100) / 100;
+      (branches || []).forEach(b => {
+        if (!rowBotCols.has(b.key)) {
+          rowBotCols.add(b.key);
+          rowBotParsed[b.key] = rounded;
+        }
+      });
+    }
+
+    const mergeKey = id || (sku ? "sku:" + sku.toLowerCase() : (hasCabangCol ? "name:" + name.toLowerCase() : "row" + i));
+    let entry = rows.get(mergeKey);
+    if (!entry) {
+      entry = {
+        rowLine,
+        id,
+        sku,
+        name,
+        category: hasCatCol ? String(o.category || "").trim() : undefined,
+        price: parsedPrice,
+        hasGmlCol,
+        gPerMl: gml,
+        bottleBy: {},
+        bottleCols: new Set(),
+        stockBy: {}
+      };
+      rows.set(mergeKey, entry);
+    } else {
+      if (parsedPrice !== null) entry.price = parsedPrice;
+      if (hasCatCol && entry.category === undefined) entry.category = String(o.category || "").trim();
+      if (hasGmlCol) {
+        entry.hasGmlCol = true;
+        if (gml !== null) entry.gPerMl = gml;
+      }
+    }
+
+    rowBotCols.forEach(bk => entry.bottleCols.add(bk));
+    for (const [bk, val] of Object.entries(rowBotParsed)) {
+      entry.bottleBy[bk] = val;
+    }
+    for (const [bk, val] of Object.entries(rowStkParsed)) {
+      entry.stockBy[bk] = val;
+    }
+  });
+
+  const list = [];
+  for (const r of rows.values()) {
+    const ex = byId.get(r.id) || (r.sku && bySku.get(r.sku.toLowerCase())) || null;
+    if (r.price === null) {
+      if (ex && typeof ex.price === "number") r.price = ex.price;
+      else { errs.push(`Baris ${r.rowLine} (${r.name}): harga kosong`); continue; }
+    }
+    const effGml = r.hasGmlCol ? (r.gPerMl || 0) : (ex ? (+ex.gPerMl || 0) : 0);
+    const hasPositiveBottle = Object.values(r.bottleBy).some(v => typeof v === "number" && v > 0);
+    if (hasPositiveBottle && !(effGml > 0)) {
+      errs.push(`Baris ${r.rowLine} (${r.name}): isi 'gr/ml' jika berat botol diisi`);
+      continue;
+    }
+    const cleanBot = {};
+    for (const bk of r.bottleCols) {
+      const v = r.bottleBy[bk];
+      if (effGml > 0) cleanBot[bk] = typeof v === "number" ? v : 0;
+    }
+    const cleanStk = {};
+    for (const [bk, v] of Object.entries(r.stockBy)) {
+      cleanStk[bk] = effGml > 0 ? Math.round(v * 10) / 10 : Math.round(v);
+    }
+    list.push({
+      id: r.id,
+      sku: r.sku,
+      name: r.name,
+      category: r.category !== undefined ? r.category : (ex ? (ex.category || "") : ""),
+      price: r.price,
+      hasGmlCol: r.hasGmlCol,
+      gPerMl: r.hasGmlCol ? (r.gPerMl || 0) : null,
+      bottleBy: cleanBot,
+      bottleCols: [...r.bottleCols],
+      stockBy: cleanStk,
+      ex
+    });
+  }
+
+  return { list, errs };
+}

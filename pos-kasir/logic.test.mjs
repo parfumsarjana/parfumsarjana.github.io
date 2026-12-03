@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   calcStaffPoints,
   calcStaffPointsFromDailyProd,
+  calcDailyStaffPoints,
   validateKasirCheckout,
   sumDenomCounts,
   calcCashAudit,
@@ -16,7 +17,12 @@ import {
   staffDisplayName,
   getNavSubTabs,
   evalPromoBonus,
-  calcPromo
+  calcPromo,
+  bottleWeightOf,
+  calcBibitMlFromWeight,
+  parseImportDecimal,
+  parseImportPrice,
+  parseProductImportRows
 } from "./logic.js";
 
 test("calcStaffPoints calculates product and category rules accurately", () => {
@@ -624,7 +630,161 @@ test("staffDisplayName prefers panggilan over nama and calcStaffPerformance uses
   assert.equal(withCat.rows[0].categories[1].category, "Botol 30ml");
 });
 
+test("bottleWeightOf and calcBibitMlFromWeight handle per-branch bottle weights and legacy fallback", () => {
+  const legacyBibit = { id: "b1", gPerMl: 0.85, bottleG: 35 };
+  assert.equal(bottleWeightOf(legacyBibit, "ums"), 35);
+  assert.equal(bottleWeightOf(legacyBibit, "uns"), 35);
 
+  const perBranchBibit = { id: "b2", gPerMl: 0.85, bottleG: 35, bottleBy: { ums: 38, uns: 46, c3: 0 } };
+  assert.equal(bottleWeightOf(perBranchBibit, "ums"), 38);
+  assert.equal(bottleWeightOf(perBranchBibit, "uns"), 46);
+  assert.equal(bottleWeightOf(perBranchBibit, "c3"), 0);
+  assert.equal(bottleWeightOf(perBranchBibit, "unknown"), 35);
 
+  // Same 208g gross weight yields different ml at UMS (38g bottle) vs UNS (46g bottle)
+  assert.equal(calcBibitMlFromWeight(208, bottleWeightOf(perBranchBibit, "ums"), perBranchBibit.gPerMl), 200);
+  assert.equal(calcBibitMlFromWeight(208, bottleWeightOf(perBranchBibit, "uns"), perBranchBibit.gPerMl), 190.6);
+  assert.equal(calcBibitMlFromWeight(30, 38, 0.85), 0);
+  assert.equal(calcBibitMlFromWeight(208, 38, 0), null);
+});
 
+test("parseImportDecimal and parseImportPrice handle Indonesian and standard formats", () => {
+  assert.equal(parseImportDecimal("0.85"), 0.85);
+  assert.equal(parseImportDecimal("0,85"), 0.85);
+  assert.equal(parseImportDecimal("35,5 g"), 35.5);
+  assert.equal(parseImportDecimal("1.250,5"), 1250.5);
+  assert.equal(parseImportDecimal(""), null);
 
+  assert.equal(parseImportPrice("Rp 75.000"), 75000);
+  assert.equal(parseImportPrice("75,000"), 75000);
+  assert.equal(parseImportPrice(3000), 3000);
+});
+
+test("parseProductImportRows parses gr/ml, per-branch bottle weights, and branch stocks (wide and long format)", () => {
+  const branches = [
+    { key: "ums", name: "Parfum Sarjana UMS" },
+    { key: "uns", name: "Parfum Sarjana UNS" }
+  ];
+  const products = [
+    { id: "P1", sku: "BBT-01", name: "Baccarat", category: "Bibit", price: 3000, gPerMl: 0.85, bottleBy: { ums: 35, uns: 40 } }
+  ];
+
+  // Wide format (same as exportProducts output)
+  const wide = parseProductImportRows([
+    {
+      ID: "P1",
+      SKU: "BBT-01",
+      Nama: "Baccarat",
+      Kategori: "Bibit",
+      Harga: 3500,
+      "gr/ml": "0,9",
+      "Berat Botol UMS (g)": "36,5",
+      "Stok UMS": "240,5",
+      "Berat Botol UNS (g)": 44,
+      "Stok UNS": 180
+    },
+    {
+      SKU: "BTL-30",
+      Nama: "Botol Dior 30ml",
+      Kategori: "Botol",
+      Harga: "15.000",
+      "gr/ml": "",
+      "Berat Botol UMS (g)": "",
+      "Stok UMS": 50,
+      "Berat Botol UNS (g)": "",
+      "Stok UNS": 30
+    }
+  ], { products, branches });
+
+  assert.equal(wide.errs.length, 0);
+  assert.equal(wide.list.length, 2);
+  assert.equal(wide.list[0].ex.id, "P1");
+  assert.equal(wide.list[0].gPerMl, 0.9);
+  assert.deepEqual(wide.list[0].bottleBy, { ums: 36.5, uns: 44 });
+  assert.deepEqual(wide.list[0].stockBy, { ums: 240.5, uns: 180 });
+  assert.equal(wide.list[1].ex, null);
+  assert.equal(wide.list[1].price, 15000);
+  assert.equal(wide.list[1].gPerMl, 0);
+  assert.deepEqual(wide.list[1].bottleBy, {});
+  assert.deepEqual(wide.list[1].stockBy, { ums: 50, uns: 30 });
+
+  // Long format (one row per product + branch using Cabang column)
+  const longFmt = parseProductImportRows([
+    { SKU: "BBT-02", Nama: "Aventus", Kategori: "Bibit", Harga: 4000, "gr/ml": 0.88, Cabang: "UMS", "Berat Botol": 33, Stok: 120 },
+    { SKU: "BBT-02", Nama: "Aventus", Kategori: "Bibit", Harga: 4000, "gr/ml": 0.88, Cabang: "Parfum Sarjana UNS", "Berat Botol": 41, Stok: 95 }
+  ], { products, branches });
+
+  assert.equal(longFmt.errs.length, 0);
+  assert.equal(longFmt.list.length, 1);
+  assert.equal(longFmt.list[0].gPerMl, 0.88);
+  assert.deepEqual(longFmt.list[0].bottleBy, { ums: 33, uns: 41 });
+  assert.deepEqual(longFmt.list[0].stockBy, { ums: 120, uns: 95 });
+
+  // Validation error when bottle weight > 0 without gr/ml
+  const bad = parseProductImportRows([
+    { SKU: "ERR-1", Nama: "Salah", Harga: 5000, "gr/ml": "", "Berat Botol UMS (g)": 35 }
+  ], { products, branches });
+  assert.equal(bad.list.length, 0);
+  assert.equal(bad.errs.length, 1);
+});
+
+test("calcDailyStaffPoints and calcStaffPerformance always recalculate from prod using latest rules", () => {
+  const staffList = [
+    { username: "putriardila", nama: "Putri Ardila", role: "kasir", branches: ["ums"], active: true },
+    { username: "lestarianggie", nama: "Lestari Alisea Anggie", role: "kasir", branches: ["ums"], active: true }
+  ];
+  const dailyDocs = [
+    {
+      bk: "ums",
+      by: "putriardila",
+      count: 10,
+      qty: 300,
+      revenue: 900000,
+      staffPoints: 5.2, // stale points from old rules or partial import day
+      prod: { bib1: { n: "Bibit A", c: "Bibit Premium", q: 280.5, r: 800000 }, bot1: { n: "Botol", c: "Botol", q: 10, r: 100000 } }
+    },
+    {
+      bk: "ums",
+      by: "putriardila",
+      count: 4,
+      qty: 201.5,
+      revenue: 592500,
+      staffPoints: 14.6,
+      prod: { bib1: { n: "Bibit A", c: "Bibit Premium", q: 195.5, r: 586500 }, bot1: { n: "Botol", c: "Botol", q: 3, r: 66000 } }
+    },
+    {
+      bk: "ums",
+      by: "lestarianggie",
+      count: 13,
+      qty: 250,
+      revenue: 803000,
+      staffPoints: 15.9,
+      prod: { bib1: { n: "Bibit A", c: "Bibit Premium", q: 242, r: 740000 } }
+    }
+  ];
+
+  const cfg = {
+    on: true,
+    target: 50,
+    rules: [{ id: "r1", type: "kategori", category: "Bibit Premium", every: 1, points: 0.1, multiple: true }]
+  };
+
+  const res = calcStaffPerformance(dailyDocs, staffList, cfg, []);
+  const putri = res.rows.find(r => r.by === "putriardila");
+  const lestari = res.rows.find(r => r.by === "lestarianggie");
+  assert.equal(putri.pts, 47.6);
+  assert.equal(lestari.pts, 24.2);
+  assert.equal(res.totals.pts, 71.8);
+
+  // Updating rule immediately recalculates historical daily docs
+  const updatedCfg = {
+    on: true,
+    target: 50,
+    rules: [{ id: "r1", type: "kategori", category: "Bibit Premium", every: 1, points: 0.2, multiple: true }]
+  };
+  assert.equal(calcDailyStaffPoints(dailyDocs[2], updatedCfg), 48.4);
+
+  // Turning off staff points program zeroes all points
+  assert.equal(calcDailyStaffPoints(dailyDocs[2], { ...cfg, on: false }), 0);
+  assert.equal(calcStaffPerformance(dailyDocs, staffList, { ...cfg, on: false }, []).totals.pts, 0);
+});

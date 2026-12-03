@@ -578,13 +578,13 @@ const _logicFallback = {
       if (!(every > 0) || !(points > 0)) continue;
       let qty = 0;
       if (r.type === "kategori") {
-        const targetCat = r.category || "";
-        qty = paid.filter(i => ((i.c !== undefined && i.c !== "") ? i.c : (prodCat.get(i.id) || "")) === targetCat).reduce((a, i) => a + (+i.qty || 0), 0);
+        const targetCat = String(r.category || "").trim();
+        qty = paid.filter(i => String((i.c !== undefined && i.c !== "") ? i.c : (prodCat.get(i.id) || "")).trim() === targetCat).reduce((a, i) => a + (+i.qty || 0), 0);
       } else if (r.type === "produk") {
         qty = paid.filter(i => i.id === r.pid).reduce((a, i) => a + (+i.qty || 0), 0);
       }
       if (qty <= 0) continue;
-      const mult = r.multiple === false ? (qty >= every ? 1 : 0) : Math.floor(qty / every);
+      const mult = r.multiple === false ? (qty >= every ? 1 : 0) : (every === 1 ? qty : Math.floor(qty / every));
       pts += mult * points;
     }
     return Math.max(0, _logicFallback.roundPts(pts));
@@ -593,6 +593,15 @@ const _logicFallback = {
     if (!prodMap || !cfg || cfg.on === false) return 0;
     const items = Object.entries(prodMap).map(([id, p]) => ({ id, c: p && p.c ? p.c : "", qty: +(p && p.q) || 0, free: false }));
     return _logicFallback.calcStaffPoints(items, cfg, products);
+  },
+  calcDailyStaffPoints(dailyDoc, cfg, products = []) {
+    if (!dailyDoc || !cfg || cfg.on === false) return 0;
+    const rules = Array.isArray(cfg.rules) ? cfg.rules : [];
+    if (!rules.length) return 0;
+    if (dailyDoc.prod && typeof dailyDoc.prod === "object") {
+      return _logicFallback.calcStaffPointsFromDailyProd(dailyDoc.prod, cfg, products);
+    }
+    return typeof dailyDoc.staffPoints === "number" ? Math.max(0, _logicFallback.roundPts(dailyDoc.staffPoints)) : 0;
   },
   validateKasirCheckout({ lines, member, method, paid, total }) {
     if (!lines || !lines.length) return { ok: false, error: "Keranjang kosong!" };
@@ -673,7 +682,7 @@ const _logicFallback = {
       row.count += (+d.count || 0);
       row.qty = _logicFallback.roundPts(row.qty + (+d.qty || 0));
       row.rev += (+d.revenue || 0);
-      row.pts = _logicFallback.roundPts(row.pts + (typeof d.staffPoints === "number" ? d.staffPoints : _logicFallback.calcStaffPointsFromDailyProd(d.prod, cfg, products)));
+      row.pts = _logicFallback.roundPts(row.pts + _logicFallback.calcDailyStaffPoints(d, cfg, products));
       Object.entries(d.prod || {}).forEach(([pid, p]) => {
         if (!p) return;
         const pq = +p.q || 0, pr = +p.r || 0;
@@ -1003,10 +1012,49 @@ const _logicFallback = {
     if (p.type === "persen") return Math.round(sub * p.value / 100);
     if (p.multiple === true && (p.min || 0) > 0) return Math.floor(sub / p.min) * p.value;
     return p.value;
-  }
+  },
+  bottleWeightOf(p, bk = "") {
+    if (!p) return 0;
+    if (bk && p.bottleBy && typeof p.bottleBy === "object" && Object.prototype.hasOwnProperty.call(p.bottleBy, bk)) {
+      const v = p.bottleBy[bk];
+      if (typeof v === "number" && Number.isFinite(v)) return Math.max(0, v);
+    }
+    return typeof p.bottleG === "number" && Number.isFinite(p.bottleG) ? Math.max(0, p.bottleG) : 0;
+  },
+  calcBibitMlFromWeight(grossG, bottleG, gPerMl) {
+    const gml = +gPerMl || 0;
+    if (!(gml > 0)) return null;
+    return Math.max(0, Math.round((((+grossG || 0) - (+bottleG || 0)) / gml) * 10) / 10);
+  },
+  parseImportDecimal(v) {
+    if (v === null || v === undefined) return null;
+    if (typeof v === "number") return Number.isFinite(v) ? v : null;
+    const raw = String(v).trim();
+    if (!raw) return null;
+    let c = raw.replace(/[^\d.,-]/g, "");
+    if (!c || c === "-" || c === "." || c === ",") return null;
+    const hasDot = c.includes("."), hasComma = c.includes(",");
+    if (hasDot && hasComma) c = c.lastIndexOf(",") > c.lastIndexOf(".") ? c.replace(/\./g, "").replace(/,/g, ".") : c.replace(/,/g, "");
+    else if (hasComma) c = (c.match(/,/g) || []).length > 1 ? c.replace(/,/g, "") : c.replace(/,/g, ".");
+    else if (hasDot && (c.match(/\./g) || []).length > 1) c = c.replace(/\./g, "");
+    const n = parseFloat(c);
+    return Number.isFinite(n) ? n : null;
+  },
+  parseImportPrice(v) {
+    if (v === null || v === undefined) return null;
+    if (typeof v === "number") return Number.isFinite(v) ? Math.round(v) : null;
+    const raw = String(v).trim();
+    if (!raw) return null;
+    const cleaned = raw.replace(/rp/gi, "").trim();
+    if (/^-?\d{1,3}(\.\d{3})+$/.test(cleaned)) return parseInt(cleaned.replace(/\./g, ""), 10);
+    if (/^-?\d{1,3}(,\d{3})+$/.test(cleaned)) return parseInt(cleaned.replace(/,/g, ""), 10);
+    const dec = _logicFallback.parseImportDecimal(raw);
+    return dec === null ? null : Math.round(dec);
+  },
+  parseProductImportRows(rawRows = [], opts = {}) { return { list: [], errs: [] }; }
 };
 const _logic = await import("./logic.js").catch(() => _logicFallback);
-const { DENOMS, roundPts, parsePtsInput, calcStaffPoints, calcStaffPointsFromDailyProd, validateKasirCheckout, sumDenomCounts, calcCashAudit, isBackdropOutsideClick, withTimeout, resolveInitialAuth, resolveLoginBranchSelection, staffDisplayName, calcStaffPerformance, getNavSubTabs, evalPromoBonus, calcPromo } = { ..._logicFallback, ..._logic };
+const { DENOMS, roundPts, parsePtsInput, calcStaffPoints, calcStaffPointsFromDailyProd, calcDailyStaffPoints, validateKasirCheckout, sumDenomCounts, calcCashAudit, isBackdropOutsideClick, withTimeout, resolveInitialAuth, resolveLoginBranchSelection, staffDisplayName, calcStaffPerformance, getNavSubTabs, evalPromoBonus, calcPromo, bottleWeightOf, calcBibitMlFromWeight, parseImportDecimal, parseImportPrice, parseProductImportRows } = { ..._logicFallback, ..._logic };
 
 const app = initializeApp(firebaseConfig), db = getFirestore(app), auth = getAuth(app);
 
@@ -1117,10 +1165,11 @@ const kasirBk = () => (S.me && S.me.bk) ? S.me.bk : (S.kasirBk && activeBranches
 const isRiwayat = () => S.tab === "laporan" && S.lapTab === "riwayat";
 const can = p => S.admin || !!(S.me && S.roles[S.me.role] && S.roles[S.me.role].perms && S.roles[S.me.role].perms[p]);
 const roleName = id => id === "admin" ? "Admin" : ((S.roles[id] && S.roles[id].name) || id);
+const isBibit = p => !!(p && +p.gPerMl > 0);
 const stockOf = (p, bk = S.me && S.me.bk) => { const v = p && p.stockBy && p.stockBy[bk]; return typeof v === "number" ? v : 0; };
 const kasirStockOf = p => { const bk = kasirBk(); return bk ? stockOf(p, bk) : activeBranches().reduce((a, b) => a + stockOf(p, b.key), 0); };
 const brShort = b => String(b.name || b.key).replace(/^parfum sarjana\s*/i, "") || b.name;
-const stockInfoHTML = p => S.branches.map(b => { const v = stockOf(p, b.key); return `<div style="white-space:nowrap">${esc(brShort(b))}: ${v < 0 ? `<span class="tag bad">${v}</span>` : `<b>${v}</b>`}</div>`; }).join("");
+const stockInfoHTML = p => S.branches.map(b => { const v = stockOf(p, b.key), u = isBibit(p) ? " ml" : ""; return `<div style="white-space:nowrap">${esc(brShort(b))}: ${v < 0 ? `<span class="tag bad">${v}${u}</span>` : `<b>${v}${u}</b>`}</div>`; }).join("");
 const bkOf = s => s.bk || (S.branches.find(b => b.name === s.branch) || {}).key || LEGACY_BR[s.branch];
 
 const getCol = c => collection(db, c);
@@ -1203,6 +1252,7 @@ function subscribeData() {
   unsubscribers.push(onSnapshot(getCol("products"), snap => {
     pDone();
     S.products = snap.docs.map(d => ({id: d.id, ...d.data()})).sort((a,b) => String(a.name).localeCompare(String(b.name)));
+    if (S.me && !S.admin) loadMyStaffPoints();
     live();
   }, e => { pDone(); toast("Gagal memuat produk: " + errMsg(e)); }));
   sub(doc(db, "meta", "categories"), snap => {
@@ -1220,6 +1270,7 @@ function subscribeData() {
   sub(doc(db, "meta", "staffPoints"), snap => {
     S.staffPoin = { ...DEF_STAFF_POIN, ...(snap.exists() ? snap.data() : {}) };
     loadMyStaffPoints();
+    if (S.admin && S.tab === "staff" && S.staffTab === "poin") loadAllStaffPoints();
     live();
   });
   subscribeBranchesCash();
@@ -2373,17 +2424,20 @@ async function runSaleImport() {
     list.forEach((r, idx) => {
       const id = (r.ex && renameDup) ? ("INV" + r.day.slice(2).replace(/-/g, "") + "-" + Math.random().toString(36).slice(2, 6).toUpperCase() + idx) : r.id;
       const items = r.items.map(it => ({ id: it.id, name: it.name, c: it.c || "", price: it.price, qty: it.qty, ...(it.u ? { u: it.u } : {}), note: null }));
+      const staffPts = calcStaffPoints(items, S.staffPoin, S.products);
       const sale = {
         ts: ts(r.ts), day: r.day, branch: r.branch, bk: r.bk, by: r.by, byName: r.byName,
         member: r.member, items, subtotal: r.sub, discount: r.disc, promo: r.disc > 0 ? { id: "manual", name: "Diskon impor" } : null,
         reward: null, total: r.total, method: r.method, paid: r.paid, change: r.change,
+        ...(staffPts > 0 ? { staffPoints: staffPts } : {}),
         importedBy: S.me.username, importedAt: ts(now)
       };
       ops.push(b => b.set(doc(db, "branches", r.bk, "sales", id), sale));
       const dk = `${r.bk}|${r.day}|${r.by}`;
       let dg = dailyAgg.get(dk);
-      if (!dg) { dg = { bk: r.bk, day: r.day, ts: r.ts, by: r.by, byName: r.byName, rev: 0, count: 0, qty: 0, methods: {}, prod: {} }; dailyAgg.set(dk, dg); }
+      if (!dg) { dg = { bk: r.bk, day: r.day, ts: r.ts, by: r.by, byName: r.byName, rev: 0, count: 0, qty: 0, pts: 0, methods: {}, prod: {} }; dailyAgg.set(dk, dg); }
       dg.rev += r.total; dg.count += 1;
+      dg.pts = roundPts(dg.pts + staffPts);
       dg.methods[r.method] = (dg.methods[r.method] || 0) + r.total;
       items.forEach(it => {
         dg.qty = r2(dg.qty + it.qty);
@@ -2411,6 +2465,7 @@ async function runSaleImport() {
       ops.push(b => b.set(doc(db, "branches", dg.bk, "daily", dg.day + "_" + dg.by), {
         day: dg.day, dayTs: ts(sod(dg.ts)), by: dg.by, ...(dg.byName ? { byName: dg.byName } : {}),
         revenue: increment(dg.rev), count: increment(dg.count), qty: increment(dg.qty),
+        ...(dg.pts > 0 ? { staffPoints: increment(dg.pts) } : {}),
         methods: Object.fromEntries(Object.entries(dg.methods).map(([m, v]) => [m, increment(v)])),
         prod: Object.fromEntries(Object.entries(dg.prod).map(([pid, v]) => [pid, { n: v.n, c: v.c, q: increment(v.q), r: increment(v.r) }]))
       }, { merge: true }));
@@ -2427,7 +2482,8 @@ async function runSaleImport() {
     });
     await chunked(ops, (b, fn) => fn(b));
     if (memAgg.size) memInval();
-    $("#dlg").close(); toast(`${list.length} transaksi berhasil diimpor`); loadData();
+    S.staffPtsMap = null; S.perf.daily = null;
+    $("#dlg").close(); toast(`${list.length} transaksi berhasil diimpor`); loadMyStaffPoints(); loadData();
   } catch(e) { toast("Gagal impor: " + errMsg(e)); btn.disabled = false; btn.textContent = "Impor"; }
 }
 
@@ -3074,7 +3130,7 @@ function renderProdTable() {
   tb.innerHTML = items.length ? items.map(p => `
     <tr>
       <td><input type="checkbox" data-sel="${p.id}" ${S.sel.has(p.id) ? "checked" : ""}></td>
-      <td><div style="display:flex; align-items:center; gap:10px">${p.image ? `<img class="prod-thumb" src="${esc(p.image)}" alt="">` : ""}<div><b>${esc(p.name)}</b><br><small style="color:var(--mute)">${esc(p.sku)}</small>${isBibit(p) ? `<br><span class="tag">bibit · ${p.gPerMl} g/ml · botol ${p.bottleG || 0} g</span>` : ""}</div></div></td>
+      <td><div style="display:flex; align-items:center; gap:10px">${p.image ? `<img class="prod-thumb" src="${esc(p.image)}" alt="">` : ""}<div><b>${esc(p.name)}</b><br><small style="color:var(--mute)">${esc(p.sku)}</small>${isBibit(p) ? `<br><span class="tag">bibit · ${p.gPerMl} g/ml</span><br><small style="color:var(--mute)">Botol: ${S.branches.map(b => `${esc(brShort(b))} ${bottleWeightOf(p, b.key)} g`).join(" · ")}</small>` : ""}</div></div></td>
       <td>${esc(p.category || "-")}</td><td class="n">${rp(p.price)}</td>
       <td style="font-size:13px">${stockInfoHTML(p)}</td>
       <td><button class="btn sm" data-editprod="${p.id}">Edit</button><button class="btn sm del" data-delprod="${p.id}" style="margin-left:4px">Hapus</button></td>
@@ -3121,9 +3177,13 @@ function openProductForm(id) {
       <input type="file" id="fp-img-file" accept="image/*">
     </div>
     <div class="form-group" style="border:1px solid var(--line); border-radius:8px; padding:12px"><label style="color:var(--ink)">Pengaturan Bibit (opsional, kosongkan jika bukan bibit)</label>
-      <div class="form-row"><div><label>1 ml = berapa gram</label><input type="number" step="any" min="0" id="fp-gml" placeholder="mis. 0.85" value="${esc(e.gPerMl || "")}"></div>
-      <div><label>Berat botol kosong (gram)</label><input type="number" step="any" min="0" id="fp-bot" placeholder="mis. 35" value="${esc(e.bottleG || "")}"></div></div>
-      <small style="color:var(--mute)">Jika diisi, stok bibit dihitung dalam ml dan saat Stok Opname cukup isi berat timbangan (gram).</small></div>
+      <div class="form-group" style="margin-bottom:10px"><label>1 ml = berapa gram</label><input type="number" step="any" min="0" id="fp-gml" placeholder="mis. 0.85" value="${esc(e.gPerMl || "")}"></div>
+      <div class="form-group" style="margin-bottom:6px"><label>Berat botol kosong per cabang (gram)</label>
+        <div class="form-row" style="flex-wrap:wrap">
+          ${S.branches.map(b => `<div style="min-width:120px; margin-bottom:8px"><label style="font-size:12px" title="${esc(b.name)}">${esc(brShort(b))}</label><input type="number" step="any" min="0" data-fpbot="${esc(b.key)}" placeholder="mis. 35" value="${esc(id && isBibit(e) ? bottleWeightOf(e, b.key) : "")}"></div>`).join("")}
+        </div>
+      </div>
+      <small style="color:var(--mute)">Jika diisi, stok bibit dihitung dalam ml dan saat Stok Opname otomatis dikurangi berat botol cabang masing-masing.</small></div>
     <div class="form-group"><label>Stok per cabang (info saja)</label>${id ? `<div style="display:flex; gap:16px; flex-wrap:wrap">${stockInfoHTML(e)}</div>` : `<div style="color:var(--mute)">Stok awal 0 di semua cabang.</div>`}<small style="color:var(--mute)">Ubah stok lewat tab Stok.</small></div>
     <div class="dlg-actions"><button class="btn" data-close="1">Batal</button><button class="btn pri" id="fp-save" data-pid="${esc(id || "")}">Simpan</button></div>`);
   renderFpImgPrev();
@@ -3132,10 +3192,27 @@ async function saveProduct(id) {
   const name = $("#fp-name").value.trim(), price = +$("#fp-price").value;
   if (!name || $("#fp-price").value === "" || isNaN(price)) return toast("Data wajib diisi dengan benar.");
   try {
-    const gml = +$("#fp-gml").value || 0, bot = +$("#fp-bot").value || 0;
-    if (gml < 0 || bot < 0) return toast("Pengaturan bibit tidak boleh negatif.");
-    if (bot > 0 && !gml) return toast("Isi '1 ml = berapa gram' jika berat botol diisi.");
-    await setDoc(getDoc("products", id || "P" + Date.now()), { name, sku: $("#fp-sku").value.trim(), category: $("#fp-cat").value, price, image: S.fpImg ? S.fpImg : deleteField(), gPerMl: gml > 0 ? gml : deleteField(), bottleG: gml > 0 ? bot : deleteField() }, { merge: true });
+    const gml = +$("#fp-gml").value || 0;
+    if (gml < 0) return toast("Pengaturan bibit tidak boleh negatif.");
+    const bottleBy = {};
+    let hasPositiveBot = false;
+    for (const inp of document.querySelectorAll("[data-fpbot]")) {
+      const val = inp.value === "" ? 0 : +inp.value;
+      if (isNaN(val) || val < 0) return toast("Berat botol tidak boleh negatif.");
+      if (val > 0) hasPositiveBot = true;
+      bottleBy[inp.dataset.fpbot] = Math.round(val * 100) / 100;
+    }
+    if (hasPositiveBot && !gml) return toast("Isi '1 ml = berapa gram' jika berat botol diisi.");
+    await setDoc(getDoc("products", id || "P" + Date.now()), {
+      name,
+      sku: $("#fp-sku").value.trim(),
+      category: $("#fp-cat").value,
+      price,
+      image: S.fpImg ? S.fpImg : deleteField(),
+      gPerMl: gml > 0 ? gml : deleteField(),
+      bottleBy: gml > 0 ? bottleBy : deleteField(),
+      bottleG: deleteField()
+    }, { merge: true });
     $("#dlg").close(); toast("Tersimpan"); view();
   } catch(e) { toast("Gagal: " + errMsg(e)); }
 }
@@ -3201,10 +3278,19 @@ async function exportProducts() {
   try {
     const X = await xl();
     const src = S.sel.size ? S.products.filter(p => S.sel.has(p.id)) : prodFiltered();
-    const rows = src.map(p => { const o = { ID: p.id, SKU: p.sku || "", Nama: p.name, Kategori: p.category || "", Harga: p.price }; S.branches.forEach(b => o["Stok " + brShort(b) + " (info)"] = stockOf(p, b.key)); return o; });
-    const ws = X.utils.json_to_sheet(rows.length ? rows : [{ ID: "", SKU: "", Nama: "", Kategori: "", Harga: "" }]);
-    ws["!cols"] = [{ wch: 18 }, { wch: 14 }, { wch: 32 }, { wch: 16 }, { wch: 12 }, { wch: 14 }, { wch: 14 }];
-    const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, "Produk");
+    const rows = src.map(p => {
+      const o = { ID: p.id, SKU: p.sku || "", Nama: p.name, Kategori: p.category || "", Harga: p.price, Satuan: isBibit(p) ? "ml" : "pcs", "gr/ml": isBibit(p) ? p.gPerMl : "" };
+      S.branches.forEach(b => {
+        const s = brShort(b);
+        o["Berat Botol " + s + " (g)"] = isBibit(p) ? bottleWeightOf(p, b.key) : "";
+        o["Stok " + s] = stockOf(p, b.key);
+      });
+      return o;
+    });
+    const empty = { ID: "", SKU: "", Nama: "", Kategori: "", Harga: "", Satuan: "", "gr/ml": "" };
+    S.branches.forEach(b => { const s = brShort(b); empty["Berat Botol " + s + " (g)"] = ""; empty["Stok " + s] = ""; });
+    const wb = X.utils.book_new();
+    addSheet(X, wb, "Produk", rows, empty);
     X.writeFile(wb, "produk-" + dkey(Date.now()) + ".xlsx");
     toast(`${rows.length} produk diekspor` + (S.sel.size ? " (terpilih)" : ""));
   } catch(e) { toast("Gagal ekspor: " + errMsg(e)); }
@@ -3212,19 +3298,29 @@ async function exportProducts() {
 async function downloadTemplate() {
   try {
     const X = await xl();
-    const ws = X.utils.json_to_sheet([{ SKU: "PRF-001", Nama: "Contoh Parfum A", Kategori: "Pria", Harga: 75000 }]);
-    ws["!cols"] = [{ wch: 14 }, { wch: 32 }, { wch: 16 }, { wch: 12 }];
-    const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, "Produk");
+    const r1 = { SKU: "PRF-001", Nama: "Contoh Botol 30ml", Kategori: "Botol", Harga: 15000, "gr/ml": "" };
+    const r2 = { SKU: "BBT-001", Nama: "Contoh Bibit Baccarat", Kategori: "Bibit", Harga: 3000, "gr/ml": 0.85 };
+    S.branches.forEach((b, idx) => {
+      const s = brShort(b);
+      r1["Berat Botol " + s + " (g)"] = "";
+      r1["Stok " + s] = 10;
+      r2["Berat Botol " + s + " (g)"] = 35 + idx * 5;
+      r2["Stok " + s] = 250 + idx * 50;
+    });
+    const wb = X.utils.book_new();
+    addSheet(X, wb, "Produk", [r1, r2], r1);
     X.writeFile(wb, "template-impor-produk.xlsx");
   } catch(e) { toast("Gagal: " + errMsg(e)); }
 }
 function openImport() {
   S.imp = null;
-  modal(`<h2>Impor Produk dari Excel</h2>
-    <p style="color:var(--mute); margin-top:-8px">Kolom: <b>SKU, Nama, Kategori, Harga</b> (kolom ID dari hasil ekspor juga dikenali; kolom stok diabaikan, ubah stok lewat tab Stok). Baris dicocokkan lewat ID, lalu SKU.</p>
+  const canStk = S.admin || can("stok");
+  modal(`<h2>Impor Produk dari Excel / CSV</h2>
+    <p style="color:var(--mute); margin-top:-8px">Kolom: <b>SKU, Nama, Kategori, Harga, gr/ml</b>, serta kolom per cabang: <b>Berat Botol [Cabang] (g)</b> &amp; <b>Stok [Cabang]</b> (atau pakai kolom <b>Cabang, Berat Botol, Stok</b> per baris). Kolom <b>ID</b> dari hasil ekspor juga dikenali. Baris dicocokkan lewat ID, lalu SKU.</p>
     <button class="btn sm" data-tpl="1" style="margin-bottom:14px">Unduh template</button>
     <div class="form-group"><label>File (.xlsx, .xls, .csv)</label><input type="file" id="imp-file" accept=".xlsx,.xls,.csv"></div>
     <div class="form-group"><label>Jika produk sudah ada</label><select id="imp-mode"><option value="update">Perbarui data produk tersebut</option><option value="skip">Lewati (hanya tambah produk baru)</option></select></div>
+    ${canStk ? `<label class="chk" style="margin-bottom:12px"><input type="checkbox" id="imp-stock" checked> Perbarui stok cabang jika kolom stok diisi (dicatat di Riwayat Stok)</label>` : ""}
     <div id="imp-prev"></div>
     <div class="dlg-actions"><button class="btn" data-close="1">Batal</button><button class="btn pri" id="imp-go" disabled>Impor</button></div>`, true);
 }
@@ -3234,46 +3330,78 @@ async function parseImport(file) {
     const X = await xl();
     const wb = X.read(await file.arrayBuffer(), { type: "array" });
     const raw = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "" });
-    const alias = { id: ["id", "idproduk"], sku: ["sku", "kode", "kodesku"], name: ["nama", "namaproduk", "name", "produk", "namaparfum"], category: ["kategori", "category"], price: ["harga", "price", "hargajual"] };
-    const rows = new Map(), errs = [];
-    raw.forEach((r, i) => {
-      const o = {};
-      Object.entries(r).forEach(([k, v]) => { const nk = String(k).toLowerCase().replace(/[^a-z]/g, ""); for (const f in alias) if (alias[f].includes(nk)) o[f] = v; });
-      const name = String(o.name || "").trim(), sku = String(o.sku || "").trim(), id = String(o.id || "").trim();
-      if (!name && !sku && !id && o.price === undefined) return;
-      if (!name) return errs.push(`Baris ${i + 2}: nama kosong`);
-      if (o.price === undefined || o.price === "") return errs.push(`Baris ${i + 2} (${name}): harga kosong`);
-      const price = num(o.price);
-      if (price < 0) return errs.push(`Baris ${i + 2} (${name}): harga negatif`);
-      rows.set(id || (sku ? "sku:" + sku.toLowerCase() : "row" + i), { id, sku, name, category: String(o.category || "").trim(), price });
-    });
-    const byId = new Map(S.products.map(p => [p.id, p])), bySku = new Map(S.products.filter(p => p.sku).map(p => [String(p.sku).toLowerCase(), p]));
-    const list = [...rows.values()].map(r => ({ ...r, ex: byId.get(r.id) || (r.sku && bySku.get(r.sku.toLowerCase())) || null }));
+    const { list, errs } = parseProductImportRows(raw, { products: S.products, branches: S.branches });
     S.imp = { list, errs };
     const nNew = list.filter(r => !r.ex).length, nEx = list.length - nNew;
+    const brLbl = k => { const b = S.branches.find(x => x.key === k); return b ? brShort(b) : k; };
+    const fmtBibit = r => {
+      const gml = r.hasGmlCol ? r.gPerMl : (r.ex ? (+r.ex.gPerMl || 0) : 0);
+      if (!(gml > 0)) return "-";
+      const bots = Object.entries(r.bottleBy || {}).map(([k, v]) => `${esc(brLbl(k))}: ${v}g`).join(", ");
+      return `${gml} g/ml` + (bots ? `<br><small style="color:var(--mute)">Botol ${bots}</small>` : "");
+    };
+    const fmtStk = r => {
+      const ent = Object.entries(r.stockBy || {});
+      if (!ent.length) return "-";
+      const gml = r.hasGmlCol ? r.gPerMl : (r.ex ? (+r.ex.gPerMl || 0) : 0);
+      return ent.map(([k, v]) => `${esc(brLbl(k))}: ${v}${gml > 0 ? " ml" : ""}`).join("<br>");
+    };
     prev.innerHTML = `<div class="stat" style="margin-bottom:10px"><span>Hasil pembacaan</span><b style="font-size:16px">${list.length} baris valid · ${nNew} baru · ${nEx} sudah ada</b></div>
       ${errs.length ? `<div style="color:var(--bad); font-size:13px; margin-bottom:10px">${errs.length} baris dilewati:<br>${errs.slice(0, 5).map(esc).join("<br>")}${errs.length > 5 ? "<br>…" : ""}</div>` : ""}
-      ${list.length ? `<div class="wrap" style="max-height:220px; overflow:auto"><table><thead><tr><th>SKU</th><th>Nama</th><th>Kategori</th><th class="n">Harga</th><th>Status</th></tr></thead><tbody>
-        ${list.slice(0, 10).map(r => `<tr><td>${esc(r.sku)}</td><td>${esc(r.name)}</td><td>${esc(r.category)}</td><td class="n">${rp(r.price)}</td><td>${r.ex ? "Ada" : "Baru"}</td></tr>`).join("")}
-      </tbody></table></div>${list.length > 10 ? `<small style="color:var(--mute)">Menampilkan 10 dari ${list.length} baris.</small>` : ""}` : ""}`;
+      ${list.length ? `<div class="wrap" style="max-height:240px; overflow:auto"><table><thead><tr><th>SKU</th><th>Nama</th><th>Kategori</th><th class="n">Harga</th><th>Bibit &amp; Botol</th><th>Stok</th><th>Status</th></tr></thead><tbody>
+        ${list.slice(0, 12).map(r => `<tr><td>${esc(r.sku)}</td><td>${esc(r.name)}</td><td>${esc(r.category)}</td><td class="n">${rp(r.price)}</td><td style="font-size:12px">${fmtBibit(r)}</td><td style="font-size:12px">${fmtStk(r)}</td><td>${r.ex ? "Ada" : "Baru"}</td></tr>`).join("")}
+      </tbody></table></div>${list.length > 12 ? `<small style="color:var(--mute)">Menampilkan 12 dari ${list.length} produk.</small>` : ""}` : ""}`;
     $("#imp-go").disabled = !list.length;
   } catch(e) { prev.innerHTML = `<div style="color:var(--bad)">Gagal membaca file: ${esc(errMsg(e))}</div>`; }
 }
 async function runImport() {
   if (!S.imp || !S.imp.list.length) return;
   const skip = $("#imp-mode").value === "skip", btn = $("#imp-go");
+  const updStock = !!($("#imp-stock") && $("#imp-stock").checked) && (S.admin || can("stok"));
   const list = S.imp.list.filter(r => !(skip && r.ex));
   if (!list.length) return toast("Tidak ada produk baru untuk diimpor");
   btn.disabled = true; btn.textContent = "Mengimpor...";
   try {
     const base = Date.now();
+    const allowedBks = new Set(stkBrs().map(b => b.key));
+    const stockEntries = [];
     await chunked(list, (b, r, i) => {
+      const pid = r.ex ? r.ex.id : ("P" + base + "x" + i);
       const data = { name: r.name, sku: r.sku, category: r.category, price: r.price };
-      b.set(getDoc("products", r.ex ? r.ex.id : "P" + base + "x" + i), data, { merge: true });
+      const effGml = r.hasGmlCol ? (r.gPerMl || 0) : (r.ex ? (+r.ex.gPerMl || 0) : 0);
+      if (effGml > 0) {
+        if (r.hasGmlCol) data.gPerMl = effGml;
+        if (r.bottleCols && r.bottleCols.length) {
+          const mergedBot = {};
+          if (r.ex) {
+            if (r.ex.bottleBy && typeof r.ex.bottleBy === "object") Object.assign(mergedBot, r.ex.bottleBy);
+            else if (typeof r.ex.bottleG === "number") S.branches.forEach(br => { mergedBot[br.key] = r.ex.bottleG; });
+          }
+          Object.assign(mergedBot, r.bottleBy);
+          data.bottleBy = mergedBot;
+          data.bottleG = deleteField();
+        }
+      } else if (r.hasGmlCol) {
+        data.gPerMl = deleteField();
+        data.bottleG = deleteField();
+        data.bottleBy = deleteField();
+      }
+      b.set(getDoc("products", pid), data, { merge: true });
+      if (updStock && r.stockBy) {
+        const pObj = r.ex || { id: pid, name: r.name, sku: r.sku, stockBy: {} };
+        Object.entries(r.stockBy).forEach(([bk, qty]) => {
+          if (!allowedBks.has(bk)) return;
+          stockEntries.push({ p: pObj, bk, type: "set", qty, cat: "penyesuaian", note: "Impor Excel" });
+        });
+      }
     });
     const newCats = [...new Set(list.map(r => r.category).filter(c => c && !S.cats.some(x => x.id === c)))];
     if (newCats.length) await setDoc(doc(db, "meta", "categories"), { list: arrayUnion(...newCats) }, { merge: true });
-    $("#dlg").close(); toast(`${list.length} produk berhasil diimpor`); view();
+    let stkUpdated = 0;
+    if (stockEntries.length) stkUpdated = await applyStock(stockEntries, "impor");
+    $("#dlg").close();
+    toast(`${list.length} produk berhasil diimpor` + (stkUpdated ? ` (${stkUpdated} penyesuaian stok)` : ""));
+    view();
   } catch(e) { toast("Gagal impor: " + errMsg(e)); btn.disabled = false; btn.textContent = "Impor"; }
 }
 
@@ -4258,7 +4386,7 @@ async function loadMyStaffPoints() {
     r.forEach(sn => sn.docs.forEach(docSnap => {
       const d = docSnap.data();
       if (d.by !== S.me.username) return;
-      total += typeof d.staffPoints === "number" ? d.staffPoints : calcStaffPointsFromDailyProd(d.prod, S.staffPoin, S.products);
+      total += calcDailyStaffPoints(d, S.staffPoin, S.products);
     }));
     S.staffPtsMonth = roundPts(total);
   } catch(_) { S.staffPtsMonth = 0; }
@@ -4275,7 +4403,7 @@ async function loadAllStaffPoints() {
     const map = {};
     r.forEach(sn => sn.docs.forEach(docSnap => {
       const d = docSnap.data(), by = d.by; if (!by) return;
-      const pts = typeof d.staffPoints === "number" ? d.staffPoints : calcStaffPointsFromDailyProd(d.prod, S.staffPoin, S.products);
+      const pts = calcDailyStaffPoints(d, S.staffPoin, S.products);
       map[by] = roundPts((map[by] || 0) + pts);
     }));
     S.staffPtsMap = map;
@@ -4576,7 +4704,7 @@ const stkBrs = () => S.all ? S.branches.filter(b => b.active !== false) : S.bran
 const KAT = { penjualan: "Penjualan", penyesuaian: "Penyesuaian", opname: "Stok Opname" };
 const KATSTYLE = { penjualan: "background:#dbeafe; color:#1e40af", penyesuaian: "", opname: "background:#fef3c7; color:#92400e" };
 const katOf = x => x.cat || "penyesuaian";
-const SRC = { manual: "", massal: "massal", migrasi: "migrasi" };
+const SRC = { manual: "", massal: "massal", migrasi: "migrasi", impor: "impor" };
 function stkInit() { if (!S.stk.from) { S.stk.from = dkey(Date.now() - 29 * 864e5); S.stk.to = dkey(Date.now()); } if (!S.all) { S.stk.br = S.me.bk; S.stk.pBr = S.me.bk; } }
 function stkProdFiltered() {
   const q = (S.stk.q || "").trim().toLowerCase(), cat = S.stk.cat || "Semua";
@@ -4769,12 +4897,17 @@ async function exportStockProducts() {
   try {
     const X = await xl(), wb = X.utils.book_new(), brs = stkBrs(), pBr = S.all ? (S.stk.pBr && brs.some(b => b.key === S.stk.pBr) ? S.stk.pBr : "Semua") : S.me.bk;
     const rows = list.map(p => {
-      const o = { SKU: p.sku || "", Produk: p.name, Kategori: p.category || "", Satuan: isBibit(p) ? "ml" : "pcs" };
-      if (pBr !== "Semua") o["Stok (" + brName(pBr) + ")"] = stockOf(p, pBr);
-      else brs.forEach(b => { o["Stok " + brShort(b)] = stockOf(p, b.key); });
+      const o = { SKU: p.sku || "", Produk: p.name, Kategori: p.category || "", Satuan: isBibit(p) ? "ml" : "pcs", "gr/ml": isBibit(p) ? p.gPerMl : "" };
+      if (pBr !== "Semua") {
+        o["Berat Botol (" + brName(pBr) + ") (g)"] = isBibit(p) ? bottleWeightOf(p, pBr) : "";
+        o["Stok (" + brName(pBr) + ")"] = stockOf(p, pBr);
+      } else brs.forEach(b => {
+        o["Berat Botol " + brShort(b) + " (g)"] = isBibit(p) ? bottleWeightOf(p, b.key) : "";
+        o["Stok " + brShort(b)] = stockOf(p, b.key);
+      });
       return o;
     });
-    addSheet(X, wb, "Stok Produk", rows, { SKU: "", Produk: "", Kategori: "", Satuan: "" });
+    addSheet(X, wb, "Stok Produk", rows, { SKU: "", Produk: "", Kategori: "", Satuan: "", "gr/ml": "" });
     X.writeFile(wb, `stok-produk-${dkey(Date.now())}.xlsx`); toast(list.length + " produk diekspor");
   } catch (e) { toast("Gagal ekspor: " + errMsg(e)); }
 }
@@ -4792,11 +4925,10 @@ async function exportStock() {
 // ==========================================
 const OP = { bk: "", q: "", cat: "Semua", vals: {}, note: "" };
 const r2 = n => Math.round(n * 100) / 100;
-const isBibit = p => +p.gPerMl > 0;
-function opReal(p) {
-  const raw = OP.vals[opBk() + "|" + p.id];
+function opReal(p, bk = opBk()) {
+  const raw = OP.vals[bk + "|" + p.id];
   if (raw === undefined || raw === "" || isNaN(+raw)) return null;
-  if (isBibit(p)) return Math.max(0, Math.round(((+raw - (+p.bottleG || 0)) / +p.gPerMl) * 10) / 10);
+  if (isBibit(p)) return calcBibitMlFromWeight(raw, bottleWeightOf(p, bk), p.gPerMl);
   return Math.round(+raw);
 }
 const opBk = () => (OP.bk && stkBrs().some(b => b.key === OP.bk) ? OP.bk : (stkBrs().find(b => b.key === S.me.bk) || stkBrs()[0] || {}).key);
@@ -4808,7 +4940,7 @@ function vOpname() {
     <div class="panel">
       <button class="btn sm" data-tab="stok" style="margin-bottom:12px">← Kembali ke Stok</button>
       <h2>Stok Opname ${S.all ? "" : "— " + esc(S.me.branch)}</h2>
-      <p style="color:var(--mute); margin-top:-8px">Isi stok real hasil hitung. Untuk produk bibit, isi berat timbangan (gram): sistem otomatis mengurangi berat botol dan mengubahnya ke ml. Selisih dihitung otomatis terhadap stok di sistem. Produk yang dikosongkan dilewati. Saat disimpan, stok di sistem diganti dengan stok real dan tercatat di Riwayat Stok.</p>
+      <p style="color:var(--mute); margin-top:-8px">Isi stok real hasil hitung. Untuk produk bibit, isi berat timbangan (gram): sistem otomatis mengurangi berat botol cabang ini dan mengubahnya ke ml. Selisih dihitung otomatis terhadap stok di sistem. Produk yang dikosongkan dilewati. Saat disimpan, stok di sistem diganti dengan stok real dan tercatat di Riwayat Stok.</p>
       <div class="filterbox"><div class="form-row" style="flex-wrap:wrap">
         ${S.all && brs.length > 1 ? `<div class="form-group" style="margin:0"><label>Cabang</label><select id="op-br">${brs.map(b => `<option value="${esc(b.key)}" ${b.key === bk ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select></div>` : ""}
         <div class="form-group" style="margin:0"><label>Kategori</label><select id="op-cat">${["Semua", ...S.cats.map(c => c.id), "Tanpa Kategori"].map(c => `<option value="${esc(c)}" ${OP.cat === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></div>
@@ -4824,7 +4956,8 @@ function vOpname() {
 function renderOpBody() {
   const tb = $("#op-body"); if (!tb) return;
   const { items, pager } = paginate(opList(), "op", 30), bk = opBk();
-  tb.innerHTML = items.length ? items.map(p => `<tr data-opr="${esc(p.id)}"><td><b>${esc(p.name)}</b><br><small style="color:var(--mute)">${esc(p.sku || "")}</small></td><td class="n os"></td>
+  const brObj = S.branches.find(b => b.key === bk) || { key: bk, name: bk };
+  tb.innerHTML = items.length ? items.map(p => `<tr data-opr="${esc(p.id)}"><td><b>${esc(p.name)}</b><br><small style="color:var(--mute)">${esc(p.sku || "")}</small>${isBibit(p) ? `<br><small style="color:var(--mute)">${p.gPerMl} g/ml · botol ${esc(brShort(brObj))}: ${bottleWeightOf(p, bk)} g</small>` : ""}</td><td class="n os"></td>
     <td><input type="number" step="${isBibit(p) ? "any" : "1"}" min="0" inputmode="decimal" data-opv="${esc(p.id)}" value="${esc(OP.vals[bk + "|" + p.id] ?? "")}" placeholder="${isBibit(p) ? "gram" : ""}" style="padding:8px">${isBibit(p) ? `<div class="oc" style="font-size:12px; color:var(--mute); margin-top:2px"></div>` : ""}</td><td class="n od"></td></tr>`).join("") : `<tr><td colspan="4" class="empty">Produk tidak ditemukan.</td></tr>`;
   $("#op-pager").innerHTML = pager; updOp();
 }
