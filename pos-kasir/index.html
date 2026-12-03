@@ -558,7 +558,7 @@ try{var _l=localStorage.getItem("ps_logo");if(_l){var _i=document.getElementById
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-import { getFirestore, doc, getDoc as fsGetDoc, getDocs, setDoc, deleteDoc, collection, query, where, orderBy, limit, onSnapshot, writeBatch, increment, Timestamp, documentId, arrayUnion, arrayRemove, deleteField } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+import { getFirestore, doc, getDoc as fsGetDoc, getDocs, setDoc, deleteDoc, collection, query, where, orderBy, limit, onSnapshot, writeBatch, runTransaction, increment, Timestamp, documentId, arrayUnion, arrayRemove, deleteField } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 import { firebaseConfig, emailDomain, adminEmail } from "./config.js";
 
 const _logicFallback = {
@@ -1051,10 +1051,39 @@ const _logicFallback = {
     const dec = _logicFallback.parseImportDecimal(raw);
     return dec === null ? null : Math.round(dec);
   },
-  parseProductImportRows(rawRows = [], opts = {}) { return { list: [], errs: [] }; }
+  parseProductImportRows(rawRows = [], opts = {}) { return { list: [], errs: [] }; },
+  calcStaffOwnSummary(dailyDocs = [], { username = "", cat = "Semua", prod = "" } = {}) {
+    const u = String(username || "").trim(), pq = String(prod || "").trim().toLowerCase(), itemFilter = cat !== "Semua" || !!pq;
+    let rev = 0, qty = 0, count = 0, tunai = 0, qris = 0, transfer = 0, other = 0;
+    (dailyDocs || []).forEach(x => {
+      if (!x || !u || x.by !== u) return;
+      if (itemFilter) {
+        Object.values(x.prod || {}).forEach(p => { if (p && (cat === "Semua" || p.c === cat) && (!pq || String(p.n || "").toLowerCase().includes(pq))) { rev += (+p.r || 0); qty = _logicFallback.roundPts(qty + (+p.q || 0)); } });
+      } else {
+        rev += (+x.revenue || 0); qty = _logicFallback.roundPts(qty + (+x.qty || 0)); count += (+x.count || 0);
+        Object.entries(x.methods || {}).forEach(([m, v]) => {
+          const amt = +v || 0; if (!amt) return;
+          const ml = String(m || "").trim().toLowerCase();
+          if (ml === "tunai") tunai += amt; else if (ml === "qris") qris += amt; else if (ml === "transfer") transfer += amt; else other += amt;
+        });
+      }
+    });
+    return { itemFilter, rev: Math.round(rev), qty, count, tunai: Math.round(tunai), qris: Math.round(qris), transfer: Math.round(transfer), other: Math.round(other) };
+  },
+  filterStaffOwnSales(sales = [], { username = "", dayStart = 0, dayEnd = Infinity, q = "" } = {}) {
+    const u = String(username || "").trim(), qs = String(q || "").trim().toLowerCase();
+    return (sales || []).filter(x => {
+      if (!x || !u || x.by !== u) return false;
+      const t = +x.ts || 0;
+      if (t < dayStart || t >= dayEnd) return false;
+      if (!qs) return true;
+      const mName = x.member ? String(x.member.name || "").toLowerCase() : "", mPhone = x.member ? String(x.member.phone || "").toLowerCase() : "";
+      return String(x.id || "").toLowerCase().includes(qs) || mName.includes(qs) || mPhone.includes(qs) || (Array.isArray(x.items) && x.items.some(i => String(i.name || "").toLowerCase().includes(qs)));
+    });
+  }
 };
 const _logic = await import("./logic.js").catch(() => _logicFallback);
-const { DENOMS, roundPts, parsePtsInput, calcStaffPoints, calcStaffPointsFromDailyProd, calcDailyStaffPoints, validateKasirCheckout, sumDenomCounts, calcCashAudit, isBackdropOutsideClick, withTimeout, resolveInitialAuth, resolveLoginBranchSelection, staffDisplayName, calcStaffPerformance, getNavSubTabs, evalPromoBonus, calcPromo, bottleWeightOf, calcBibitMlFromWeight, parseImportDecimal, parseImportPrice, parseProductImportRows } = { ..._logicFallback, ..._logic };
+const { DENOMS, roundPts, parsePtsInput, calcStaffPoints, calcStaffPointsFromDailyProd, calcDailyStaffPoints, validateKasirCheckout, sumDenomCounts, calcCashAudit, isBackdropOutsideClick, withTimeout, resolveInitialAuth, resolveLoginBranchSelection, staffDisplayName, calcStaffPerformance, getNavSubTabs, evalPromoBonus, calcPromo, bottleWeightOf, calcBibitMlFromWeight, parseImportDecimal, parseImportPrice, parseProductImportRows, calcStaffOwnSummary, filterStaffOwnSales } = { ..._logicFallback, ..._logic };
 
 const app = initializeApp(firebaseConfig), db = getFirestore(app), auth = getAuth(app);
 
@@ -1312,7 +1341,9 @@ async function loadData() {
       S.daily = r.flatMap((s, i) => s.docs.map(d => ({...d.data(), id: d.id, bk: keys[i], dayTs: d.data().dayTs.toMillis()})));
     } else {
       const r = await Promise.all(keys.map(k => getDocs(query(collection(db, "branches", k, "sales"), where("ts", ">=", ts(f)), where("ts", "<", ts(t)), orderBy("ts", "desc"), limit(300)))));
-      S.sales = r.flatMap(s => s.docs.map(d => ({...d.data(), id: d.id, ts: d.data().ts.toMillis()}))).sort((a, b) => b.ts - a.ts);
+      S.sales = r.flatMap(s => s.docs.map(d => ({...d.data(), id: d.id, ts: d.data().ts.toMillis()})))
+        .filter(x => S.all || (x.by === S.me.username && x.ts >= f && x.ts < t))
+        .sort((a, b) => b.ts - a.ts);
       S.sales.forEach(x => S.salesMap[x.id] = x);
       S.pg.rw = 1;
     }
@@ -1970,12 +2001,6 @@ async function processCheckout() {
   try {
     const now = Date.now(), branchName = brName(bk), day = dkey(now), by = S.me.username, byName = staffDisplayName(S.me, by);
     const useLoy = !!S.member && loyOn();
-    let ptsBefore = 0;
-    if (useLoy) {
-      const ms = await fsGetDoc(getDoc("members", S.member.id));
-      ptsBefore = ms.exists() ? (+ms.data().points || 0) : 0;
-      if (d.rw && ptsBefore < d.rw.cost) { S.member = { ...S.member, points: ptsBefore }; renderCart(); throw new Error("Poin customer tidak cukup (sisa " + ptsBefore + " poin)"); }
-    }
     const saleId = "INV" + day.slice(2).replace(/-/g, "") + "-" + Math.random().toString(36).slice(2, 6).toUpperCase();
     const run = {};
     const rows = [...d.lines.map(l => ({ l, free: false })), ...d.free.map(l => ({ l, free: true }))].map(r => {
@@ -1983,34 +2008,44 @@ async function processCheckout() {
     });
     const items = rows.map(({ l, free, after }) => ({ id: l.id, name: l.name, c: l.category || "", price: free ? 0 : l.price, qty: l.qty, ...(isBibit(l) ? { u: "ml" } : {}), ...(free ? { free: true } : {}), note: after < 0 ? "stok minus" : null }));
     const m = S.member ? { id: S.member.id, name: S.member.name, phone: S.member.phone } : null;
-    const earn = useLoy ? d.earn : 0, used = useLoy && d.rw ? d.rw.cost : 0, balance = ptsBefore + earn - used;
+    const earn = useLoy ? d.earn : 0, used = useLoy && d.rw ? d.rw.cost : 0;
     const staffPts = calcStaffPoints(items, S.staffPoin, S.products);
-    const sale = { ts: ts(now), day, branch: branchName, bk, by, byName, member: m, items, subtotal: d.sub, discount: d.disc + d.rdisc, promo: d.promo && d.mdisc > 0 ? { id: d.promo.id, name: d.promo.name } : null, autoPromos: d.autos.map(a => ({ id: a.id, name: a.name, value: a.v })),
-      reward: d.rw ? { id: d.rw.id, name: d.rw.name, cost: d.rw.cost } : null, total: d.total, method: S.method, paid, change: paid - d.total,
-      ...(staffPts > 0 ? { staffPoints: staffPts } : {}),
-      ...(useLoy ? { pointsEarned: earn, pointsUsed: used, pointsBalance: balance } : {}) };
-    let cashBefore = cashOf(bk);
-    if (S.method === "Tunai" && d.total > 0) {
-      try { const cs = await fsGetDoc(doc(db, "branches", bk)); if (cs.exists() && typeof cs.data().cash === "number") cashBefore = cs.data().cash; } catch(_) {}
-    }
-    const b = writeBatch(db);
-    b.set(doc(db, "branches", bk, "sales", saleId), sale);
-    rows.forEach(({ l, free, before, after }, i) => {
-      b.update(getDoc("products", l.id), { ["stockBy." + bk]: increment(-l.qty) });
-      b.set(doc(db, "branches", bk, "stockLogs", "L" + saleId + "-" + i), { ts: ts(now), bk, branch: branchName, pid: l.id, pname: l.name, sku: l.sku || "", type: "out", qty: l.qty, before, after, by, note: "Penjualan " + saleId + (free ? " (gratis tukar poin)" : ""), src: "penjualan", cat: "penjualan", ref: saleId });
+    const needCash = S.method === "Tunai" && d.total > 0;
+    const sale = await runTransaction(db, async tx => {
+      const [ms, cs] = await Promise.all([
+        useLoy ? tx.get(getDoc("members", S.member.id)) : Promise.resolve(null),
+        needCash ? tx.get(doc(db, "branches", bk)) : Promise.resolve(null)
+      ]);
+      const ptsBefore = ms && ms.exists() ? (+ms.data().points || 0) : 0;
+      if (useLoy && d.rw && ptsBefore < d.rw.cost) {
+        S.member = { ...S.member, points: ptsBefore }; renderCart();
+        throw new Error("Poin customer tidak cukup (sisa " + ptsBefore + " poin)");
+      }
+      const balance = ptsBefore + earn - used;
+      const cashBefore = cs && cs.exists() && typeof cs.data().cash === "number" ? cs.data().cash : 0;
+      const saleObj = { ts: ts(now), day, branch: branchName, bk, by, byName, member: m, items, subtotal: d.sub, discount: d.disc + d.rdisc, promo: d.promo && d.mdisc > 0 ? { id: d.promo.id, name: d.promo.name } : null, autoPromos: d.autos.map(a => ({ id: a.id, name: a.name, value: a.v })),
+        reward: d.rw ? { id: d.rw.id, name: d.rw.name, cost: d.rw.cost } : null, total: d.total, method: S.method, paid, change: paid - d.total,
+        ...(staffPts > 0 ? { staffPoints: staffPts } : {}),
+        ...(useLoy ? { pointsEarned: earn, pointsUsed: used, pointsBalance: balance } : {}) };
+      tx.set(doc(db, "branches", bk, "sales", saleId), saleObj);
+      rows.forEach(({ l, free, before, after }, i) => {
+        tx.update(getDoc("products", l.id), { ["stockBy." + bk]: increment(-l.qty) });
+        tx.set(doc(db, "branches", bk, "stockLogs", "L" + saleId + "-" + i), { ts: ts(now), bk, branch: branchName, pid: l.id, pname: l.name, sku: l.sku || "", type: "out", qty: l.qty, before, after, by, note: "Penjualan " + saleId + (free ? " (gratis tukar poin)" : ""), src: "penjualan", cat: "penjualan", ref: saleId });
+      });
+      const dObj = dd(now, by, 1, d.total, items.reduce((a, i) => a + i.qty, 0), S.method, items.map(i => ({...i, q: i.qty})), byName);
+      if (staffPts > 0) dObj.staffPoints = increment(staffPts);
+      tx.set(doc(db, "branches", bk, "daily", day + "_" + by), dObj, { merge: true });
+      if (needCash) {
+        tx.set(doc(db, "branches", bk), { cash: cashBefore + d.total, cashUpdatedAt: ts(now), cashUpdatedBy: by }, { merge: true });
+        tx.set(doc(db, "branches", bk, "cashLogs", "C" + saleId), { ts: ts(now), bk, branch: branchName, type: "in", amount: d.total, before: cashBefore, after: cashBefore + d.total, by, note: "Penjualan " + saleId, src: "penjualan", cat: "penjualan", ref: saleId });
+      }
+      if (m) {
+        tx.set(getDoc("members", m.id), { spend: increment(d.total), visits: increment(1), ...(useLoy ? { points: increment(earn - used) } : {}) }, { merge: true });
+        tx.set(doc(db, "members", m.id, "purchases", saleId), saleObj);
+      }
+      return saleObj;
     });
-    const dObj = dd(now, by, 1, d.total, items.reduce((a, i) => a + i.qty, 0), S.method, items.map(i => ({...i, q: i.qty})), byName);
-    if (staffPts > 0) dObj.staffPoints = increment(staffPts);
-    b.set(doc(db, "branches", bk, "daily", day + "_" + by), dObj, { merge: true });
-    if (S.method === "Tunai" && d.total > 0) {
-      b.set(doc(db, "branches", bk), { cash: increment(d.total), cashUpdatedAt: ts(now), cashUpdatedBy: by }, { merge: true });
-      b.set(doc(db, "branches", bk, "cashLogs", "C" + saleId), { ts: ts(now), bk, branch: branchName, type: "in", amount: d.total, before: cashBefore, after: cashBefore + d.total, by, note: "Penjualan " + saleId, src: "penjualan", cat: "penjualan", ref: saleId });
-    }
-    if (m) {
-      b.set(getDoc("members", m.id), { spend: increment(d.total), visits: increment(1), ...(useLoy ? { points: increment(earn - used) } : {}) }, { merge: true });
-      b.set(doc(db, "members", m.id, "purchases", saleId), sale);
-    }
-    await b.commit(); memInval();
+    memInval();
     S.cart = {}; S.promo = null; S.reward = null; S.paid = ""; S.member = null; S.mres = []; S.q = ""; S.method = "Tunai";
     loadMyStaffPoints();
     showNota({ id: saleId, ...sale, ts: now });
@@ -2028,34 +2063,41 @@ function voidSale(id, del = false) {
   if (!can("riwayat_batal")) return toast("Anda tidak punya izin membatalkan transaksi");
   customConfirm(del ? `Hapus transaksi ${id}? Stok dikembalikan dan laporan ikut disesuaikan.` : `Batalkan transaksi ${id}? Stok akan dikembalikan.`, async () => {
     try {
-      const bk = bkOf(s), by = s.by, n = s.items.reduce((a, i) => a + i.qty, 0);
+      const bk = bkOf(s);
       if (!bk) return toast("Cabang transaksi tidak ditemukan");
-      const items = s.items.map(i => ({ id: i.id, name: i.name, c: i.c, price: i.price, q: i.qty }));
-      const staffPts = typeof s.staffPoints === "number" ? s.staffPoints : calcStaffPoints(s.items, S.staffPoin, S.products);
-      let cashBefore = cashOf(bk);
-      if (s.method === "Tunai" && s.total > 0) {
-        try { const cs = await fsGetDoc(doc(db, "branches", bk)); if (cs.exists() && typeof cs.data().cash === "number") cashBefore = cs.data().cash; } catch(_) {}
-      }
-      const b = writeBatch(db);
-      b.delete(doc(db, "branches", bk, "sales", id));
-      s.items.forEach((i, k) => {
-        const p = S.products.find(x => x.id === i.id); if (!p) return; const bf = stockOf(p, bk);
-        b.update(getDoc("products", i.id), { ["stockBy." + bk]: increment(i.qty) });
-        b.set(doc(db, "branches", bk, "stockLogs", "V" + id + "-" + k), { ts: ts(Date.now()), bk, branch: brName(bk), pid: i.id, pname: i.name, sku: p.sku || "", type: "in", qty: i.qty, before: bf, after: r2(bf + i.qty), by: S.me.username, note: "Pembatalan " + id, src: "penjualan", cat: "penjualan", ref: id });
+      await runTransaction(db, async tx => {
+        const saleRef = doc(db, "branches", bk, "sales", id);
+        const saleSnap = await tx.get(saleRef);
+        if (!saleSnap.exists()) throw new Error("Transaksi sudah dibatalkan atau dihapus.");
+        const cur = { id: saleSnap.id, ...saleSnap.data(), ts: saleSnap.data().ts.toMillis() };
+        const needCash = cur.method === "Tunai" && cur.total > 0;
+        const brRef = doc(db, "branches", bk);
+        const cs = needCash ? await tx.get(brRef) : null;
+        const cashBefore = cs && cs.exists() && typeof cs.data().cash === "number" ? cs.data().cash : 0;
+        const now = Date.now(), by = cur.by, n = (cur.items || []).reduce((a, i) => a + i.qty, 0);
+        const items = (cur.items || []).map(i => ({ id: i.id, name: i.name, c: i.c, price: i.price, q: i.qty }));
+        const staffPts = typeof cur.staffPoints === "number" ? cur.staffPoints : calcStaffPoints(cur.items, S.staffPoin, S.products);
+        tx.delete(saleRef);
+        (cur.items || []).forEach((i, k) => {
+          const p = S.products.find(x => x.id === i.id); if (!p) return; const bf = stockOf(p, bk);
+          tx.update(getDoc("products", i.id), { ["stockBy." + bk]: increment(i.qty) });
+          tx.set(doc(db, "branches", bk, "stockLogs", "V" + id + "-" + k), { ts: ts(now), bk, branch: brName(bk), pid: i.id, pname: i.name, sku: p.sku || "", type: "in", qty: i.qty, before: bf, after: r2(bf + i.qty), by: S.me.username, note: "Pembatalan " + id, src: "penjualan", cat: "penjualan", ref: id });
+        });
+        const dObj = dd(cur.ts, by, -1, cur.total, n, cur.method, items);
+        if (staffPts > 0) dObj.staffPoints = increment(-staffPts);
+        tx.set(doc(db, "branches", bk, "daily", cur.day + "_" + by), dObj, { merge: true });
+        if (needCash) {
+          tx.set(brRef, { cash: cashBefore - cur.total, cashUpdatedAt: ts(now), cashUpdatedBy: S.me.username }, { merge: true });
+          tx.set(doc(db, "branches", bk, "cashLogs", "VC" + id), { ts: ts(now), bk, branch: brName(bk), type: "out", amount: cur.total, before: cashBefore, after: cashBefore - cur.total, by: S.me.username, note: "Pembatalan " + id, src: "penjualan", cat: "penjualan", ref: id });
+        }
+        if (cur.member) {
+          tx.set(getDoc("members", cur.member.id), { spend: increment(-cur.total), visits: increment(-1), ...(cur.pointsEarned !== undefined ? { points: increment(-(cur.pointsEarned || 0) + (cur.pointsUsed || 0)) } : {}) }, { merge: true });
+          tx.delete(doc(db, "members", cur.member.id, "purchases", id));
+        }
       });
-      const dObj = dd(s.ts, by, -1, s.total, n, s.method, items);
-      if (staffPts > 0) dObj.staffPoints = increment(-staffPts);
-      b.set(doc(db, "branches", bk, "daily", s.day + "_" + by), dObj, { merge: true });
-      if (s.method === "Tunai" && s.total > 0) {
-        const now = Date.now();
-        b.set(doc(db, "branches", bk), { cash: increment(-s.total), cashUpdatedAt: ts(now), cashUpdatedBy: S.me.username }, { merge: true });
-        b.set(doc(db, "branches", bk, "cashLogs", "VC" + id), { ts: ts(now), bk, branch: brName(bk), type: "out", amount: s.total, before: cashBefore, after: cashBefore - s.total, by: S.me.username, note: "Pembatalan " + id, src: "penjualan", cat: "penjualan", ref: id });
-      }
-      if (s.member) {
-        b.set(getDoc("members", s.member.id), { spend: increment(-s.total), visits: increment(-1), ...(s.pointsEarned !== undefined ? { points: increment(-(s.pointsEarned || 0) + (s.pointsUsed || 0)) } : {}) }, { merge: true });
-        b.delete(doc(db, "members", s.member.id, "purchases", id)); memInval();
-      }
-      await b.commit(); $("#dlg").close(); toast(del ? "Transaksi dihapus" : "Transaksi dibatalkan"); loadMyStaffPoints(); loadData();
+      delete S.salesMap[id];
+      if (s.member) memInval();
+      $("#dlg").close(); toast(del ? "Transaksi dihapus" : "Transaksi dibatalkan"); loadMyStaffPoints(); loadData();
     } catch(e) { toast("Gagal membatalkan: " + errMsg(e)); }
   });
 }
@@ -2188,38 +2230,40 @@ async function saveNewSale() {
     const now = Date.now(), day = dkey(nts), byName = kasirLabel(by), method = ES.method;
     const id = "INV" + day.slice(2).replace(/-/g, "") + "-" + Math.random().toString(36).slice(2, 6).toUpperCase();
     const m = S.asMember ? { id: S.asMember.id, name: S.asMember.name, phone: S.asMember.phone } : null;
-    let ptsBefore = 0;
-    if (m && loyOn()) { const ms = await fsGetDoc(getDoc("members", m.id)); ptsBefore = ms.exists() ? (+ms.data().points || 0) : 0; }
     const run = {};
     const rows = items0.map(i => {
       const p = S.products.find(x => x.id === i.id), before = run[i.id] !== undefined ? run[i.id] : (p ? stockOf(p, bk) : 0), after = r2(before - i.qty); run[i.id] = after;
       return { p, before, after, it: { id: i.id, name: i.name, c: i.c || "", price: i.price, qty: i.qty, ...(i.u ? { u: i.u } : {}), note: after < 0 ? "stok minus" : null } };
     });
     const items = rows.map(r => r.it), useLoy = !!m && loyOn(), earn = useLoy ? calcEarn(items, total) : 0, staffPts = calcStaffPoints(items, S.staffPoin, S.products);
-    const sale = { ts: ts(nts), day, branch: brName(bk), bk, by, byName, member: m, items, subtotal: sub, discount: disc, promo: disc > 0 ? { id: "manual", name: "Diskon manual" } : null, reward: null, total, method, paid, change: paid - total, addedBy: S.me.username, addedAt: ts(now), ...(staffPts > 0 ? { staffPoints: staffPts } : {}), ...(useLoy ? { pointsEarned: earn, pointsUsed: 0, pointsBalance: ptsBefore + earn } : {}) };
-    let cashBefore = cashOf(bk);
-    if (method === "Tunai" && total > 0) {
-      try { const cs = await fsGetDoc(doc(db, "branches", bk)); if (cs.exists() && typeof cs.data().cash === "number") cashBefore = cs.data().cash; } catch(_) {}
-    }
-    const b = writeBatch(db);
-    b.set(doc(db, "branches", bk, "sales", id), sale);
-    rows.forEach(({ p, before, after, it }, k) => {
-      if (!p) return;
-      b.update(getDoc("products", it.id), { ["stockBy." + bk]: increment(-it.qty) });
-      b.set(doc(db, "branches", bk, "stockLogs", "L" + id + "-" + k), { ts: ts(nts), bk, branch: brName(bk), pid: it.id, pname: it.name, sku: p.sku || "", type: "out", qty: it.qty, before, after, by: S.me.username, note: "Penjualan " + id + " (input admin)", src: "penjualan", cat: "penjualan", ref: id });
+    const needCash = method === "Tunai" && total > 0;
+    await runTransaction(db, async tx => {
+      const [ms, cs] = await Promise.all([
+        useLoy ? tx.get(getDoc("members", m.id)) : Promise.resolve(null),
+        needCash ? tx.get(doc(db, "branches", bk)) : Promise.resolve(null)
+      ]);
+      const ptsBefore = ms && ms.exists() ? (+ms.data().points || 0) : 0;
+      const cashBefore = cs && cs.exists() && typeof cs.data().cash === "number" ? cs.data().cash : 0;
+      const sale = { ts: ts(nts), day, branch: brName(bk), bk, by, byName, member: m, items, subtotal: sub, discount: disc, promo: disc > 0 ? { id: "manual", name: "Diskon manual" } : null, reward: null, total, method, paid, change: paid - total, addedBy: S.me.username, addedAt: ts(now), ...(staffPts > 0 ? { staffPoints: staffPts } : {}), ...(useLoy ? { pointsEarned: earn, pointsUsed: 0, pointsBalance: ptsBefore + earn } : {}) };
+      tx.set(doc(db, "branches", bk, "sales", id), sale);
+      rows.forEach(({ p, before, after, it }, k) => {
+        if (!p) return;
+        tx.update(getDoc("products", it.id), { ["stockBy." + bk]: increment(-it.qty) });
+        tx.set(doc(db, "branches", bk, "stockLogs", "L" + id + "-" + k), { ts: ts(nts), bk, branch: brName(bk), pid: it.id, pname: it.name, sku: p.sku || "", type: "out", qty: it.qty, before, after, by: S.me.username, note: "Penjualan " + id + " (input admin)", src: "penjualan", cat: "penjualan", ref: id });
+      });
+      const dObj = dd(nts, by, 1, total, items.reduce((a, i) => a + i.qty, 0), method, items.map(i => ({ ...i, q: i.qty })), byName);
+      if (staffPts > 0) dObj.staffPoints = increment(staffPts);
+      tx.set(doc(db, "branches", bk, "daily", day + "_" + by), dObj, { merge: true });
+      if (needCash) {
+        tx.set(doc(db, "branches", bk), { cash: cashBefore + total, cashUpdatedAt: ts(now), cashUpdatedBy: S.me.username }, { merge: true });
+        tx.set(doc(db, "branches", bk, "cashLogs", "C" + id), { ts: ts(nts), bk, branch: brName(bk), type: "in", amount: total, before: cashBefore, after: cashBefore + total, by: S.me.username, note: "Penjualan " + id + " (input admin)", src: "penjualan", cat: "penjualan", ref: id });
+      }
+      if (m) {
+        tx.set(getDoc("members", m.id), { spend: increment(total), visits: increment(1), ...(useLoy ? { points: increment(earn) } : {}) }, { merge: true });
+        tx.set(doc(db, "members", m.id, "purchases", id), sale);
+      }
     });
-    const dObj = dd(nts, by, 1, total, items.reduce((a, i) => a + i.qty, 0), method, items.map(i => ({ ...i, q: i.qty })), byName);
-    if (staffPts > 0) dObj.staffPoints = increment(staffPts);
-    b.set(doc(db, "branches", bk, "daily", day + "_" + by), dObj, { merge: true });
-    if (method === "Tunai" && total > 0) {
-      b.set(doc(db, "branches", bk), { cash: increment(total), cashUpdatedAt: ts(now), cashUpdatedBy: S.me.username }, { merge: true });
-      b.set(doc(db, "branches", bk, "cashLogs", "C" + id), { ts: ts(nts), bk, branch: brName(bk), type: "in", amount: total, before: cashBefore, after: cashBefore + total, by: S.me.username, note: "Penjualan " + id + " (input admin)", src: "penjualan", cat: "penjualan", ref: id });
-    }
-    if (m) {
-      b.set(getDoc("members", m.id), { spend: increment(total), visits: increment(1), ...(useLoy ? { points: increment(earn) } : {}) }, { merge: true });
-      b.set(doc(db, "members", m.id, "purchases", id), sale);
-    }
-    await b.commit(); memInval();
+    memInval();
     $("#dlg").close(); toast("Transaksi ditambahkan (" + fmtD(day) + ")"); loadMyStaffPoints(); loadData();
   } catch(e) {
     toast("Gagal menyimpan: " + errMsg(e));
@@ -2508,54 +2552,59 @@ async function saveEditMoved(old, o) {
     const oldStaffPts = typeof old.staffPoints === "number" ? old.staffPoints : calcStaffPoints(old.items, S.staffPoin, S.products);
     const newStaffPts = calcStaffPoints(items, S.staffPoin, S.products);
     const sale = { ...rest, ts: ts(nts), day, branch: brName(nb), bk: nb, by: nby, byName, items, subtotal: sub, discount: disc, promo, total, method, paid, change: paid - total, editedAt: ts(now), editedBy: S.me.username, ...(newStaffPts > 0 || old.staffPoints !== undefined ? { staffPoints: newStaffPts } : {}), ...(hadPts ? { pointsEarned: newEarn, pointsBalance: (old.pointsBalance || 0) + dPts } : {}) };
-    const b = writeBatch(db);
-    if (nb !== bk) b.delete(doc(db, "branches", bk, "sales", old.id));
-    b.set(doc(db, "branches", nb, "sales", old.id), sale);
-    const dl = {};
-    old.items.forEach(i => { const k = bk + "|" + i.id; dl[k] = r2((dl[k] || 0) + i.qty); });
-    items0.forEach(i => { const k = nb + "|" + i.id; dl[k] = r2((dl[k] || 0) - i.qty); });
-    Object.entries(dl).forEach(([k, v], n) => {
-      if (!v) return;
-      const at = k.indexOf("|"), kb = k.slice(0, at), pid = k.slice(at + 1), p = S.products.find(x => x.id === pid); if (!p) return;
-      const bf = stockOf(p, kb);
-      b.update(getDoc("products", pid), { ["stockBy." + kb]: increment(v) });
-      b.set(doc(db, "branches", kb, "stockLogs", "E" + old.id + "-" + now + "-" + n), { ts: ts(now), bk: kb, branch: brName(kb), pid, pname: p.name, sku: p.sku || "", type: v > 0 ? "in" : "out", qty: Math.abs(v), before: bf, after: r2(bf + v), by: S.me.username, note: "Edit transaksi " + old.id, src: "penjualan", cat: "penjualan", ref: old.id });
-    });
-    const sum = (arr, f) => arr.reduce((a, i) => a + f(i), 0), dI = arr => arr.map(i => ({ id: i.id, name: i.name, c: i.c || "", price: i.price, q: i.qty }));
-    const dOld = dd(old.ts, old.by, -1, old.total, sum(old.items, i => i.qty), oldMethod, dI(old.items));
-    if (oldStaffPts > 0) dOld.staffPoints = increment(-oldStaffPts);
-    const dNew = dd(nts, nby, 1, total, sum(items, i => i.qty), method, dI(items), byName);
-    if (newStaffPts > 0) dNew.staffPoints = increment(newStaffPts);
-    b.set(doc(db, "branches", bk, "daily", old.day + "_" + old.by), dOld, { merge: true });
-    b.set(doc(db, "branches", nb, "daily", day + "_" + nby), dNew, { merge: true });
     const oldCash = oldMethod === "Tunai" ? old.total : 0, newCash = method === "Tunai" ? total : 0;
-    if (nb === bk) {
-      const cd = newCash - oldCash;
-      if (cd !== 0) {
-        let cb = cashOf(bk);
-        try { const cs = await fsGetDoc(doc(db, "branches", bk)); if (cs.exists() && typeof cs.data().cash === "number") cb = cs.data().cash; } catch(_) {}
-        b.set(doc(db, "branches", bk), { cash: increment(cd), cashUpdatedAt: ts(now), cashUpdatedBy: S.me.username }, { merge: true });
-        b.set(doc(db, "branches", bk, "cashLogs", "E" + old.id + "-" + now), { ts: ts(now), bk, branch: brName(bk), type: cd > 0 ? "in" : "out", amount: Math.abs(cd), before: cb, after: cb + cd, by: S.me.username, note: "Edit transaksi " + old.id, src: "penjualan", cat: "penjualan", ref: old.id });
+    await runTransaction(db, async tx => {
+      const oldSaleRef = doc(db, "branches", bk, "sales", old.id);
+      const oldSnap = await tx.get(oldSaleRef);
+      if (!oldSnap.exists()) throw new Error("Transaksi tidak ditemukan atau sudah dihapus.");
+      const sameBr = nb === bk, cd = newCash - oldCash;
+      const [brSnapBk, brSnapNb] = await Promise.all([
+        (sameBr ? cd !== 0 : oldCash > 0) ? tx.get(doc(db, "branches", bk)) : Promise.resolve(null),
+        (!sameBr && newCash > 0) ? tx.get(doc(db, "branches", nb)) : Promise.resolve(null)
+      ]);
+      if (!sameBr) tx.delete(oldSaleRef);
+      tx.set(doc(db, "branches", nb, "sales", old.id), sale);
+      const dl = {};
+      old.items.forEach(i => { const k = bk + "|" + i.id; dl[k] = r2((dl[k] || 0) + i.qty); });
+      items0.forEach(i => { const k = nb + "|" + i.id; dl[k] = r2((dl[k] || 0) - i.qty); });
+      Object.entries(dl).forEach(([k, v], n) => {
+        if (!v) return;
+        const at = k.indexOf("|"), kb = k.slice(0, at), pid = k.slice(at + 1), p = S.products.find(x => x.id === pid); if (!p) return;
+        const bf = stockOf(p, kb);
+        tx.update(getDoc("products", pid), { ["stockBy." + kb]: increment(v) });
+        tx.set(doc(db, "branches", kb, "stockLogs", "E" + old.id + "-" + now + "-" + n), { ts: ts(now), bk: kb, branch: brName(kb), pid, pname: p.name, sku: p.sku || "", type: v > 0 ? "in" : "out", qty: Math.abs(v), before: bf, after: r2(bf + v), by: S.me.username, note: "Edit transaksi " + old.id, src: "penjualan", cat: "penjualan", ref: old.id });
+      });
+      const sum = (arr, f) => arr.reduce((a, i) => a + f(i), 0), dI = arr => arr.map(i => ({ id: i.id, name: i.name, c: i.c || "", price: i.price, q: i.qty }));
+      const dOld = dd(old.ts, old.by, -1, old.total, sum(old.items, i => i.qty), oldMethod, dI(old.items));
+      if (oldStaffPts > 0) dOld.staffPoints = increment(-oldStaffPts);
+      const dNew = dd(nts, nby, 1, total, sum(items, i => i.qty), method, dI(items), byName);
+      if (newStaffPts > 0) dNew.staffPoints = increment(newStaffPts);
+      tx.set(doc(db, "branches", bk, "daily", old.day + "_" + old.by), dOld, { merge: true });
+      tx.set(doc(db, "branches", nb, "daily", day + "_" + nby), dNew, { merge: true });
+      if (sameBr) {
+        if (cd !== 0) {
+          const cb = brSnapBk && brSnapBk.exists() && typeof brSnapBk.data().cash === "number" ? brSnapBk.data().cash : 0;
+          tx.set(doc(db, "branches", bk), { cash: cb + cd, cashUpdatedAt: ts(now), cashUpdatedBy: S.me.username }, { merge: true });
+          tx.set(doc(db, "branches", bk, "cashLogs", "E" + old.id + "-" + now), { ts: ts(now), bk, branch: brName(bk), type: cd > 0 ? "in" : "out", amount: Math.abs(cd), before: cb, after: cb + cd, by: S.me.username, note: "Edit transaksi " + old.id, src: "penjualan", cat: "penjualan", ref: old.id });
+        }
+      } else {
+        if (oldCash > 0) {
+          const cb = brSnapBk && brSnapBk.exists() && typeof brSnapBk.data().cash === "number" ? brSnapBk.data().cash : 0;
+          tx.set(doc(db, "branches", bk), { cash: cb - oldCash, cashUpdatedAt: ts(now), cashUpdatedBy: S.me.username }, { merge: true });
+          tx.set(doc(db, "branches", bk, "cashLogs", "E" + old.id + "-" + now + "-1"), { ts: ts(now), bk, branch: brName(bk), type: "out", amount: oldCash, before: cb, after: cb - oldCash, by: S.me.username, note: "Edit transaksi " + old.id, src: "penjualan", cat: "penjualan", ref: old.id });
+        }
+        if (newCash > 0) {
+          const cb = brSnapNb && brSnapNb.exists() && typeof brSnapNb.data().cash === "number" ? brSnapNb.data().cash : 0;
+          tx.set(doc(db, "branches", nb), { cash: cb + newCash, cashUpdatedAt: ts(now), cashUpdatedBy: S.me.username }, { merge: true });
+          tx.set(doc(db, "branches", nb, "cashLogs", "E" + old.id + "-" + now + "-2"), { ts: ts(now), bk: nb, branch: brName(nb), type: "in", amount: newCash, before: cb, after: cb + newCash, by: S.me.username, note: "Edit transaksi " + old.id, src: "penjualan", cat: "penjualan", ref: old.id });
+        }
       }
-    } else {
-      if (oldCash > 0) {
-        let cb = cashOf(bk);
-        try { const cs = await fsGetDoc(doc(db, "branches", bk)); if (cs.exists() && typeof cs.data().cash === "number") cb = cs.data().cash; } catch(_) {}
-        b.set(doc(db, "branches", bk), { cash: increment(-oldCash), cashUpdatedAt: ts(now), cashUpdatedBy: S.me.username }, { merge: true });
-        b.set(doc(db, "branches", bk, "cashLogs", "E" + old.id + "-" + now + "-1"), { ts: ts(now), bk, branch: brName(bk), type: "out", amount: oldCash, before: cb, after: cb - oldCash, by: S.me.username, note: "Edit transaksi " + old.id, src: "penjualan", cat: "penjualan", ref: old.id });
+      if (old.member) {
+        tx.set(getDoc("members", old.member.id), { spend: increment(total - old.total), ...(dPts ? { points: increment(dPts) } : {}) }, { merge: true });
+        tx.set(doc(db, "members", old.member.id, "purchases", old.id), sale);
       }
-      if (newCash > 0) {
-        let cb = cashOf(nb);
-        try { const cs = await fsGetDoc(doc(db, "branches", nb)); if (cs.exists() && typeof cs.data().cash === "number") cb = cs.data().cash; } catch(_) {}
-        b.set(doc(db, "branches", nb), { cash: increment(newCash), cashUpdatedAt: ts(now), cashUpdatedBy: S.me.username }, { merge: true });
-        b.set(doc(db, "branches", nb, "cashLogs", "E" + old.id + "-" + now + "-2"), { ts: ts(now), bk: nb, branch: brName(nb), type: "in", amount: newCash, before: cb, after: cb + newCash, by: S.me.username, note: "Edit transaksi " + old.id, src: "penjualan", cat: "penjualan", ref: old.id });
-      }
-    }
-    if (old.member) {
-      b.set(getDoc("members", old.member.id), { spend: increment(total - old.total), ...(dPts ? { points: increment(dPts) } : {}) }, { merge: true });
-      b.set(doc(db, "members", old.member.id, "purchases", old.id), sale);
-    }
-    await b.commit(); memInval();
+    });
+    memInval();
     $("#dlg").close(); toast("Transaksi diperbarui"); loadMyStaffPoints(); loadData();
   } catch(e) {
     toast("Gagal menyimpan: " + errMsg(e));
@@ -2591,39 +2640,43 @@ async function saveEditSale() {
     const oldStaffPts = typeof old.staffPoints === "number" ? old.staffPoints : calcStaffPoints(old.items, S.staffPoin, S.products);
     const newStaffPts = calcStaffPoints(items, S.staffPoin, S.products), dStaffPts = roundPts(newStaffPts - oldStaffPts);
     const sale = { ...rest, ts: ts(nts), items, subtotal: sub, discount: disc, promo, total, method, paid, change: paid - total, editedAt: ts(now), editedBy: S.me.username, ...(newStaffPts > 0 || old.staffPoints !== undefined ? { staffPoints: newStaffPts } : {}), ...(hadPts ? { pointsEarned: newEarn, pointsBalance: (old.pointsBalance || 0) + dPts } : {}) };
-    const b = writeBatch(db);
-    b.set(doc(db, "branches", bk, "sales", old.id), sale);
-    Object.keys({ ...oldQ, ...newQ }).forEach((pid, k) => {
-      const dl = r2((oldQ[pid] || 0) - (newQ[pid] || 0)); if (!dl) return;
-      const p = S.products.find(x => x.id === pid); if (!p) return;
-      const bf = stockOf(p, bk);
-      b.update(getDoc("products", pid), { ["stockBy." + bk]: increment(dl) });
-      b.set(doc(db, "branches", bk, "stockLogs", "E" + old.id + "-" + now + "-" + k), { ts: ts(now), bk, branch: brName(bk), pid, pname: p.name, sku: p.sku || "", type: dl > 0 ? "in" : "out", qty: Math.abs(dl), before: bf, after: r2(bf + dl), by: S.me.username, note: "Edit transaksi " + old.id, src: "penjualan", cat: "penjualan", ref: old.id });
-    });
-    const rv = i => Math.round(i.price * i.qty), sum = (arr, f) => arr.reduce((a, i) => a + f(i), 0);
-    const nOld = sum(old.items, i => i.qty), nNew = sum(items, i => i.qty);
-    const net = {}; net[oldMethod] = (net[oldMethod] || 0) - old.total; net[method] = (net[method] || 0) + total;
-    const info = {}; [...old.items, ...items].forEach(i => { info[i.id] = { n: i.name, c: i.c || "" }; });
-    const prod = {};
-    Object.entries(info).forEach(([pid, f]) => {
-      const o = old.items.filter(i => i.id === pid), n = items.filter(i => i.id === pid);
-      prod[pid] = { n: f.n, c: f.c, q: increment(r2(sum(n, i => i.qty) - sum(o, i => i.qty))), r: increment(sum(n, rv) - sum(o, rv)) };
-    });
-    const dPatch = { day, dayTs: ts(sod(old.ts)), by, revenue: increment(total - old.total), count: increment(0), qty: increment(r2(nNew - nOld)), methods: Object.fromEntries(Object.entries(net).map(([m, v]) => [m, increment(v)])), prod };
-    if (dStaffPts !== 0) dPatch.staffPoints = increment(dStaffPts);
-    b.set(doc(db, "branches", bk, "daily", day + "_" + by), dPatch, { merge: true });
     const cd = (method === "Tunai" ? total : 0) - (oldMethod === "Tunai" ? old.total : 0);
-    if (cd !== 0) {
-      let cb = cashOf(bk);
-      try { const cs = await fsGetDoc(doc(db, "branches", bk)); if (cs.exists() && typeof cs.data().cash === "number") cb = cs.data().cash; } catch(_) {}
-      b.set(doc(db, "branches", bk), { cash: increment(cd), cashUpdatedAt: ts(now), cashUpdatedBy: S.me.username }, { merge: true });
-      b.set(doc(db, "branches", bk, "cashLogs", "E" + old.id + "-" + now), { ts: ts(now), bk, branch: brName(bk), type: cd > 0 ? "in" : "out", amount: Math.abs(cd), before: cb, after: cb + cd, by: S.me.username, note: "Edit transaksi " + old.id, src: "penjualan", cat: "penjualan", ref: old.id });
-    }
-    if (old.member) {
-      b.set(getDoc("members", old.member.id), { spend: increment(total - old.total), ...(dPts ? { points: increment(dPts) } : {}) }, { merge: true });
-      b.set(doc(db, "members", old.member.id, "purchases", old.id), sale);
-    }
-    await b.commit(); memInval();
+    await runTransaction(db, async tx => {
+      const saleRef = doc(db, "branches", bk, "sales", old.id);
+      const oldSnap = await tx.get(saleRef);
+      if (!oldSnap.exists()) throw new Error("Transaksi tidak ditemukan atau sudah dihapus.");
+      const cs = cd !== 0 ? await tx.get(doc(db, "branches", bk)) : null;
+      tx.set(saleRef, sale);
+      Object.keys({ ...oldQ, ...newQ }).forEach((pid, k) => {
+        const dl = r2((oldQ[pid] || 0) - (newQ[pid] || 0)); if (!dl) return;
+        const p = S.products.find(x => x.id === pid); if (!p) return;
+        const bf = stockOf(p, bk);
+        tx.update(getDoc("products", pid), { ["stockBy." + bk]: increment(dl) });
+        tx.set(doc(db, "branches", bk, "stockLogs", "E" + old.id + "-" + now + "-" + k), { ts: ts(now), bk, branch: brName(bk), pid, pname: p.name, sku: p.sku || "", type: dl > 0 ? "in" : "out", qty: Math.abs(dl), before: bf, after: r2(bf + dl), by: S.me.username, note: "Edit transaksi " + old.id, src: "penjualan", cat: "penjualan", ref: old.id });
+      });
+      const rv = i => Math.round(i.price * i.qty), sum = (arr, f) => arr.reduce((a, i) => a + f(i), 0);
+      const nOld = sum(old.items, i => i.qty), nNew = sum(items, i => i.qty);
+      const net = {}; net[oldMethod] = (net[oldMethod] || 0) - old.total; net[method] = (net[method] || 0) + total;
+      const info = {}; [...old.items, ...items].forEach(i => { info[i.id] = { n: i.name, c: i.c || "" }; });
+      const prod = {};
+      Object.entries(info).forEach(([pid, f]) => {
+        const o = old.items.filter(i => i.id === pid), n = items.filter(i => i.id === pid);
+        prod[pid] = { n: f.n, c: f.c, q: increment(r2(sum(n, i => i.qty) - sum(o, i => i.qty))), r: increment(sum(n, rv) - sum(o, rv)) };
+      });
+      const dPatch = { day, dayTs: ts(sod(old.ts)), by, revenue: increment(total - old.total), count: increment(0), qty: increment(r2(nNew - nOld)), methods: Object.fromEntries(Object.entries(net).map(([m, v]) => [m, increment(v)])), prod };
+      if (dStaffPts !== 0) dPatch.staffPoints = increment(dStaffPts);
+      tx.set(doc(db, "branches", bk, "daily", day + "_" + by), dPatch, { merge: true });
+      if (cd !== 0) {
+        const cb = cs && cs.exists() && typeof cs.data().cash === "number" ? cs.data().cash : 0;
+        tx.set(doc(db, "branches", bk), { cash: cb + cd, cashUpdatedAt: ts(now), cashUpdatedBy: S.me.username }, { merge: true });
+        tx.set(doc(db, "branches", bk, "cashLogs", "E" + old.id + "-" + now), { ts: ts(now), bk, branch: brName(bk), type: cd > 0 ? "in" : "out", amount: Math.abs(cd), before: cb, after: cb + cd, by: S.me.username, note: "Edit transaksi " + old.id, src: "penjualan", cat: "penjualan", ref: old.id });
+      }
+      if (old.member) {
+        tx.set(getDoc("members", old.member.id), { spend: increment(total - old.total), ...(dPts ? { points: increment(dPts) } : {}) }, { merge: true });
+        tx.set(doc(db, "members", old.member.id, "purchases", old.id), sale);
+      }
+    });
+    memInval();
     $("#dlg").close(); toast("Transaksi diperbarui"); loadMyStaffPoints(); loadData();
   } catch(e) {
     toast("Gagal menyimpan: " + errMsg(e));
@@ -2965,7 +3018,8 @@ function applyFilterPop(reset) {
 const okItem = p => (S.fCat === "Semua" || p.c === S.fCat) && (!S.fProd || String(p.n).toLowerCase().includes(S.fProd.toLowerCase()));
 function reportCalc() {
   let docs = S.daily || [];
-  if (S.fKasir !== "Semua") docs = docs.filter(x => x.by === S.fKasir);
+  if (!S.all) docs = docs.filter(x => x.by === S.me.username);
+  else if (S.fKasir !== "Semua") docs = docs.filter(x => x.by === S.fKasir);
   const itemFilter = S.fCat !== "Semua" || !!S.fProd, per = {};
   const mkB = k => per[k] || (per[k] = { bk: k, name: brName(k), rev: 0, qty: 0, count: 0, kasir: {} });
   dataKeys().forEach(mkB);
@@ -2985,6 +3039,35 @@ function reportCalc() {
 function renderLapSummaryBody() {
   const el = $("#lap-summary-body"); if (!el) return;
   if (!S.daily) { el.innerHTML = `<div class="empty">Memuat…</div>`; return; }
+  if (!S.all) {
+    const mine = calcStaffOwnSummary(S.daily, { username: S.me.username, cat: S.fCat, prod: S.fProd });
+    const myName = staffDisplayName(S.me, S.me.username);
+    el.innerHTML = `
+      <h3 class="sec-t" style="margin-top:8px">Omset Saya — Hari Ini</h3>
+      <div class="stats">
+        <div class="stat"><span>Total Omset Hari Ini</span><b>${rp(mine.rev)}</b></div>
+        <div class="stat"><span>Tunai</span><b>${mine.itemFilter ? "-" : rp(mine.tunai)}</b></div>
+        <div class="stat"><span>QRIS</span><b>${mine.itemFilter ? "-" : rp(mine.qris)}</b></div>
+        ${!mine.itemFilter && mine.transfer > 0 ? `<div class="stat"><span>Transfer</span><b>${rp(mine.transfer)}</b></div>` : ""}
+        ${!mine.itemFilter && mine.other > 0 ? `<div class="stat"><span>Lainnya</span><b>${rp(mine.other)}</b></div>` : ""}
+        <div class="stat"><span>Total Transaksi</span><b>${mine.itemFilter ? "-" : mine.count}</b></div>
+        <div class="stat"><span>Produk Terjual</span><b>${mine.qty}</b></div>
+      </div>
+      <div class="bgrid one">
+        <div class="bcard">
+          <div class="row" style="padding:0"><b style="font-size:16px">${esc(myName)}</b><b style="font-size:18px">${rp(mine.rev)}</b></div>
+          <div style="color:var(--mute); font-size:13px">${esc(S.me.branch)} · Hari ini · ${mine.itemFilter ? "" : mine.count + " transaksi · "}${mine.qty} produk terjual</div>
+          ${mine.itemFilter ? "" : `<div class="hr"></div>
+          <div style="display:grid; gap:6px; font-size:14px">
+            <div class="row" style="padding:0"><span>Tunai</span><b>${rp(mine.tunai)}</b></div>
+            <div class="row" style="padding:0"><span>QRIS</span><b>${rp(mine.qris)}</b></div>
+            ${mine.transfer > 0 ? `<div class="row" style="padding:0"><span>Transfer</span><b>${rp(mine.transfer)}</b></div>` : ""}
+            ${mine.other > 0 ? `<div class="row" style="padding:0"><span>Lainnya</span><b>${rp(mine.other)}</b></div>` : ""}
+          </div>`}
+        </div>
+      </div>`;
+    return;
+  }
   const R = reportCalc(), multi = R.branches.length > 1;
   const stat = r => `<div class="stats">
     <div class="stat"><span>Pendapatan ${R.itemFilter ? "Kotor" : "Bersih"}</span><b>${rp(r.rev)}</b></div>
@@ -3015,7 +3098,7 @@ function vLaporan() {
       <div class="panel">
         <div class="hd-row"><h2>Riwayat Transaksi ${S.all ? "" : "— " + esc(S.me.branch)}</h2>${S.admin ? `<div class="trow">${ib("up", "Impor Excel", 'data-saleimp="1"', "btn", true)}${ib("plus", "Tambah Transaksi", 'data-addsale="1"', "btn pri")}</div>` : ""}</div>
         ${rangeBar()}
-        <div class="form-group" style="margin-top:4px"><input type="search" id="rw-q" placeholder="Cari invoice, produk, customer, atau kasir..." value="${esc(S.rP)}"></div>
+        <div class="form-group" style="margin-top:4px"><input type="search" id="rw-q" placeholder="${S.all ? "Cari invoice, produk, customer, atau kasir..." : "Cari invoice, produk, atau customer..."}" value="${esc(S.rP)}"></div>
         <div class="wrap"><table>
           <thead><tr><th>Waktu</th><th>Invoice</th>${S.all ? "<th>Cabang</th>" : ""}<th>Kasir</th><th>Customer</th><th>Metode</th><th class="n">Total</th>${S.admin ? "<th>Aksi</th>" : ""}</tr></thead>
           <tbody id="rw-body"></tbody></table></div>
@@ -3039,6 +3122,10 @@ function vLaporan() {
 // RIWAYAT (Sub-tab di Laporan)
 // ==========================================
 function filteredSales() {
+  if (!S.all) {
+    const [f, t] = getRange("hari");
+    return filterStaffOwnSales(S.sales || [], { username: S.me.username, dayStart: f, dayEnd: t, q: S.rP });
+  }
   let a = S.sales || [];
   if (S.rK !== "Semua") a = a.filter(x => x.by === S.rK);
   if (S.rC !== "Semua") a = a.filter(x => x.items.some(i => i.c === S.rC));
@@ -3063,7 +3150,7 @@ function renderRwBody() {
       ${S.all ? `<td>${esc(s.branch)}</td>` : ""}
       <td>${esc(kasirName(s))}</td><td>${s.member ? esc(s.member.name) : "-"}</td>
       <td><span class="tag" style="background:var(--panel); border:1px solid var(--line)">${esc(s.method)}</span></td>
-      <td class="n"><b>${rp(s.total)}</b></td>${S.admin ? `<td style="white-space:nowrap"><button class="btn sm" data-editsale="${esc(s.id)}">Edit</button> <button class="btn sm del" data-delsale="${esc(s.id)}">Hapus</button></td>` : ""}</tr>`).join("") : `<tr><td colspan="${cols}" class="empty">Tidak ada transaksi sesuai filter.</td></tr>`;
+      <td class="n"><b>${rp(s.total)}</b></td>${S.admin ? `<td style="white-space:nowrap"><button class="btn sm" data-editsale="${esc(s.id)}">Edit</button> <button class="btn sm del" data-delsale="${esc(s.id)}">Hapus</button></td>` : ""}</tr>`).join("") : `<tr><td colspan="${cols}" class="empty">${S.all ? "Tidak ada transaksi sesuai filter." : "Belum ada transaksi Anda hari ini."}</td></tr>`;
   $("#rw-pager").innerHTML = pager;
 }
 
@@ -4644,9 +4731,12 @@ async function exportLaporan() {
   try {
     const X = await xl(), R = reportCalc(), wb = X.utils.book_new(), [f, t] = getRange(S.all ? S.vRange : "hari");
     const per = (S.all ? rangeLabel() : "Hari ini") + " (" + dkey(f) + " s/d " + dkey(t - 864e5) + ")";
+    const mine = !S.all ? calcStaffOwnSummary(S.daily, { username: S.me.username, cat: S.fCat, prod: S.fProd }) : null;
     const ring = [["Laporan Penjualan", "PARFUM SARJANA"], ["Periode", per], ["Cabang", S.all ? (S.fBranch === "Semua" ? "Semua Cabang" : S.fBranch) : S.me.branch],
-      ["Kasir", S.fKasir === "Semua" ? "Semua" : uName(S.fKasir)], ["Kategori", S.fCat], ["Cari Produk", S.fProd || "-"], ["Diekspor", new Date().toLocaleString("id-ID")], [],
-      [R.itemFilter ? "Pendapatan Kotor" : "Pendapatan Bersih", R.total.rev], ["Total Transaksi", R.itemFilter ? "-" : R.total.count], ["Produk Terjual", R.total.qty]];
+      ["Kasir", !S.all ? staffDisplayName(S.me, S.me.username) : (S.fKasir === "Semua" ? "Semua" : uName(S.fKasir))], ["Kategori", S.fCat], ["Cari Produk", S.fProd || "-"], ["Diekspor", new Date().toLocaleString("id-ID")], [],
+      [R.itemFilter ? "Pendapatan Kotor" : "Pendapatan Bersih", R.total.rev],
+      ...(mine && !mine.itemFilter ? [["Tunai", mine.tunai], ["QRIS", mine.qris], ...(mine.transfer > 0 ? [["Transfer", mine.transfer]] : []), ...(mine.other > 0 ? [["Lainnya", mine.other]] : [])] : []),
+      ["Total Transaksi", R.itemFilter ? "-" : R.total.count], ["Produk Terjual", R.total.qty]];
     const ws = X.utils.aoa_to_sheet(ring); ws["!cols"] = [{ wch: 22 }, { wch: 40 }]; X.utils.book_append_sheet(wb, ws, "Ringkasan");
     addSheet(X, wb, "Per Cabang", R.branches.map(b => ({ Cabang: b.name, Transaksi: R.itemFilter ? "-" : b.count, "Produk Terjual": b.qty, Pendapatan: b.rev })), { Cabang: "", Transaksi: "", "Produk Terjual": "", Pendapatan: "" });
     addSheet(X, wb, "Omset Kasir", R.branches.flatMap(b => b.kasir.map(k => ({ Cabang: b.name, Kasir: k.name, Transaksi: R.itemFilter ? "-" : k.count, "Produk Terjual": k.qty, Omset: k.rev }))), { Cabang: "", Kasir: "", Transaksi: "", "Produk Terjual": "", Omset: "" });
@@ -5022,10 +5112,10 @@ function vCash() {
 const cashFilterCount = () => { const cs = S.cash; return (S.all && cs.br && cs.br !== "Semua" ? 1 : 0) + (cs.type ? 1 : 0) + (cs.kat ? 1 : 0); };
 function openCashFilter() {
   cashInit();
-  const cs = S.cash, today = dkey(Date.now());
+  const cs = S.cash;
   modal(`<h2>Filter Riwayat Cash</h2>
-    <div class="form-row"><div class="form-group"><label>Dari tanggal</label><input type="date" id="cx-from" value="${esc(cs.from)}" max="${today}"></div>
-    <div class="form-group"><label>Sampai tanggal</label><input type="date" id="cx-to" value="${esc(cs.to)}" max="${today}"></div></div>
+    <div class="form-row"><div class="form-group"><label>Dari tanggal</label><input type="date" id="cx-from" value="${esc(cs.from)}"></div>
+    <div class="form-group"><label>Sampai tanggal</label><input type="date" id="cx-to" value="${esc(cs.to)}"></div></div>
     ${S.all ? `<div class="form-group"><label>Cabang</label><select id="cx-br"><option value="Semua">Semua Cabang</option>${S.branches.map(b => `<option value="${esc(b.key)}" ${cs.br === b.key ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select></div>` : ""}
     <div class="form-row"><div class="form-group"><label>Jenis</label><select id="cx-type"><option value="">Semua</option><option value="in" ${cs.type === "in" ? "selected" : ""}>Masuk</option><option value="out" ${cs.type === "out" ? "selected" : ""}>Keluar</option></select></div>
     <div class="form-group"><label>Kategori</label><select id="cx-kat"><option value="">Semua</option>${Object.entries(CKAT).map(([k, l]) => `<option value="${k}" ${cs.kat === k ? "selected" : ""}>${l}</option>`).join("")}</select></div></div>
@@ -5103,13 +5193,15 @@ async function saveCashForm() {
   const btn = $("#cf-go"); btn.disabled = true;
   try {
     const now = Date.now(), by = S.me.username, delta = ft === "in" ? amt : -amt;
-    let before = cashOf(bk);
-    try { const cs = await fsGetDoc(doc(db, "branches", bk)); if (cs.exists() && typeof cs.data().cash === "number") before = cs.data().cash; } catch(_) {}
-    const after = before + delta, id = "CM" + now + "-" + Math.random().toString(36).slice(2, 5);
-    const b = writeBatch(db);
-    b.set(doc(db, "branches", bk), { cash: increment(delta), cashUpdatedAt: ts(now), cashUpdatedBy: by }, { merge: true });
-    b.set(doc(db, "branches", bk, "cashLogs", id), { ts: ts(now), bk, branch: brName(bk), type: ft, amount: amt, before, after, by, note: note || (ft === "in" ? "Cash masuk" : "Cash keluar"), src: "manual", cat: "penyesuaian" });
-    await b.commit();
+    const id = "CM" + now + "-" + Math.random().toString(36).slice(2, 5);
+    await runTransaction(db, async tx => {
+      const brRef = doc(db, "branches", bk);
+      const cs = await tx.get(brRef);
+      const before = cs.exists() && typeof cs.data().cash === "number" ? cs.data().cash : 0;
+      const after = before + delta;
+      tx.set(brRef, { cash: after, cashUpdatedAt: ts(now), cashUpdatedBy: by }, { merge: true });
+      tx.set(doc(db, "branches", bk, "cashLogs", id), { ts: ts(now), bk, branch: brName(bk), type: ft, amount: amt, before, after, by, note: note || (ft === "in" ? "Cash masuk" : "Cash keluar"), src: "manual", cat: "penyesuaian" });
+    });
     $("#dlg").close(); toast("Cash diperbarui"); if (S.tab === "cash") loadCash();
   } catch (e) { toast("Gagal: " + errMsg(e)); btn.disabled = false; }
 }
@@ -5162,20 +5254,22 @@ function saveCashAudit() {
   const res = calcCashAudit({ sysCash: cashOf(bk), realCash: S.cashAudit.real });
   if (res.real === null || res.real < 0) return toast("Isi total cash fisik dengan benar");
   customConfirm(`Terapkan audit cash ${brName(bk)} (${rp(res.sys)} → ${rp(res.real)})? Saldo cash sistem akan disesuaikan.`, async () => {
+    const btn = $("#ca-save"); if (btn) btn.disabled = true;
     try {
       const now = Date.now(), by = S.me.username;
-      let before = cashOf(bk);
-      try { const cs = await fsGetDoc(doc(db, "branches", bk)); if (cs.exists() && typeof cs.data().cash === "number") before = cs.data().cash; } catch(_) {}
-      const delta = res.real - before;
       const note = [S.cashAudit.note.trim(), "Audit cash fisik: " + rp(res.real)].filter(Boolean).join(" · ");
       const id = "CA" + now + "-" + Math.random().toString(36).slice(2, 5);
-      const b = writeBatch(db);
-      b.set(doc(db, "branches", bk), { cash: res.real, cashUpdatedAt: ts(now), cashUpdatedBy: by }, { merge: true });
-      b.set(doc(db, "branches", bk, "cashLogs", id), { ts: ts(now), bk, branch: brName(bk), type: delta >= 0 ? "in" : "out", amount: Math.abs(delta), before, after: res.real, by, note, src: "audit", cat: "audit" });
-      await b.commit();
+      await runTransaction(db, async tx => {
+        const brRef = doc(db, "branches", bk);
+        const cs = await tx.get(brRef);
+        const before = cs.exists() && typeof cs.data().cash === "number" ? cs.data().cash : 0;
+        const delta = res.real - before;
+        tx.set(brRef, { cash: res.real, cashUpdatedAt: ts(now), cashUpdatedBy: by }, { merge: true });
+        tx.set(doc(db, "branches", bk, "cashLogs", id), { ts: ts(now), bk, branch: brName(bk), type: delta >= 0 ? "in" : "out", amount: Math.abs(delta), before, after: res.real, by, note, src: "audit", cat: "audit" });
+      });
       S.cashAudit = { bk, real: "", counts: {}, note: "" };
       toast("Audit cash disimpan"); go("cash");
-    } catch (err) { toast("Gagal: " + errMsg(err)); }
+    } catch (err) { toast("Gagal: " + errMsg(err)); if (btn) btn.disabled = false; }
   });
 }
 

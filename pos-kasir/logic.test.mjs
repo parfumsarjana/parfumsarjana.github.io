@@ -22,7 +22,9 @@ import {
   calcBibitMlFromWeight,
   parseImportDecimal,
   parseImportPrice,
-  parseProductImportRows
+  parseProductImportRows,
+  calcStaffOwnSummary,
+  filterStaffOwnSales
 } from "./logic.js";
 
 test("calcStaffPoints calculates product and category rules accurately", () => {
@@ -788,3 +790,84 @@ test("calcDailyStaffPoints and calcStaffPerformance always recalculate from prod
   assert.equal(calcDailyStaffPoints(dailyDocs[2], { ...cfg, on: false }), 0);
   assert.equal(calcStaffPerformance(dailyDocs, staffList, { ...cfg, on: false }, []).totals.pts, 0);
 });
+
+test("calcStaffOwnSummary returns only the given staff totals with Tunai/QRIS breakdown", () => {
+  const dailyDocs = [
+    {
+      bk: "uns",
+      by: "putriardila",
+      count: 4,
+      qty: 12,
+      revenue: 450000,
+      methods: { Tunai: 200000, QRIS: 250000 },
+      prod: {
+        bib1: { n: "Baccarat", c: "Bibit Premium", q: 10, r: 400000 },
+        bot1: { n: "Botol 30ml", c: "Botol", q: 2, r: 50000 }
+      }
+    },
+    {
+      bk: "uns",
+      by: "putriardila",
+      count: 1,
+      qty: 2,
+      revenue: 100000,
+      methods: { Tunai: 40000, Transfer: 60000 },
+      prod: {
+        bib1: { n: "Baccarat", c: "Bibit Premium", q: 2, r: 100000 }
+      }
+    },
+    {
+      bk: "uns",
+      by: "stafflain",
+      count: 8,
+      qty: 30,
+      revenue: 900000,
+      methods: { Tunai: 500000, QRIS: 400000 },
+      prod: {
+        bib1: { n: "Baccarat", c: "Bibit Premium", q: 30, r: 900000 }
+      }
+    }
+  ];
+
+  const ownAll = calcStaffOwnSummary(dailyDocs, { username: "putriardila" });
+  assert.equal(ownAll.itemFilter, false);
+  assert.equal(ownAll.rev, 550000);
+  assert.equal(ownAll.tunai, 240000);
+  assert.equal(ownAll.qris, 250000);
+  assert.equal(ownAll.transfer, 60000);
+  assert.equal(ownAll.other, 0);
+  assert.equal(ownAll.count, 5);
+  assert.equal(ownAll.qty, 14);
+
+  const ownCat = calcStaffOwnSummary(dailyDocs, { username: "putriardila", cat: "Botol" });
+  assert.equal(ownCat.itemFilter, true);
+  assert.equal(ownCat.rev, 50000);
+  assert.equal(ownCat.qty, 2);
+
+  const emptyStaff = calcStaffOwnSummary(dailyDocs, { username: "tidakada" });
+  assert.equal(emptyStaff.rev, 0);
+  assert.equal(emptyStaff.tunai, 0);
+  assert.equal(emptyStaff.qris, 0);
+});
+
+test("filterStaffOwnSales restricts history to own transactions within today and supports search", () => {
+  const dayStart = new Date("2026-12-04T00:00:00").getTime();
+  const dayEnd = new Date("2026-12-05T00:00:00").getTime();
+  const sales = [
+    { id: "TRX-1", by: "putri", ts: dayStart + 3600_000, member: { name: "Andi", phone: "08123" }, items: [{ name: "Baccarat" }] },
+    { id: "TRX-2", by: "budi", ts: dayStart + 7200_000, member: { name: "Citra", phone: "08567" }, items: [{ name: "Aventus" }] },
+    { id: "TRX-3", by: "putri", ts: dayStart - 60_000, member: { name: "Dina", phone: "08999" }, items: [{ name: "Dior" }] },
+    { id: "TRX-4", by: "putri", ts: dayEnd + 1000, member: { name: "Eko", phone: "08777" }, items: [{ name: "YSL" }] },
+    { id: "TRX-5", by: "putri", ts: dayStart + 10800_000, member: { name: "Farah", phone: "08111" }, items: [{ name: "Sauvage" }] }
+  ];
+
+  const putriToday = filterStaffOwnSales(sales, { username: "putri", dayStart, dayEnd });
+  assert.deepEqual(putriToday.map(x => x.id), ["TRX-1", "TRX-5"]);
+
+  const searchProduct = filterStaffOwnSales(sales, { username: "putri", dayStart, dayEnd, q: "sauvage" });
+  assert.deepEqual(searchProduct.map(x => x.id), ["TRX-5"]);
+
+  const searchOtherStaff = filterStaffOwnSales(sales, { username: "putri", dayStart, dayEnd, q: "citra" });
+  assert.equal(searchOtherStaff.length, 0);
+});
+

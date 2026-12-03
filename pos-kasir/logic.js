@@ -902,3 +902,56 @@ export function parseProductImportRows(rawRows = [], { products = [], branches =
 
   return { list, errs };
 }
+
+export function calcStaffOwnSummary(dailyDocs = [], { username = "", cat = "Semua", prod = "" } = {}) {
+  const u = String(username || "").trim();
+  const pq = String(prod || "").trim().toLowerCase();
+  const itemFilter = cat !== "Semua" || !!pq;
+  let rev = 0, qty = 0, count = 0, tunai = 0, qris = 0, transfer = 0, other = 0;
+
+  (dailyDocs || []).forEach(x => {
+    if (!x || !u || x.by !== u) return;
+    if (itemFilter) {
+      Object.values(x.prod || {}).forEach(p => {
+        if (!p) return;
+        const okCat = cat === "Semua" || p.c === cat;
+        const okProd = !pq || String(p.n || "").toLowerCase().includes(pq);
+        if (okCat && okProd) {
+          rev += (+p.r || 0);
+          qty = roundPts(qty + (+p.q || 0));
+        }
+      });
+    } else {
+      rev += (+x.revenue || 0);
+      qty = roundPts(qty + (+x.qty || 0));
+      count += (+x.count || 0);
+      Object.entries(x.methods || {}).forEach(([m, v]) => {
+        const amt = +v || 0;
+        if (!amt) return;
+        const ml = String(m || "").trim().toLowerCase();
+        if (ml === "tunai") tunai += amt;
+        else if (ml === "qris") qris += amt;
+        else if (ml === "transfer") transfer += amt;
+        else other += amt;
+      });
+    }
+  });
+
+  return { itemFilter, rev: Math.round(rev), qty, count, tunai: Math.round(tunai), qris: Math.round(qris), transfer: Math.round(transfer), other: Math.round(other) };
+}
+
+export function filterStaffOwnSales(sales = [], { username = "", dayStart = 0, dayEnd = Infinity, q = "" } = {}) {
+  const u = String(username || "").trim();
+  const qs = String(q || "").trim().toLowerCase();
+  return (sales || []).filter(x => {
+    if (!x || !u || x.by !== u) return false;
+    const t = +x.ts || 0;
+    if (t < dayStart || t >= dayEnd) return false;
+    if (!qs) return true;
+    const mName = x.member ? String(x.member.name || "").toLowerCase() : "";
+    const mPhone = x.member ? String(x.member.phone || "").toLowerCase() : "";
+    const hasItem = Array.isArray(x.items) && x.items.some(i => String(i.name || "").toLowerCase().includes(qs));
+    return String(x.id || "").toLowerCase().includes(qs) || mName.includes(qs) || mPhone.includes(qs) || hasItem;
+  });
+}
+
