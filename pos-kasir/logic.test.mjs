@@ -13,6 +13,7 @@ import {
   parsePtsInput,
   resolveLoginBranchSelection,
   calcStaffPerformance,
+  staffDisplayName,
   getNavSubTabs,
   evalPromoBonus,
   calcPromo
@@ -339,7 +340,7 @@ test("evalPromoBonus and calcPromo handle tiered gratis_produk requiring tester 
   assert.equal(calcPromo(prodPromo, prodLines, 115000), 15000);
 });
 
-test("evalPromoBonus and calcPromo support paket_gratis multi-condition BOGO + samePrice + fixed bonus", () => {
+test("evalPromoBonus and calcPromo support paket_gratis multi-condition paid syarat + separate product/category bonus", () => {
   const bogo15 = {
     id: "P_BOGO_15_30",
     name: "15ml + Botol 30ml 2x",
@@ -347,8 +348,8 @@ test("evalPromoBonus and calcPromo support paket_gratis multi-condition BOGO + s
     multiple: false,
     auto: false,
     conditions: [
-      { targetType: "kategori", category: "Bibit Premium", minQty: 45, samePrice: true },
-      { targetType: "produk", reqIds: ["bot_dior30", "bot_hermes30"], minQty: 3, samePrice: false }
+      { targetType: "kategori", category: "Bibit Premium", minQty: 30, samePrice: true },
+      { targetType: "produk", reqIds: ["bot_dior30", "bot_hermes30"], minQty: 2, samePrice: false }
     ],
     bonuses: [
       { source: "condition", condIdx: 0, qty: 15 },
@@ -357,7 +358,14 @@ test("evalPromoBonus and calcPromo support paket_gratis multi-condition BOGO + s
     ]
   };
 
-  // Valid cart: 15ml A + 30ml B (45ml total @ 5000/ml) + 2x Dior 30ml (10k) + 1x Hermes 30ml (15k) + 2x Tester 10ml (15k)
+  // Paid-only cart (30ml Bibit + 2x Dior 30ml, no bonus items inputted) -> 0 discount
+  const paidOnly = [
+    { id: "bib_a", category: "Bibit Premium", price: 5000, qty: 30 },
+    { id: "bot_dior30", category: "Botol", price: 10000, qty: 2 }
+  ];
+  assert.equal(calcPromo(bogo15, paidOnly, 170000), 0);
+
+  // Full cart: 45ml Bibit (30 paid + 15 bonus) + 2x Dior 30ml (paid) + 1x Hermes 30ml (bonus) + 2x Tester 10ml (bonus)
   const validLines = [
     { id: "bib_a", category: "Bibit Premium", price: 5000, qty: 15 },
     { id: "bib_b", category: "Bibit Premium", price: 5000, qty: 30 },
@@ -372,19 +380,74 @@ test("evalPromoBonus and calcPromo support paket_gratis multi-condition BOGO + s
   assert.equal(evValid.discount, 120000);
   assert.equal(calcPromo(bogo15, validLines, validSub), 120000);
 
-  // Mixed prices on Bibit Premium (30ml @ 5000 + 15ml @ 7000 = 45ml) -> fails samePrice check!
+  // Mixed prices on Bibit Premium (20ml @ 5000 + 25ml @ 7000) -> no single price reaches 30ml -> fails samePrice check!
   const mixedPriceLines = [
-    { id: "bib_a", category: "Bibit Premium", price: 5000, qty: 30 },
-    { id: "bib_c", category: "Bibit Premium", price: 7000, qty: 15 },
+    { id: "bib_a", category: "Bibit Premium", price: 5000, qty: 20 },
+    { id: "bib_c", category: "Bibit Premium", price: 7000, qty: 25 },
     { id: "bot_dior30", category: "Botol", price: 10000, qty: 2 },
     { id: "bot_hermes30", category: "Botol", price: 15000, qty: 1 },
     { id: "t10", category: "Tester", price: 15000, qty: 2 }
   ];
   assert.equal(calcPromo(bogo15, mixedPriceLines, 320000), 0);
 
-  // Only 2 bottles instead of 3 (missing Hermes 30ml) -> fails condition 2 -> 0
-  const underBottles = validLines.filter(l => l.id !== "bot_hermes30");
-  assert.equal(calcPromo(bogo15, underBottles, 275000), 0);
+  // Only 1 Dior + 1 Hermes (2 bottles total = paid req only, 0 left for Hermes bonus) -> Hermes not discounted (75k + 30k = 105k)
+  const noExtraBottle = [
+    { id: "bib_a", category: "Bibit Premium", price: 5000, qty: 45 },
+    { id: "bot_dior30", category: "Botol", price: 10000, qty: 1 },
+    { id: "bot_hermes30", category: "Botol", price: 15000, qty: 1 },
+    { id: "t10", category: "Tester", price: 15000, qty: 2 }
+  ];
+  assert.equal(calcPromo(bogo15, noExtraBottle, 280000), 105000);
+
+  // Only 1 bottle total (fails paid minQty=2) -> 0
+  const underBottles = [
+    { id: "bib_a", category: "Bibit Premium", price: 5000, qty: 45 },
+    { id: "bot_hermes30", category: "Botol", price: 15000, qty: 1 },
+    { id: "t10", category: "Tester", price: 15000, qty: 2 }
+  ];
+  assert.equal(calcPromo(bogo15, underBottles, 270000), 0);
+
+  // Separate bonus category completely outside Syarat (e.g., Syarat: 30ml Bibit + 2pcs Botol -> Bonus: 2pcs Kategori Tester)
+  const sepCatBonus = {
+    id: "P_SEP_CAT",
+    name: "Beli Bibit 30ml + Botol 2pcs Gratis Kategori Tester",
+    type: "paket_gratis",
+    multiple: false,
+    conditions: [
+      { targetType: "kategori", category: "Bibit Premium", minQty: 30, samePrice: false },
+      { targetType: "kategori", category: "Botol", minQty: 2, samePrice: false }
+    ],
+    bonuses: [
+      { source: "category", category: "Tester", qty: 2 }
+    ]
+  };
+  const sepLines = [
+    { id: "bib_a", category: "Bibit Premium", price: 5000, qty: 30 },
+    { id: "bot_dior30", category: "Botol", price: 10000, qty: 2 },
+    { id: "t10", category: "Tester", price: 15000, qty: 1 },
+    { id: "t30", category: "Tester", price: 25000, qty: 1 }
+  ];
+  assert.equal(calcPromo(sepCatBonus, sepLines, 210000), 40000);
+
+  // Bonus shares same category as Syarat (e.g. Syarat 30ml Bibit + 2pcs Botol -> Bonus 15ml Kategori Bibit Premium)
+  const sameCatBonus = {
+    id: "P_SAME_CAT",
+    name: "Bibit 30ml + Botol 2pcs Gratis Bibit 15ml",
+    type: "paket_gratis",
+    multiple: false,
+    conditions: [
+      { targetType: "kategori", category: "Bibit Premium", minQty: 30, samePrice: true },
+      { targetType: "kategori", category: "Botol", minQty: 2, samePrice: false }
+    ],
+    bonuses: [
+      { source: "category", category: "Bibit Premium", qty: 15 }
+    ]
+  };
+  const sameCatLines = [
+    { id: "bib_a", category: "Bibit Premium", price: 5000, qty: 45 },
+    { id: "bot_dior30", category: "Botol", price: 10000, qty: 2 }
+  ];
+  assert.equal(calcPromo(sameCatBonus, sameCatLines, 245000), 75000);
 
   // When usedBonusMap already claimed 2x t10 from manual BOGO, auto gratis_produk does NOT double-discount t10
   const autoTier = {
@@ -398,6 +461,135 @@ test("evalPromoBonus and calcPromo support paket_gratis multi-condition BOGO + s
   };
   assert.equal(calcPromo(autoTier, validLines, validSub, evValid.claimedById), 0);
 });
+
+test("evalPromoBonus and calcPromo support paket_gratis_bertingkat (paid syarat + separate tiered bonus)", () => {
+  const bogoBertingkat = {
+    id: "P_BOGO_TIER",
+    name: "BOGO Bibit + Botol Bertingkat",
+    type: "paket_gratis_bertingkat",
+    multiple: false,
+    tiers: [
+      {
+        conditions: [
+          { targetType: "kategori", category: "Bibit Premium", minQty: 30, samePrice: true },
+          { targetType: "produk", reqIds: ["bot_dior30", "bot_hermes30"], minQty: 2, samePrice: false }
+        ],
+        bonuses: [
+          { source: "condition", condIdx: 0, qty: 15 },
+          { source: "product", id: "bot_hermes30", qty: 1 },
+          { source: "category", category: "Tester", qty: 2 }
+        ]
+      },
+      {
+        conditions: [
+          { targetType: "kategori", category: "Bibit Premium", minQty: 40, samePrice: true },
+          { targetType: "produk", reqIds: ["bot_dior30", "bot_hermes30"], minQty: 2, samePrice: false }
+        ],
+        bonuses: [
+          { source: "condition", condIdx: 0, qty: 20 },
+          { source: "product", id: "bot_hermes30", qty: 1 },
+          { source: "category", category: "Tester", qty: 2 }
+        ]
+      },
+      {
+        conditions: [
+          { targetType: "kategori", category: "Bibit Premium", minQty: 50, samePrice: true },
+          { targetType: "produk", reqIds: ["bot_hermes50"], minQty: 2, samePrice: false }
+        ],
+        bonuses: [
+          { source: "condition", condIdx: 0, qty: 25 },
+          { source: "product", id: "bot_hermes50", qty: 1 },
+          { source: "category", category: "Tester", qty: 2 }
+        ]
+      }
+    ]
+  };
+
+  // Cart qualifies for Tier 1 (30+2) and Tier 2 (40+2), NOT Tier 3 (no 50ml bottle) -> wins Tier 2!
+  const lines60 = [
+    { id: "bib_a", category: "Bibit Premium", price: 5000, qty: 60 },
+    { id: "bot_dior30", category: "Botol", price: 10000, qty: 2 },
+    { id: "bot_hermes30", category: "Botol", price: 15000, qty: 1 },
+    { id: "t10", category: "Tester", price: 15000, qty: 2 }
+  ];
+  // 20*5000 (100,000) + 15,000 + 30,000 = 145,000
+  const ev60 = evalPromoBonus(bogoBertingkat, lines60, 365000);
+  assert.equal(ev60.matched, true);
+  assert.equal(ev60.discount, 145000);
+  assert.equal(calcPromo(bogoBertingkat, lines60, 365000), 145000);
+
+  // Cart with 75ml bibit + 3x Botol 50ml -> matches Tier 3 -> 25*5000 + 25000 + 30000 = 180000
+  const lines75 = [
+    { id: "bib_a", category: "Bibit Premium", price: 5000, qty: 75 },
+    { id: "bot_hermes50", category: "Botol", price: 25000, qty: 3 },
+    { id: "t10", category: "Tester", price: 15000, qty: 2 }
+  ];
+  assert.equal(calcPromo(bogoBertingkat, lines75, 480000), 180000);
+
+  // With multiple=true on Tier 1 (30+2 -> 15+1+2t): 90ml + 6x 30ml bottles -> mult=2 (60+4 paid, 30+2+4t bonus) -> 240,000
+  const bogoMult = { ...bogoBertingkat, multiple: true, tiers: [bogoBertingkat.tiers[0]] };
+  const lines90 = [
+    { id: "bib_a", category: "Bibit Premium", price: 5000, qty: 90 },
+    { id: "bot_dior30", category: "Botol", price: 10000, qty: 4 },
+    { id: "bot_hermes30", category: "Botol", price: 15000, qty: 2 },
+    { id: "t10", category: "Tester", price: 15000, qty: 4 }
+  ];
+  assert.equal(calcPromo(bogoMult, lines90, 580000), 240000);
+});
+
+test("staffDisplayName prefers panggilan over nama and calcStaffPerformance uses it", () => {
+  assert.equal(staffDisplayName({ username: "budi1", nama: "Budi Santoso", panggilan: "Budi" }), "Budi");
+  assert.equal(staffDisplayName({ username: "siti1", nama: "Siti Aminah", panggilan: "   " }), "Siti Aminah");
+  assert.equal(staffDisplayName({ username: "andi1", nama: "", panggilan: "" }), "andi1");
+
+  const staffList = [
+    { username: "budi1", nama: "Budi Santoso", panggilan: "Budi", role: "kasir", branches: ["ums"], active: true },
+    { username: "siti1", nama: "Siti Aminah", role: "kasir", branches: ["ums"], active: true }
+  ];
+  const dailyDocs = [
+    { bk: "ums", by: "budi1", byName: "Budi Santoso", count: 2, qty: 4, revenue: 200000 },
+    { bk: "ums", by: "siti1", byName: "Siti Aminah", count: 1, qty: 2, revenue: 100000 }
+  ];
+  const perf = calcStaffPerformance(dailyDocs, staffList, null, [], { branchKey: "ums" });
+  assert.equal(perf.rows[0].nama, "Budi");
+  assert.equal(perf.rows[1].nama, "Siti Aminah");
+
+  // Search still matches full name even though nickname is displayed
+  const byFullName = calcStaffPerformance(dailyDocs, staffList, null, [], { q: "santoso" });
+  assert.equal(byFullName.rows.length, 1);
+  assert.equal(byFullName.rows[0].by, "budi1");
+  assert.equal(byFullName.rows[0].nama, "Budi");
+
+  // Category breakdown (per-staff & overall categorySummary, including product catalog category fallback)
+  const catDaily = [
+    {
+      bk: "ums", by: "budi1", count: 2, qty: 32, revenue: 180000,
+      prod: {
+        bib1: { n: "Bibit A", c: "Bibit Premium", q: 30, r: 150000 },
+        bot1: { n: "Botol 30ml", c: "", q: 2, r: 30000 }
+      }
+    },
+    {
+      bk: "uns", by: "siti1", count: 1, qty: 15, revenue: 75000,
+      prod: {
+        bib1: { n: "Bibit A", c: "Bibit Premium", q: 15, r: 75000 }
+      }
+    }
+  ];
+  const products = [{ id: "bot1", category: "Botol 30ml" }];
+  const withCat = calcStaffPerformance(catDaily, staffList, null, products);
+  assert.equal(withCat.categorySummary.length, 2);
+  assert.equal(withCat.categorySummary[0].category, "Bibit Premium");
+  assert.equal(withCat.categorySummary[0].qty, 45);
+  assert.equal(withCat.categorySummary[0].rev, 225000);
+  assert.equal(withCat.categorySummary[1].category, "Botol 30ml");
+  assert.equal(withCat.categorySummary[1].qty, 2);
+  assert.equal(withCat.categorySummary[1].rev, 30000);
+  assert.equal(withCat.rows[0].categories.length, 2);
+  assert.equal(withCat.rows[0].categories[0].category, "Bibit Premium");
+  assert.equal(withCat.rows[0].categories[1].category, "Botol 30ml");
+});
+
 
 
 

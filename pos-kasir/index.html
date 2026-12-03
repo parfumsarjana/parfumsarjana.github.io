@@ -648,16 +648,23 @@ const _logicFallback = {
     const autoPick = pre || (!isAdmin && list.length === 1 ? list[0] : null);
     return { all, list, fullOpt, autoPick };
   },
+  staffDisplayName(u, fallback = "") {
+    if (!u || typeof u !== "object") return String(u || fallback || "").trim();
+    const nick = String(u.panggilan || "").trim();
+    const full = String(u.nama || "").trim();
+    const user = String(u.username || "").trim();
+    return nick || full || user || String(fallback || "").trim();
+  },
   calcStaffPerformance(dailyDocs = [], staffList = [], cfg = null, products = [], opts = {}) {
-    const branchKey = opts.branchKey || "Semua", q = String(opts.q || "").trim().toLowerCase(), byMap = new Map();
+    const branchKey = opts.branchKey || "Semua", q = String(opts.q || "").trim().toLowerCase(), prodMap = new Map((products || []).map(p => [p.id, p])), byMap = new Map();
     const addUser = (by, seed = {}) => {
       const key = String(by || "").trim(); if (!key) return null;
       let cur = byMap.get(key);
-      if (!cur) { cur = { by: key, nama: seed.nama || key, role: seed.role || "", active: seed.active !== false, branchKeys: Array.isArray(seed.branches) ? seed.branches.slice() : [], docBranches: new Set(), count: 0, qty: 0, rev: 0, pts: 0 }; byMap.set(key, cur); }
-      else { if (seed.nama && cur.nama === cur.by) cur.nama = seed.nama; if (seed.role && !cur.role) cur.role = seed.role; if (seed.active === false) cur.active = false; if (Array.isArray(seed.branches) && !cur.branchKeys.length) cur.branchKeys = seed.branches.slice(); }
+      if (!cur) { cur = { by: key, nama: seed.nama || key, namaLengkap: seed.namaLengkap || "", panggilan: seed.panggilan || "", role: seed.role || "", active: seed.active !== false, branchKeys: Array.isArray(seed.branches) ? seed.branches.slice() : [], docBranches: new Set(), catMap: new Map(), count: 0, qty: 0, rev: 0, pts: 0 }; byMap.set(key, cur); }
+      else { if (seed.nama && cur.nama === cur.by) cur.nama = seed.nama; if (seed.namaLengkap && !cur.namaLengkap) cur.namaLengkap = seed.namaLengkap; if (seed.panggilan && !cur.panggilan) cur.panggilan = seed.panggilan; if (seed.role && !cur.role) cur.role = seed.role; if (seed.active === false) cur.active = false; if (Array.isArray(seed.branches) && !cur.branchKeys.length) cur.branchKeys = seed.branches.slice(); }
       return cur;
     };
-    (staffList || []).forEach(u => addUser(u.username, { nama: u.nama || u.username, role: u.role || "", active: u.active !== false, branches: u.branches || [] }));
+    (staffList || []).forEach(u => addUser(u.username, { nama: _logicFallback.staffDisplayName(u, u.username), namaLengkap: String(u.nama || "").trim(), panggilan: String(u.panggilan || "").trim(), role: u.role || "", active: u.active !== false, branches: u.branches || [] }));
     (dailyDocs || []).forEach(d => {
       if (!d || !d.by || (branchKey !== "Semua" && d.bk && d.bk !== branchKey)) return;
       const row = addUser(d.by, { nama: d.byName || d.by }); if (!row) return;
@@ -667,15 +674,38 @@ const _logicFallback = {
       row.qty = _logicFallback.roundPts(row.qty + (+d.qty || 0));
       row.rev += (+d.revenue || 0);
       row.pts = _logicFallback.roundPts(row.pts + (typeof d.staffPoints === "number" ? d.staffPoints : _logicFallback.calcStaffPointsFromDailyProd(d.prod, cfg, products)));
+      Object.entries(d.prod || {}).forEach(([pid, p]) => {
+        if (!p) return;
+        const pq = +p.q || 0, pr = +p.r || 0;
+        if (!pq && !pr) return;
+        const cat = String(p.c || (prodMap.get(pid) && prodMap.get(pid).category) || "").trim() || "Tanpa Kategori";
+        const curCat = row.catMap.get(cat) || { category: cat, qty: 0, rev: 0 };
+        curCat.qty = _logicFallback.roundPts(curCat.qty + pq);
+        curCat.rev = Math.round(curCat.rev + pr);
+        row.catMap.set(cat, curCat);
+      });
     });
     const rows = [...byMap.values()].filter(r => r.active || r.count > 0 || r.rev > 0 || r.qty > 0 || r.pts > 0)
       .filter(r => branchKey === "Semua" || r.role === "admin" || r.branchKeys.includes(branchKey) || r.docBranches.has(branchKey))
-      .map(r => ({ ...r, branchKeys: [...new Set([...r.branchKeys, ...r.docBranches])], avg: r.count > 0 ? Math.round(r.rev / r.count) : 0 }))
-      .filter(r => !q || (r.nama + " " + r.by + " " + r.role).toLowerCase().includes(q))
+      .map(r => {
+        const categories = [...r.catMap.values()].filter(c => c.qty > 0 || c.rev > 0).sort((a, b) => (b.rev - a.rev) || (b.qty - a.qty) || a.category.localeCompare(b.category));
+        return { by: r.by, nama: r.nama, namaLengkap: r.namaLengkap, panggilan: r.panggilan, role: r.role, active: r.active, branchKeys: [...new Set([...r.branchKeys, ...r.docBranches])], categories, count: r.count, qty: r.qty, rev: r.rev, pts: r.pts, avg: r.count > 0 ? Math.round(r.rev / r.count) : 0 };
+      })
+      .filter(r => !q || (r.nama + " " + r.namaLengkap + " " + r.panggilan + " " + r.by + " " + r.role).toLowerCase().includes(q))
       .sort((a, b) => (b.rev - a.rev) || (b.count - a.count) || a.nama.localeCompare(b.nama));
+    const catTotals = new Map();
+    rows.forEach(r => r.categories.forEach(c => {
+      const cur = catTotals.get(c.category) || { category: c.category, qty: 0, rev: 0 };
+      cur.qty = _logicFallback.roundPts(cur.qty + c.qty);
+      cur.rev = Math.round(cur.rev + c.rev);
+      catTotals.set(c.category, cur);
+    }));
+    const catRevSum = [...catTotals.values()].reduce((a, c) => a + Math.max(0, c.rev), 0);
+    const categorySummary = [...catTotals.values()].filter(c => c.qty > 0 || c.rev > 0).sort((a, b) => (b.rev - a.rev) || (b.qty - a.qty) || a.category.localeCompare(b.category))
+      .map(c => ({ ...c, share: catRevSum > 0 ? Math.round((Math.max(0, c.rev) / catRevSum) * 1000) / 10 : 0 }));
     const totals = rows.reduce((acc, r) => ({ count: acc.count + r.count, qty: _logicFallback.roundPts(acc.qty + r.qty), rev: acc.rev + r.rev, pts: _logicFallback.roundPts(acc.pts + r.pts), activeStaff: acc.activeStaff + (r.count > 0 || r.rev > 0 ? 1 : 0) }), { count: 0, qty: 0, rev: 0, pts: 0, activeStaff: 0 });
     totals.avgRevPerStaff = rows.length ? Math.round(totals.rev / rows.length) : 0;
-    return { rows, totals };
+    return { rows, totals, categorySummary };
   },
   getNavSubTabs(tabKey, { admin = false, perms = {}, hasProd = false, hasCat = false, hasStruk = false } = {}) {
     const allow = p => !!admin || !!(perms && perms[p]);
@@ -721,75 +751,181 @@ const _logicFallback = {
     }
     return disc;
   },
+  _evalPaketSingle(conds, bonuses, multiple, paid, usedBonusMap = null) {
+    if (!Array.isArray(conds) || !conds.length || !Array.isArray(bonuses) || !bonuses.length) return null;
+    const round3 = n => Math.round((+n || 0) * 1000) / 1000;
+    const lineCat = l => String(l.category !== undefined && l.category !== "" ? l.category : (l.c || "")).trim();
+    const baseAvail = paid.map(l => Math.max(0, +l.qty || 0));
+    if (usedBonusMap) {
+      const usedRem = new Map(usedBonusMap);
+      for (let i = 0; i < paid.length; i++) {
+        const id = paid[i].id, u = usedRem.get(id) || 0;
+        if (u > 0 && baseAvail[i] > 0) {
+          const take = Math.min(baseAvail[i], u);
+          baseAvail[i] = round3(baseAvail[i] - take);
+          usedRem.set(id, round3(u - take));
+        }
+      }
+    }
+    const matchCondIdx = c => {
+      const targetType = c.targetType || "kategori";
+      const reqSet = targetType === "produk" ? new Set(Array.isArray(c.reqIds) ? c.reqIds : []) : null;
+      const targetCat = c.category || "";
+      const out = [];
+      for (let i = 0; i < paid.length; i++) {
+        const l = paid[i];
+        if (targetType === "semua" || (targetType === "produk" ? reqSet.has(l.id) : lineCat(l) === targetCat)) out.push(i);
+      }
+      return out;
+    };
+    const fixedProdIds = new Set(bonuses.filter(b => b && b.source !== "condition" && b.source !== "category" && b.id).map(b => b.id));
+    const bonusCats = new Set(bonuses.filter(b => b && b.source === "category" && b.category).map(b => String(b.category).trim()));
+
+    const runAtMult = m => {
+      const avail = baseAvail.slice(), condMeta = [];
+      for (let ci = 0; ci < conds.length; ci++) {
+        const c = conds[ci], minQty = +c.minQty || 0;
+        if (!(minQty > 0)) return null;
+        const needPaid = round3(minQty * m);
+        const candIdx = matchCondIdx(c).filter(i => avail[i] > 0);
+        let poolIdx = candIdx, matchedPrice = null;
+        if (c.samePrice) {
+          const byPrice = new Map();
+          for (const i of candIdx) {
+            const pr = Math.round(+paid[i].price || 0);
+            if (!byPrice.has(pr)) byPrice.set(pr, { qty: 0, idxs: [] });
+            const g = byPrice.get(pr); g.qty = round3(g.qty + avail[i]); g.idxs.push(i);
+          }
+          const condBonusNeed = round3(bonuses.filter(b => b && b.source === "condition" && +b.condIdx === ci).reduce((a, b) => a + (+b.qty || 0) * m, 0));
+          const catBonusNeed = c.targetType === "kategori"
+            ? round3(bonuses.filter(b => b && b.source === "category" && b.category === c.category).reduce((a, b) => a + (+b.qty || 0) * m, 0))
+            : 0;
+          const extraNeed = round3(condBonusNeed + catBonusNeed);
+          const passing = [...byPrice.entries()]
+            .map(([pr, g]) => ({ pr, qty: g.qty, idxs: g.idxs }))
+            .filter(g => g.qty >= needPaid)
+            .sort((a, b) => ((b.qty >= round3(needPaid + extraNeed) ? 1 : 0) - (a.qty >= round3(needPaid + extraNeed) ? 1 : 0)) || ((b.qty - needPaid) - (a.qty - needPaid)) || (a.pr - b.pr));
+          if (!passing.length) return null;
+          poolIdx = passing[0].idxs; matchedPrice = passing[0].pr;
+        } else {
+          const tot = round3(candIdx.reduce((a, i) => a + avail[i], 0));
+          if (tot < needPaid) return null;
+        }
+        const qualQty = round3(poolIdx.reduce((a, i) => a + baseAvail[i], 0));
+        const sortedPaid = poolIdx.slice().sort((ia, ib) => {
+          const fa = fixedProdIds.has(paid[ia].id) ? 1 : 0, fb = fixedProdIds.has(paid[ib].id) ? 1 : 0;
+          if (fa !== fb) return fa - fb;
+          const ca = bonusCats.has(lineCat(paid[ia])) ? 1 : 0, cb = bonusCats.has(lineCat(paid[ib])) ? 1 : 0;
+          if (ca !== cb) return ca - cb;
+          return (+paid[ib].price || 0) - (+paid[ia].price || 0);
+        });
+        let remPaid = needPaid;
+        for (const i of sortedPaid) {
+          if (remPaid <= 0) break;
+          const take = Math.min(avail[i], remPaid);
+          avail[i] = round3(avail[i] - take);
+          remPaid = round3(remPaid - take);
+        }
+        condMeta.push({ cond: c, minQty, qualQty, poolIdx, matchedPrice });
+      }
+      const claimedById = new Map(), granted = [], applied = [], missing = [];
+      let discount = 0;
+      const takeFromIdxs = (idxs, needQty) => {
+        const sorted = idxs.slice().sort((ia, ib) => (+paid[ia].price || 0) - (+paid[ib].price || 0));
+        const haveQty = round3(sorted.reduce((a, i) => a + avail[i], 0)), freeQty = Math.min(haveQty, needQty);
+        let rem = freeQty, itemDisc = 0;
+        for (const i of sorted) {
+          if (rem <= 0) break;
+          const take = Math.min(avail[i], rem);
+          if (take > 0) {
+            avail[i] = round3(avail[i] - take);
+            itemDisc += Math.round((+paid[i].price || 0) * take);
+            const id = paid[i].id;
+            claimedById.set(id, round3((claimedById.get(id) || 0) + take));
+            rem = round3(rem - take);
+          }
+        }
+        discount += itemDisc;
+        return { haveQty, freeQty, itemDisc };
+      };
+      for (const b of bonuses) {
+        if (!b || b.source !== "condition") continue;
+        const cm = condMeta[+b.condIdx], needQty = round3((+b.qty || 0) * m);
+        if (!cm || !(needQty > 0)) continue;
+        const { haveQty, freeQty, itemDisc } = takeFromIdxs(cm.poolIdx, needQty);
+        if (freeQty > 0) applied.push({ source: "condition", condIdx: +b.condIdx, needQty, freeQty, discount: itemDisc });
+        if (haveQty < needQty) missing.push({ source: "condition", condIdx: +b.condIdx, needQty, haveQty, remainingQty: round3(needQty - haveQty) });
+      }
+      const prodNeed = new Map();
+      for (const b of bonuses) {
+        if (!b || b.source === "condition" || b.source === "category" || !b.id) continue;
+        const bq = round3((+b.qty || 0) * m);
+        if (bq > 0) prodNeed.set(b.id, round3((prodNeed.get(b.id) || 0) + bq));
+      }
+      for (const [id, needQty] of prodNeed.entries()) {
+        granted.push({ id, qty: needQty });
+        const idxs = [];
+        for (let i = 0; i < paid.length; i++) if (paid[i].id === id) idxs.push(i);
+        const { haveQty, freeQty, itemDisc } = takeFromIdxs(idxs, needQty);
+        if (freeQty > 0) applied.push({ id, needQty, freeQty, discount: itemDisc });
+        if (haveQty < needQty) missing.push({ id, needQty, haveQty, remainingQty: round3(needQty - haveQty) });
+      }
+      const catNeed = new Map();
+      for (const b of bonuses) {
+        if (!b || b.source !== "category" || !b.category) continue;
+        const cat = String(b.category).trim(), bq = round3((+b.qty || 0) * m);
+        if (cat && bq > 0) catNeed.set(cat, round3((catNeed.get(cat) || 0) + bq));
+      }
+      for (const [cat, needQty] of catNeed.entries()) {
+        granted.push({ source: "category", category: cat, qty: needQty });
+        const idxs = [];
+        for (let i = 0; i < paid.length; i++) if (lineCat(paid[i]) === cat) idxs.push(i);
+        const { haveQty, freeQty, itemDisc } = takeFromIdxs(idxs, needQty);
+        if (freeQty > 0) applied.push({ source: "category", category: cat, needQty, freeQty, discount: itemDisc });
+        if (haveQty < needQty) missing.push({ source: "category", category: cat, needQty, haveQty, remainingQty: round3(needQty - haveQty) });
+      }
+      const condSum = round3(condMeta.reduce((a, r) => a + r.minQty, 0));
+      return { condSum, result: { qualQty: condMeta[0].qualQty, matchedTier: { minQty: condMeta[0].minQty }, matched: true, mult: m, granted, applied, missing, discount, claimedById } };
+    };
+
+    const base = runAtMult(1);
+    if (!base) return null;
+    if (multiple !== true) return base;
+    const maxMult = Math.max(1, Math.min(100, ...conds.map(c => {
+      const mq = +c.minQty || 0;
+      if (!(mq > 0)) return 1;
+      const tot = round3(matchCondIdx(c).reduce((a, i) => a + baseAvail[i], 0));
+      return Math.floor(tot / mq);
+    })));
+    let best = base;
+    for (let m = 2; m <= maxMult; m++) {
+      const cur = runAtMult(m);
+      if (!cur) break;
+      if (cur.result.discount > best.result.discount || (cur.result.discount === best.result.discount && m > best.result.mult)) best = cur;
+    }
+    return best;
+  },
   evalPromoBonus(p, lines = [], sub = 0, usedBonusMap = null) {
     const empty = { qualQty: 0, matchedTier: null, matched: false, mult: 0, granted: [], applied: [], missing: [], discount: 0, claimedById: new Map() };
-    if (!p || (p.type !== "gratis_produk" && p.type !== "paket_gratis")) return empty;
+    if (!p || (p.type !== "gratis_produk" && p.type !== "paket_gratis" && p.type !== "paket_gratis_bertingkat")) return empty;
     if (sub < (p.min || 0)) return empty;
     const paid = (lines || []).filter(l => l && !l.free && (+l.qty || 0) > 0);
     if (!paid.length) return empty;
     if (p.type === "paket_gratis") {
-      const conds = Array.isArray(p.conditions) ? p.conditions : [], bonuses = Array.isArray(p.bonuses) ? p.bonuses : [];
-      if (!conds.length || !bonuses.length) return empty;
-      const condRes = [];
-      for (const c of conds) {
-        const minQty = +c.minQty || 0;
-        if (!(minQty > 0)) return empty;
-        const mLines = _logicFallback._matchCondLines(paid, c);
-        let qualQty = 0, matchedLines = mLines, matchedPrice = null;
-        if (c.samePrice) {
-          const byPrice = new Map();
-          for (const l of mLines) {
-            const pr = Math.round(+l.price || 0);
-            if (!byPrice.has(pr)) byPrice.set(pr, { qty: 0, lines: [] });
-            const g = byPrice.get(pr); g.qty += (+l.qty || 0); g.lines.push(l);
-          }
-          const passing = [...byPrice.entries()].map(([pr, g]) => ({ pr, qty: Math.round(g.qty * 1000) / 1000, lines: g.lines })).filter(g => g.qty >= minQty).sort((a, b) => a.pr - b.pr);
-          if (!passing.length) return empty;
-          qualQty = passing[0].qty; matchedLines = passing[0].lines; matchedPrice = passing[0].pr;
-        } else {
-          qualQty = Math.round(mLines.reduce((a, l) => a + (+l.qty || 0), 0) * 1000) / 1000;
-          if (qualQty < minQty) return empty;
-        }
-        condRes.push({ cond: c, minQty, qualQty, matchedLines, matchedPrice });
-      }
-      const mult = p.multiple === true ? Math.max(1, Math.min(...condRes.map(r => Math.floor(r.qualQty / r.minQty)))) : 1;
-      const claimedById = new Map(), granted = [], applied = [], missing = [];
-      let discount = 0;
-      for (const b of bonuses) {
-        if (!b || b.source !== "condition") continue;
-        const cr = condRes[+b.condIdx], qty = Math.round((+b.qty || 0) * mult * 1000) / 1000;
-        if (!cr || !(qty > 0)) continue;
-        const freeQty = Math.min(cr.qualQty, qty);
-        const itemDisc = cr.matchedPrice !== null ? Math.round(freeQty * cr.matchedPrice) : _logicFallback._takeCheapestDiscount(cr.matchedLines, freeQty);
-        discount += itemDisc;
-        let rem = freeQty;
-        for (const l of cr.matchedLines.slice().sort((a, x) => (+a.price || 0) - (+x.price || 0))) {
-          if (rem <= 0) break;
-          const already = (usedBonusMap ? (usedBonusMap.get(l.id) || 0) : 0) + (claimedById.get(l.id) || 0);
-          const take = Math.min(Math.max(0, (+l.qty || 0) - already), rem);
-          if (take > 0) claimedById.set(l.id, Math.round(((claimedById.get(l.id) || 0) + take) * 1000) / 1000);
-          rem = Math.round((rem - take) * 1000) / 1000;
-        }
-        if (freeQty > 0) applied.push({ source: "condition", condIdx: +b.condIdx, needQty: qty, freeQty, discount: itemDisc });
-      }
-      const prodNeed = new Map();
-      for (const b of bonuses) {
-        if (!b || b.source === "condition" || !b.id) continue;
-        const bq = Math.round((+b.qty || 0) * mult * 1000) / 1000;
-        if (bq > 0) prodNeed.set(b.id, Math.round(((prodNeed.get(b.id) || 0) + bq) * 1000) / 1000);
-      }
-      for (const [id, needQty] of prodNeed.entries()) {
-        granted.push({ id, qty: needQty });
-        const matchLines = paid.filter(l => l.id === id);
-        const rawHave = Math.round(matchLines.reduce((a, l) => a + (+l.qty || 0), 0) * 1000) / 1000;
-        const usedPrev = (usedBonusMap ? (usedBonusMap.get(id) || 0) : 0) + (claimedById.get(id) || 0);
-        const haveQty = Math.max(0, Math.round((rawHave - usedPrev) * 1000) / 1000), freeQty = Math.min(haveQty, needQty);
-        const itemDisc = _logicFallback._takeCheapestDiscount(matchLines, freeQty);
-        discount += itemDisc;
-        if (freeQty > 0) { claimedById.set(id, Math.round(((claimedById.get(id) || 0) + freeQty) * 1000) / 1000); applied.push({ id, needQty, freeQty, discount: itemDisc }); }
-        if (haveQty < needQty) missing.push({ id, needQty, haveQty, remainingQty: Math.round((needQty - haveQty) * 1000) / 1000 });
-      }
-      return { qualQty: condRes[0].qualQty, matchedTier: { minQty: condRes[0].minQty }, matched: true, mult, granted, applied, missing, discount, claimedById };
+      const res = _logicFallback._evalPaketSingle(p.conditions, p.bonuses, p.multiple, paid, usedBonusMap);
+      return res ? res.result : empty;
+    }
+    if (p.type === "paket_gratis_bertingkat") {
+      const tiers = Array.isArray(p.tiers) ? p.tiers : [], candidates = [];
+      tiers.forEach((tier, idx) => {
+        if (!tier) return;
+        const ev = _logicFallback._evalPaketSingle(tier.conditions, tier.bonuses, p.multiple, paid, usedBonusMap);
+        if (ev) candidates.push({ idx, tier, condSum: ev.condSum, res: ev.result });
+      });
+      if (!candidates.length) return empty;
+      candidates.sort((a, b) => (b.condSum - a.condSum) || (b.res.discount - a.res.discount) || (b.idx - a.idx));
+      const win = candidates[0];
+      return { ...win.res, matchedTier: win.tier };
     }
     const mLines = _logicFallback._matchCondLines(paid, p);
     const qualQty = Math.round(mLines.reduce((a, l) => a + (+l.qty || 0), 0) * 1000) / 1000;
@@ -822,7 +958,7 @@ const _logicFallback = {
   },
   calcPromo(p, lines = [], sub = 0, usedBonusMap = null) {
     if (!p) return 0;
-    if (p.type === "gratis_produk" || p.type === "paket_gratis") return _logicFallback.evalPromoBonus(p, lines, sub, usedBonusMap).discount;
+    if (p.type === "gratis_produk" || p.type === "paket_gratis" || p.type === "paket_gratis_bertingkat") return _logicFallback.evalPromoBonus(p, lines, sub, usedBonusMap).discount;
     if (p.type === "bundle") {
       if (!p.items || !p.items.length) return 0;
       let n = Infinity, base = 0;
@@ -852,7 +988,7 @@ const _logicFallback = {
   }
 };
 const _logic = await import("./logic.js").catch(() => _logicFallback);
-const { DENOMS, roundPts, parsePtsInput, calcStaffPoints, calcStaffPointsFromDailyProd, validateKasirCheckout, sumDenomCounts, calcCashAudit, isBackdropOutsideClick, withTimeout, resolveInitialAuth, resolveLoginBranchSelection, calcStaffPerformance, getNavSubTabs, evalPromoBonus, calcPromo } = { ..._logicFallback, ..._logic };
+const { DENOMS, roundPts, parsePtsInput, calcStaffPoints, calcStaffPointsFromDailyProd, validateKasirCheckout, sumDenomCounts, calcCashAudit, isBackdropOutsideClick, withTimeout, resolveInitialAuth, resolveLoginBranchSelection, staffDisplayName, calcStaffPerformance, getNavSubTabs, evalPromoBonus, calcPromo } = { ..._logicFallback, ..._logic };
 
 const app = initializeApp(firebaseConfig), db = getFirestore(app), auth = getAuth(app);
 
@@ -952,7 +1088,7 @@ const S = {
   fKasir: "Semua", fBranch: "", fCat: "Semua", fProd: "", rK: "Semua", rC: "Semua", rP: "",
   pg: {}, cur: null, imp: null, memImp: null, saleImp: null, loy: { ...DEF_LOY }, staffPoin: { ...DEF_STAFF_POIN }, staffPtsMonth: 0, staffPtsMap: null,
   staffQ: "", spQ: "", roleQ: "",
-  perf: { range: "bulan", from: "", to: "", br: "Semua", q: "", daily: null },
+  perf: { range: "bulan", from: "", to: "", q: "", daily: null },
   nameMap: {}, pSort: { k: "name", d: 1 }, reward: null,
   stk: { sub: "produk", pBr: "Semua", view: "hist", from: "", to: "", br: "Semua", prod: "", type: "", kat: "", logs: null, q: "", cat: "Semua", sel: new Set(), ft: "in" },
   cashMap: {}, cash: { from: "", to: "", br: "Semua", type: "", kat: "", q: "", logs: null, ft: "in" },
@@ -1122,7 +1258,7 @@ async function ensureStaff() {
   try {
     const s = await getDocs(getCol("users"));
     S.staff = s.docs.map(d => ({id: d.id, ...d.data()})).sort((a, b) => String(a.username).localeCompare(String(b.username)));
-    S.staff.forEach(u => { if (u.nama) S.nameMap[u.username] = u.nama; });
+    S.staff.forEach(u => { const dn = staffDisplayName(u); if (dn) S.nameMap[u.username] = dn; });
   } catch(e) {}
 }
 
@@ -1130,7 +1266,7 @@ async function loadStaff() {
   try {
     const s = await getDocs(getCol("users"));
     S.staff = s.docs.map(d => ({id: d.id, ...d.data()})).sort((a, b) => String(a.username).localeCompare(String(b.username)));
-    S.staff.forEach(u => { if (u.nama) S.nameMap[u.username] = u.nama; });
+    S.staff.forEach(u => { const dn = staffDisplayName(u); if (dn) S.nameMap[u.username] = dn; });
   } catch(e) { toast("Gagal memuat staff: " + errMsg(e)); }
   if (S.tab === "staff" && S.staffTab === "akun") renderStaffAkunBody();
   else if (S.tab === "staff" && S.staffTab === "performa") renderStaffPerfBody();
@@ -1173,8 +1309,8 @@ if (window.ResizeObserver) { const ro = new ResizeObserver(() => centerNav()); [
 requestAnimationFrame(centerNav);
 
 // ---------- NAMA KASIR & POIN ----------
-const kasirName = s => (s && (s.byName || S.nameMap[s.by])) || (s && S.me && s.by === S.me.username && S.me.nama) || (s && s.by) || "-";
-const uName = by => S.nameMap[by] || (S.me && by === S.me.username && S.me.nama) || by;
+const kasirName = s => (s && ((s.by && S.staff.length && S.nameMap[s.by]) || (s.by && S.me && s.by === S.me.username && staffDisplayName(S.me)) || s.byName || S.nameMap[s.by] || s.by)) || "-";
+const uName = by => S.nameMap[by] || (S.me && by === S.me.username && staffDisplayName(S.me)) || by;
 const dataKeys = () => {
   const br = S.all ? S.fBranch : S.me.branch;
   return (br === "Semua" || !br ? S.branches.map(b => b.key) : [(S.branches.find(b => b.name === br) || {}).key]).filter(Boolean);
@@ -1547,7 +1683,7 @@ function getCartData() {
   const lines = Object.entries(S.cart).map(([id, qty]) => { const p = S.products.find(x => x.id === id); return p ? { ...p, stock: kasirStockOf(p), qty } : null; }).filter(Boolean);
   const sub = lines.reduce((a, l) => a + Math.round(l.price * l.qty), 0);
   const usedBonus = new Map();
-  const isBonusPromo = p => p && (p.type === "gratis_produk" || p.type === "paket_gratis");
+  const isBonusPromo = p => p && (p.type === "gratis_produk" || p.type === "paket_gratis" || p.type === "paket_gratis_bertingkat");
   const promo = (S.promos || []).find(p => p.id === S.promo && p.active !== false && !p.auto) || null;
   const mEval = isBonusPromo(promo) ? evalPromoBonus(promo, lines, sub, usedBonus) : null;
   if (mEval && mEval.claimedById) mEval.claimedById.forEach((v, k) => usedBonus.set(k, (usedBonus.get(k) || 0) + v));
@@ -1763,7 +1899,7 @@ async function processCheckout() {
   const paid = S.method === "Tunai" ? (+S.paid || 0) : d.total;
   $("#pay").disabled = true; $("#pay").textContent = "Memproses...";
   try {
-    const now = Date.now(), branchName = brName(bk), day = dkey(now), by = S.me.username, byName = S.me.nama || by;
+    const now = Date.now(), branchName = brName(bk), day = dkey(now), by = S.me.username, byName = staffDisplayName(S.me, by);
     const useLoy = !!S.member && loyOn();
     let ptsBefore = 0;
     if (useLoy) {
@@ -1883,12 +2019,12 @@ function renderEs() {
 }
 const dtLocal = ms => { const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16); };
 const esTs = () => { const v = $("#es-dt") && $("#es-dt").value, t = v ? new Date(v).getTime() : NaN; return isNaN(t) ? 0 : t; };
-const kasirLabel = by => { const u = (S.staff || []).find(x => x.username === by); return (u && u.nama) || S.nameMap[by] || (S.me && by === S.me.username && S.me.nama) || by; };
+const kasirLabel = by => { const u = (S.staff || []).find(x => x.username === by); return (u && staffDisplayName(u)) || S.nameMap[by] || (S.me && by === S.me.username && staffDisplayName(S.me)) || by; };
 function kasirOptions(bk) {
   const seen = new Set(), out = [];
   const add = (u, n) => { if (!u || seen.has(u)) return; seen.add(u); out.push({ u, n: n || u }); };
-  (S.staff || []).filter(u => u.role === "admin" || (u.branches || []).includes(bk)).forEach(u => add(u.username, u.nama));
-  add(S.me.username, S.me.nama);
+  (S.staff || []).filter(u => u.role === "admin" || (u.branches || []).includes(bk)).forEach(u => add(u.username, staffDisplayName(u)));
+  add(S.me.username, staffDisplayName(S.me));
   return out;
 }
 function esFillBy(sel) {
@@ -2097,6 +2233,7 @@ function parseSaleWorkbook(wb, opts = {}) {
   (opts.members || []).forEach(m => { memByPhone.set(m.id, m); const p = normMemPhone(m.phone || m.id); if (p) memByPhone.set(p, m); });
   const staffMap = new Map((S.staff || []).map(u => [String(u.username || "").toLowerCase(), u]));
   const staffByName = new Map((S.staff || []).filter(u => u.nama).map(u => [String(u.nama).trim().toLowerCase(), u]));
+  const staffByNick = new Map((S.staff || []).filter(u => u.panggilan).map(u => [String(u.panggilan).trim().toLowerCase(), u]));
   const groups = new Map(), errs = [];
   const nowLimit = (opts.now || Date.now()) + 864e5;
   itemRows.forEach((raw, i) => {
@@ -2122,9 +2259,9 @@ function parseSaleWorkbook(wb, opts = {}) {
     let g = groups.get(gKey);
     if (!g) {
       const byRaw = String(mrg("by") || "").trim();
-      const st = (byRaw && (staffMap.get(byRaw.toLowerCase()) || staffByName.get(byRaw.toLowerCase()))) || null;
+      const st = (byRaw && (staffMap.get(byRaw.toLowerCase()) || staffByNick.get(byRaw.toLowerCase()) || staffByName.get(byRaw.toLowerCase()))) || null;
       const by = st ? st.username : (byRaw || opts.defBy || "admin");
-      const byName = st ? (st.nama || st.username) : (byRaw || opts.defByName || by);
+      const byName = st ? staffDisplayName(st, st.username) : (byRaw || opts.defByName || by);
       const phone = normMemPhone(mrg("phone"));
       const memDoc = phone ? memByPhone.get(phone) : null;
       const mName = String(mrg("member") || "").trim();
@@ -2189,7 +2326,7 @@ async function parseSaleImport(file) {
   try {
     const X = await xl(), wb = X.read(await file.arrayBuffer(), { type: "array" });
     const members = await allMembers();
-    const res = parseSaleWorkbook(wb, { X, members, defBk: $("#simp-br").value, defBy: S.me.username, defByName: S.me.nama || S.me.username });
+    const res = parseSaleWorkbook(wb, { X, members, defBk: $("#simp-br").value, defBy: S.me.username, defByName: staffDisplayName(S.me, S.me.username) });
     const checkList = res.list.filter(r => !r.autoId);
     for (let i = 0; i < checkList.length; i += 25) {
       await Promise.all(checkList.slice(i, i + 25).map(async r => {
@@ -3300,23 +3437,23 @@ async function saveRole(id) {
 function renderStaffAkunBody() {
   const tb = $("#st-tbody"), pg = $("#st-pager"); if (!tb) return;
   const q = S.staffQ.trim().toLowerCase();
-  const filtered = S.staff.filter(s => !q || (s.username + " " + (s.nama || "") + " " + roleName(s.role) + " " + (s.branches || []).map(brName).join(" ")).toLowerCase().includes(q));
+  const filtered = S.staff.filter(s => !q || (s.username + " " + (s.nama || "") + " " + (s.panggilan || "") + " " + roleName(s.role) + " " + (s.branches || []).map(brName).join(" ")).toLowerCase().includes(q));
   const { items, pager } = paginate(filtered, "sstaff");
   tb.innerHTML = items.map(s => { const me = s.id === S.me.uid; return `
-    <tr><td><b>${esc(s.username)}</b>${me ? " (Anda)" : ""}</td><td>${esc(s.nama || "-")}</td>
+    <tr><td><b>${esc(s.username)}</b>${me ? " (Anda)" : ""}</td><td>${esc(s.nama || "-")}</td><td>${esc(s.panggilan || "-")}</td>
       <td><span class="tag" style="background:${s.role === "admin" ? "var(--acc)" : "var(--soft)"}">${esc(roleName(s.role))}</span></td>
       <td>${s.role === "admin" ? "Semua" : (s.branches || []).map(brName).join(", ") || "<i>belum ada</i>"}</td>
       <td>${s.active === false ? "Nonaktif" : "Aktif"}</td>
-      <td><button class="btn sm" data-editstaff="${esc(s.id)}">Edit</button>${me ? "" : ` <button class="btn sm del" data-delstaff="${esc(s.id)}">Hapus</button>`}</td></tr>`; }).join("") || `<tr><td colspan="6" class="empty">${S.staff.length ? "Staff tidak ditemukan." : "Memuat…"}</td></tr>`;
+      <td><button class="btn sm" data-editstaff="${esc(s.id)}">Edit</button>${me ? "" : ` <button class="btn sm del" data-delstaff="${esc(s.id)}">Hapus</button>`}</td></tr>`; }).join("") || `<tr><td colspan="7" class="empty">${S.staff.length ? "Staff tidak ditemukan." : "Memuat…"}</td></tr>`;
   if (pg) pg.innerHTML = pager;
 }
 function rSetStaff() {
   $("#staff-content").innerHTML = `
     <div class="panel" style="max-width:960px">
       <div class="row" style="margin-bottom:16px"><h3 style="margin:0">Daftar Akun</h3><button class="btn pri" data-newstaff="1">+ Tambah Akun</button></div>
-      <div class="form-group"><input type="search" id="st-q" placeholder="Cari username, nama, role, atau cabang..." value="${esc(S.staffQ)}"></div>
+      <div class="form-group"><input type="search" id="st-q" placeholder="Cari username, nama, panggilan, role, atau cabang..." value="${esc(S.staffQ)}"></div>
       <div class="wrap"><table>
-        <thead><tr><th>Username</th><th>Nama</th><th>Role</th><th>Cabang</th><th>Status</th><th>Aksi</th></tr></thead>
+        <thead><tr><th>Username</th><th>Nama Lengkap</th><th>Nama Panggilan</th><th>Role</th><th>Cabang</th><th>Status</th><th>Aksi</th></tr></thead>
         <tbody id="st-tbody"></tbody></table></div>
       <div id="st-pager"></div>
       <p style="font-size:12px; color:var(--mute); margin:12px 0 0">Password tidak disimpan di database dan tidak bisa dilihat kembali. Untuk mengganti password, hapus akunnya di Firebase Console (Authentication) lalu buat ulang di sini.</p>
@@ -3328,12 +3465,13 @@ function roleOptions(sel) {
   return [["admin", "Admin"], ...Object.entries(S.roles).map(([k, r]) => [k, r.name])].map(([k, n]) => `<option value="${esc(k)}" ${sel === k ? "selected" : ""}>${esc(n)}</option>`).join("");
 }
 function openStaffForm(id) {
-  const s = id ? S.staff.find(x => x.id === id) : { username: "", nama: "", role: "kasir", active: true };
+  const s = id ? S.staff.find(x => x.id === id) : { username: "", nama: "", panggilan: "", role: "kasir", active: true };
   if (!s) return;
   const me = id && id === S.me.uid;
   modal(`<h2>${id ? "Edit Akun" : "Tambah Akun"}</h2>
     <div class="form-group"><label>Username ${id ? "(tidak bisa diubah)" : "(huruf kecil/angka)"}</label><input id="fs-user" autocomplete="off" value="${esc(s.username)}" ${id ? "disabled" : ""}></div>
-    <div class="form-group"><label>Nama Lengkap (tampil di struk)</label><input id="fs-nama" value="${esc(s.nama || "")}"></div>
+    <div class="form-group"><label>Nama Lengkap</label><input id="fs-nama" value="${esc(s.nama || "")}"></div>
+    <div class="form-group"><label>Nama Panggilan (tampil di kasir & struk)</label><input id="fs-panggilan" value="${esc(s.panggilan || "")}" placeholder="Kosongkan jika pakai nama lengkap"></div>
     ${id ? "" : `<div class="form-group"><label>Password (min. 6 karakter)</label><input id="fs-pass" type="password" autocomplete="new-password"></div>`}
     <div class="form-group"><label>Role</label><select id="fs-role" ${me ? "disabled" : ""}>${roleOptions(s.role)}</select></div>
     <div class="form-group"><label>Cabang yang boleh diakses</label><div style="border:1px solid var(--line); border-radius:8px; padding:6px 12px">${S.branches.map(b => `<label class="chk"><input type="checkbox" data-sbr="${esc(b.key)}" ${(s.branches || []).includes(b.key) ? "checked" : ""}> ${esc(b.name)}</label>`).join("")}</div><small style="color:var(--mute)">Dipakai database untuk membatasi data. Admin dan role dengan akses "semua cabang" tidak dibatasi.</small></div>
@@ -3341,12 +3479,19 @@ function openStaffForm(id) {
     <div class="dlg-actions"><button class="btn" data-close="1">Batal</button><button class="btn pri" id="fs-save" data-sid="${esc(id || "")}">${id ? "Simpan" : "Buat Akun"}</button></div>`);
 }
 async function saveStaff(id) {
-  const nama = $("#fs-nama").value.trim(), role = $("#fs-role").value, branches = [...document.querySelectorAll("#dlg [data-sbr]")].filter(c => c.checked).map(c => c.dataset.sbr);
-  if (!nama) return toast("Nama lengkap wajib diisi (dipakai di struk)");
+  const nama = $("#fs-nama").value.trim(), panggilan = $("#fs-panggilan").value.trim(), role = $("#fs-role").value, branches = [...document.querySelectorAll("#dlg [data-sbr]")].filter(c => c.checked).map(c => c.dataset.sbr);
+  if (!nama) return toast("Nama lengkap wajib diisi");
   if (id) {
-    const patch = { nama, branches }; if (id !== S.me.uid) { patch.role = role; patch.active = $("#fs-active").checked; }
-    try { await setDoc(getDoc("users", id), patch, { merge: true }); $("#dlg").close(); toast("Akun diperbarui"); loadStaff(); }
-    catch(e) { toast("Gagal: " + errMsg(e)); }
+    const patch = { nama, panggilan, branches }; if (id !== S.me.uid) { patch.role = role; patch.active = $("#fs-active").checked; }
+    try {
+      await setDoc(getDoc("users", id), patch, { merge: true });
+      if (id === S.me.uid) {
+        S.me.nama = nama; S.me.panggilan = panggilan;
+        const dn = staffDisplayName(S.me);
+        if (dn) { S.nameMap[S.me.username] = dn; $("#who-name").textContent = dn; $("#who-name").title = dn; }
+      }
+      $("#dlg").close(); toast("Akun diperbarui"); loadStaff();
+    } catch(e) { toast("Gagal: " + errMsg(e)); }
     return;
   }
   const username = $("#fs-user").value.trim().toLowerCase(), password = $("#fs-pass").value;
@@ -3356,7 +3501,7 @@ async function saveStaff(id) {
   try {
     secAuth = getAuth(initializeApp(firebaseConfig, "sec" + Date.now()));
     const cr = await createUserWithEmailAndPassword(secAuth, username + "@" + emailDomain, password);
-    await setDoc(getDoc("users", cr.user.uid), { username, nama, role, branches, active: true });
+    await setDoc(getDoc("users", cr.user.uid), { username, nama, panggilan, role, branches, active: true });
     $("#dlg").close(); toast("Akun dibuat"); await loadStaff();
   } catch(e) { toast(e.code === "auth/email-already-in-use" ? "Username sudah dipakai" : "Gagal: " + errMsg(e)); }
   finally { if (secAuth) signOut(secAuth).catch(() => {}); }
@@ -3499,7 +3644,7 @@ function readRc() {
 function updRcPrev() {
   const e = $("#rc-prev"); if (!e) return;
   const defB = activeBranches()[0] || S.branches[0] || {};
-  e.innerHTML = receiptHTML({ id: "INV261101-AB12", ts: Date.now(), branch: S.me.bk ? S.me.branch : (defB.name || "Cabang Utama"), bk: S.me.bk || defB.key || "", by: S.me.username, byName: S.me.nama || S.me.username, member: { name: "Nama Customer", phone: "08123456789" },
+  e.innerHTML = receiptHTML({ id: "INV261101-AB12", ts: Date.now(), branch: S.me.bk ? S.me.branch : (defB.name || "Cabang Utama"), bk: S.me.bk || defB.key || "", by: S.me.username, byName: staffDisplayName(S.me, S.me.username), member: { name: "Nama Customer", phone: "08123456789" },
     items: [{ name: "Parfum Contoh A", price: 75000, qty: 2 }, { name: "Parfum Contoh B", price: 50000, qty: 1 }], discount: 10000, total: 190000, method: "Tunai", paid: 200000, change: 10000, pointsEarned: 19, pointsUsed: 0, pointsBalance: 120 }, readRc());
 }
 async function saveRc() {
@@ -3519,14 +3664,26 @@ const pmCondShort = (c, i) => {
 };
 function promoDesc(p) {
   const m = p.min ? ` · min. belanja ${rp(p.min)}` : "", a = p.auto ? " · otomatis" : "";
-  const mult = p.type === "bundle" ? (p.multiple === false ? " · tidak kelipatan" : " · kelipatan") : p.type === "nominal_produk" ? (p.multiple === false ? " · tidak kelipatan (maks 1×/produk)" : " · kelipatan") : p.type === "nominal" ? (p.multiple === true && p.min ? " · kelipatan" : " · tidak kelipatan") : (p.type === "gratis_produk" || p.type === "paket_gratis") ? (p.multiple === true ? " · kelipatan" : " · tidak kelipatan") : "";
+  const mult = p.type === "bundle" ? (p.multiple === false ? " · tidak kelipatan" : " · kelipatan") : p.type === "nominal_produk" ? (p.multiple === false ? " · tidak kelipatan (maks 1×/produk)" : " · kelipatan") : p.type === "nominal" ? (p.multiple === true && p.min ? " · kelipatan" : " · tidak kelipatan") : (p.type === "gratis_produk" || p.type === "paket_gratis" || p.type === "paket_gratis_bertingkat") ? (p.multiple === true ? " · kelipatan" : " · tidak kelipatan") : "";
   const nm = id => id === "__all__" ? "Semua Produk" : ((S.products.find(x => x.id === id) || {}).name || "(produk dihapus)");
+  const fmtBonus = b => b.source === "condition" ? `${b.qty}× Syarat ${(+b.condIdx || 0) + 1}` : b.source === "category" ? `${b.qty || 1}× Kategori ${b.category || "-"}` : `${b.qty || 1}× ${nm(b.id)}`;
+  if (p.type === "paket_gratis_bertingkat") {
+    const ts = (p.tiers || []).map((t, idx) => {
+      const cs = (t.conditions || []).map(c => {
+        const req = c.targetType === "semua" ? "Semua Produk" : c.targetType === "produk" ? ((c.reqIds || []).length > 3 ? `${(c.reqIds || []).length} produk terpilih` : ((c.reqIds || []).map(nm).join(", ") || "Produk terpilih")) : `Kategori ${c.category || "-"}`;
+        return `${req} ≥${c.minQty}${c.samePrice ? " (harga sama)" : ""}`;
+      }).join(" + ");
+      const bs = (t.bonuses || []).map(fmtBonus).join(" + ");
+      return `Tingkat ${idx + 1}: ${cs || "-"} → ${bs || "-"}`;
+    }).join("; ");
+    return `BOGO Bertingkat: ${ts || "-"}${m}${mult}${a}`;
+  }
   if (p.type === "paket_gratis") {
     const cs = (p.conditions || []).map((c, idx) => {
       const req = c.targetType === "semua" ? "Semua Produk" : c.targetType === "produk" ? ((c.reqIds || []).length > 3 ? `${(c.reqIds || []).length} produk terpilih` : ((c.reqIds || []).map(nm).join(", ") || "Produk terpilih")) : `Kategori ${c.category || "-"}`;
       return `${req} ≥${c.minQty}${c.samePrice ? " (harga sama)" : ""}`;
     }).join(" + ");
-    const bs = (p.bonuses || []).map(b => b.source === "condition" ? `${b.qty}× Syarat ${(+b.condIdx || 0) + 1}` : `${b.qty || 1}× ${nm(b.id)}`).join(" + ");
+    const bs = (p.bonuses || []).map(fmtBonus).join(" + ");
     return `Syarat: ${cs || "-"} → Gratis: ${bs || "-"}${m}${mult}${a}`;
   }
   if (p.type === "gratis_produk") {
@@ -3618,13 +3775,22 @@ function pmCondCard(c = {}, idx = 0) {
       <div class="pm-clist">${chkHtml}</div>
     </div>
     <div class="row" style="gap:10px; flex-wrap:wrap; align-items:center">
-      <div style="display:flex; align-items:center; gap:8px"><span style="font-size:13px; font-weight:600">Total minimal (bayar + bonus)</span><input class="pm-cmin" type="number" min="0.1" step="any" inputmode="decimal" value="${c.minQty || ""}" placeholder="mis. 45" style="width:90px"><span style="font-size:13px">qty / ml</span></div>
+      <div style="display:flex; align-items:center; gap:8px"><span style="font-size:13px; font-weight:600">Minimal pembelian (dibayar)</span><input class="pm-cmin" type="number" min="0.1" step="any" inputmode="decimal" value="${c.minQty || ""}" placeholder="mis. 30" style="width:90px"><span style="font-size:13px">qty / ml</span></div>
       <label class="chk" style="margin:0; font-size:13px"><input type="checkbox" class="pm-csame" ${c.samePrice ? "checked" : ""}> Harga satuan (/ml atau /pcs) harus sama</label>
     </div>
   </div>`;
 }
-function pmCondOptionsHTML(selIdx = 0) {
-  const cards = [...document.querySelectorAll("#pm-conds-list .pm-cond")];
+function pmCondOptionsHTML(selIdx = 0, scopeOrConds = null) {
+  if (Array.isArray(scopeOrConds)) {
+    if (!scopeOrConds.length) return `<option value="0">Syarat 1</option>`;
+    return scopeOrConds.map((c, i) => {
+      const tt = c.targetType || "kategori";
+      const label = tt === "semua" ? "Semua Produk" : tt === "produk" ? `${(c.reqIds || []).length} produk` : `Kategori ${c.category || "-"}`;
+      return `<option value="${i}" ${i === +selIdx ? "selected" : ""}>Syarat ${i + 1} (${esc(label)})</option>`;
+    }).join("");
+  }
+  const root = scopeOrConds || $("#pm-conds-list") || document;
+  const cards = [...root.querySelectorAll(".pm-cond")];
   if (!cards.length) return `<option value="0">Syarat 1</option>`;
   return cards.map((card, i) => {
     const tt = card.querySelector(".pm-ctype").value;
@@ -3632,14 +3798,15 @@ function pmCondOptionsHTML(selIdx = 0) {
     return `<option value="${i}" ${i === +selIdx ? "selected" : ""}>Syarat ${i + 1} (${esc(label)})</option>`;
   }).join("");
 }
-function pmPaketBonusRow(b = {}) {
-  const src = b.source === "condition" ? "condition" : "product";
-  const refOpts = src === "condition" ? pmCondOptionsHTML(b.condIdx || 0) : pmProdSelectOpts(b.id);
+function pmPaketBonusRow(b = {}, scopeOrConds = null) {
+  const src = b.source === "condition" ? "condition" : b.source === "category" ? "category" : "product";
+  const refOpts = src === "condition" ? pmCondOptionsHTML(b.condIdx || 0, scopeOrConds) : src === "category" ? pmCatSelectOpts(b.category || "") : pmProdSelectOpts(b.id);
   return `<div class="pm-tier pm-pbonus" style="padding:10px">
     <div class="row" style="gap:8px; flex-wrap:wrap">
       <select class="pm-pbsource" style="width:170px">
+        <option value="product" ${src === "product" ? "selected" : ""}>Produk tertentu</option>
+        <option value="category" ${src === "category" ? "selected" : ""}>Kategori tertentu</option>
         <option value="condition" ${src === "condition" ? "selected" : ""}>Dari produk syarat</option>
-        <option value="product" ${src === "product" ? "selected" : ""}>Produk tetap</option>
       </select>
       <select class="pm-pbref" style="flex:1; min-width:150px">${refOpts}</select>
       <input class="pm-pbq" type="number" min="0.1" step="any" inputmode="decimal" value="${b.qty || 1}" style="width:78px" aria-label="Jumlah gratis">
@@ -3647,8 +3814,33 @@ function pmPaketBonusRow(b = {}) {
     </div>
   </div>`;
 }
-function pmSyncCondCards() {
-  document.querySelectorAll("#pm-conds-list .pm-cond").forEach((card, i) => {
+function pmPaketTierCard(t = {}, idx = 0) {
+  const conds = Array.isArray(t.conditions) && t.conditions.length
+    ? t.conditions
+    : [{ targetType: "kategori", minQty: 30, samePrice: true }, { targetType: "kategori", minQty: 2, samePrice: false }];
+  const bonuses = Array.isArray(t.bonuses) && t.bonuses.length
+    ? t.bonuses
+    : [{ source: "product", qty: 1 }];
+  return `<div class="bcard pm-ptier" style="background:var(--panel); margin-bottom:14px">
+    <div class="pm-tier-hd">
+      <b class="pm-ptier-title">Tingkatan ${idx + 1}</b>
+      <div class="trow" style="gap:6px">
+        <button class="btn sm" data-ptdup="1">Duplikat</button>
+        <button class="btn sm del" data-ptrm="1" aria-label="Hapus tingkatan">Hapus</button>
+      </div>
+    </div>
+    <label style="margin-bottom:4px">Syarat pembelian yang dibayar (semua syarat di tingkatan ini harus terpenuhi)</label>
+    <div class="pm-ptconds">${conds.map((c, i) => pmCondCard(c, i)).join("")}</div>
+    <button class="btn sm" data-ptcadd="1" style="margin-bottom:12px">+ Tambah Syarat</button>
+    <label style="margin-bottom:4px">Bonus terpisah (diinput ke keranjang agar dipotong gratis — tidak harus masuk syarat)</label>
+    <div class="pm-ptbonuses">${bonuses.map(b => pmPaketBonusRow(b, conds)).join("")}</div>
+    <button class="btn sm" data-ptbadd="1">+ Tambah Bonus</button>
+  </div>`;
+}
+function pmSyncCondCards(scope = null) {
+  const condRoot = scope ? (scope.querySelector(".pm-ptconds") || scope) : ($("#pm-conds-list") || document);
+  const bonusRoot = scope ? (scope.querySelector(".pm-ptbonuses") || scope) : ($("#pm-pbonuses-list") || document);
+  condRoot.querySelectorAll(".pm-cond").forEach((card, i) => {
     const ttl = card.querySelector(".pm-cond-title"); if (ttl) ttl.textContent = "Syarat " + (i + 1);
     const tt = card.querySelector(".pm-ctype").value;
     card.querySelector(".pm-ccatw").style.display = tt === "kategori" ? "block" : "none";
@@ -3656,10 +3848,68 @@ function pmSyncCondCards() {
     const cnt = card.querySelectorAll(".pm-cchk:checked").length;
     const ce = card.querySelector(".pm-ccount"); if (ce) ce.textContent = cnt + " dipilih";
   });
-  document.querySelectorAll("#pm-pbonuses-list .pm-pbonus").forEach(row => {
+  bonusRoot.querySelectorAll(".pm-pbonus").forEach(row => {
     const src = row.querySelector(".pm-pbsource").value, ref = row.querySelector(".pm-pbref");
-    if (src === "condition") { const cur = ref.value; ref.innerHTML = pmCondOptionsHTML(cur); }
+    if (src === "condition") { const cur = ref.value; ref.innerHTML = pmCondOptionsHTML(cur, condRoot); }
   });
+}
+function pmSyncPaketTiers() {
+  document.querySelectorAll("#pm-ptiers-list .pm-ptier").forEach((card, idx) => {
+    const ttl = card.querySelector(".pm-ptier-title"); if (ttl) ttl.textContent = "Tingkatan " + (idx + 1);
+    pmSyncCondCards(card);
+  });
+}
+function pmReadConds(scope, prefix = "") {
+  const conditions = [];
+  let bad = "";
+  scope.querySelectorAll(".pm-cond").forEach((card, i) => {
+    if (bad) return;
+    const targetType = card.querySelector(".pm-ctype").value;
+    const minQty = Math.round((+card.querySelector(".pm-cmin").value || 0) * 1000) / 1000;
+    const samePrice = card.querySelector(".pm-csame").checked;
+    let category = "", reqIds = [];
+    if (targetType === "kategori") {
+      category = card.querySelector(".pm-ccat").value;
+      if (!category) { bad = `${prefix}Pilih kategori di Syarat ${i + 1}`; return; }
+    } else if (targetType === "produk") {
+      reqIds = [...card.querySelectorAll(".pm-cchk:checked")].map(ch => ch.value).filter(Boolean);
+      if (!reqIds.length) { bad = `${prefix}Pilih minimal 1 produk di Syarat ${i + 1}`; return; }
+    }
+    if (!(minQty > 0)) { bad = `${prefix}Isi minimal qty / ml di Syarat ${i + 1}`; return; }
+    conditions.push({ targetType, category, reqIds, minQty, samePrice });
+  });
+  return { conditions, error: bad };
+}
+function pmReadBonuses(scope, condCount, prefix = "") {
+  const bonuses = [];
+  let bad = "";
+  scope.querySelectorAll(".pm-pbonus").forEach(row => {
+    if (bad) return;
+    const source = row.querySelector(".pm-pbsource").value, ref = row.querySelector(".pm-pbref").value;
+    const qty = Math.round((+row.querySelector(".pm-pbq").value || 0) * 1000) / 1000;
+    if (!(qty > 0)) { bad = `${prefix}Isi jumlah gratis yang valid di setiap baris bonus`; return; }
+    if (source === "condition") bonuses.push({ source: "condition", condIdx: Math.max(0, Math.min(condCount - 1, Math.round(+ref || 0))), qty });
+    else if (source === "category") { if (!ref) { bad = `${prefix}Pilih kategori untuk bonus`; return; } bonuses.push({ source: "category", category: ref, qty }); }
+    else { if (!ref) { bad = `${prefix}Pilih produk tertentu untuk bonus`; return; } bonuses.push({ source: "product", id: ref, qty }); }
+  });
+  return { bonuses, error: bad };
+}
+function pmReadPaketTierFromEl(card) {
+  const conds = [...card.querySelectorAll(".pm-ptconds .pm-cond")].map(c => ({
+    targetType: c.querySelector(".pm-ctype").value,
+    category: c.querySelector(".pm-ccat").value,
+    reqIds: [...c.querySelectorAll(".pm-cchk:checked")].map(ch => ch.value).filter(Boolean),
+    minQty: +c.querySelector(".pm-cmin").value || "",
+    samePrice: c.querySelector(".pm-csame").checked
+  }));
+  const bonuses = [...card.querySelectorAll(".pm-ptbonuses .pm-pbonus")].map(row => {
+    const source = row.querySelector(".pm-pbsource").value, ref = row.querySelector(".pm-pbref").value;
+    const qty = +row.querySelector(".pm-pbq").value || 1;
+    if (source === "condition") return { source: "condition", condIdx: +ref || 0, qty };
+    if (source === "category") return { source: "category", category: ref, qty };
+    return { source: "product", id: ref, qty };
+  });
+  return { conditions: conds, bonuses };
 }
 function pmAddRow() { const r = $("#pm-rows"); r.insertAdjacentHTML("beforeend", pmRow({}, r.dataset.mode || "bundle")); pmSync(); }
 function pmGratisSync() {
@@ -3670,11 +3920,12 @@ function pmGratisSync() {
   if (gt === "produk" && !$("#pm-gprods").children.length) $("#pm-gprods").innerHTML = pmGProdRow("");
 }
 function pmSync(typeChanged = false) {
-  const t = $("#pm-type").value, mode = pmMode(t), isG = t === "gratis_produk", isP = t === "paket_gratis", rows = $("#pm-rows");
+  const t = $("#pm-type").value, mode = pmMode(t), isG = t === "gratis_produk", isP = t === "paket_gratis", isPT = t === "paket_gratis_bertingkat", rows = $("#pm-rows");
   $("#pm-prods").style.display = mode ? "block" : "none";
   $("#pm-gratis").style.display = isG ? "block" : "none";
   $("#pm-paket").style.display = isP ? "block" : "none";
-  $("#pm-valg").style.display = (mode === "disc" || isG || isP) ? "none" : "block";
+  $("#pm-paket-tiers").style.display = isPT ? "block" : "none";
+  $("#pm-valg").style.display = (mode === "disc" || isG || isP || isPT) ? "none" : "block";
   $("#pm-minw").style.display = t === "bundle" ? "none" : "block";
   if (mode && rows.dataset.mode !== mode) { rows.dataset.mode = mode; rows.innerHTML = pmRow({}, mode); }
   if (isG) {
@@ -3683,22 +3934,26 @@ function pmSync(typeChanged = false) {
   }
   if (isP) {
     if (!$("#pm-conds-list").children.length) {
-      $("#pm-conds-list").innerHTML = pmCondCard({ targetType: "kategori", minQty: 45, samePrice: true }, 0) + pmCondCard({ targetType: "kategori", minQty: 3, samePrice: false }, 1);
+      $("#pm-conds-list").innerHTML = pmCondCard({ targetType: "kategori", minQty: 30, samePrice: true }, 0) + pmCondCard({ targetType: "kategori", minQty: 2, samePrice: false }, 1);
     }
     pmSyncCondCards();
     if (!$("#pm-pbonuses-list").children.length) {
-      $("#pm-pbonuses-list").innerHTML = pmPaketBonusRow({ source: "condition", condIdx: 0, qty: 15 }) + pmPaketBonusRow({ source: "product", qty: 1 }) + pmPaketBonusRow({ source: "product", qty: 2 });
+      $("#pm-pbonuses-list").innerHTML = pmPaketBonusRow({ source: "product", qty: 1 });
     }
+  }
+  if (isPT) {
+    if (!$("#pm-ptiers-list").children.length) $("#pm-ptiers-list").innerHTML = pmPaketTierCard({}, 0);
+    pmSyncPaketTiers();
   }
   $("#pm-pl").textContent = t === "bundle" ? "Produk dalam paket (jumlah per paket)" : t === "persen_produk" ? "Produk & potongan persen (%) masing-masing" : "Produk & potongan nominal (Rp) per item, masing-masing";
   rows.querySelectorAll(".pm-q").forEach(i => { i.placeholder = mode === "disc" ? (t === "persen_produk" ? "%" : "Rp") : ""; });
   $("#pm-vl").textContent = t === "persen" ? "Besar potongan (%)" : t === "bundle" ? "Harga paket (Rp)" : "Besar potongan (Rp)";
   const mw = $("#pm-multw"), mc = $("#pm-mult"), mh = $("#pm-multh");
   if (mw) {
-    const showM = t === "nominal" || t === "nominal_produk" || t === "bundle" || isG || isP;
+    const showM = t === "nominal" || t === "nominal_produk" || t === "bundle" || isG || isP || isPT;
     mw.style.display = showM ? "block" : "none";
     if (typeChanged && mc && mc.dataset.touched !== "1" && mc.dataset.isnew === "1") mc.checked = t === "bundle" || t === "nominal_produk";
-    if (mh) mh.textContent = isP ? "Jika mati (disarankan), bonus diberikan maksimal 1× per transaksi." : isG ? "Jika mati (disarankan), hanya mengambil tingkatan tertinggi yang tercapai (1× per transaksi, tidak kelipatan). Jika aktif, bonus tingkatan tertinggi dikali kelipatan minimal qty/ml." : t === "bundle" ? "Jika aktif, harga paket berlaku kelipatan (mis. beli 2 paket); jika mati, maksimal 1 paket per transaksi." : t === "nominal_produk" ? "Jika aktif, potongan dikali jumlah produk yang dibeli; jika mati, potongan hanya 1× per produk." : "Jika aktif, potongan dikali setiap kelipatan minimal belanja (wajib isi minimal belanja).";
+    if (mh) mh.textContent = isPT ? "Jika mati (disarankan), hanya mengambil tingkatan tertinggi yang seluruh syaratnya tercapai (maks 1× per transaksi). Jika aktif, bonus tingkatan terpilih berlaku kelipatan." : isP ? "Jika mati (disarankan), bonus diberikan maksimal 1× per transaksi." : isG ? "Jika mati (disarankan), hanya mengambil tingkatan tertinggi yang tercapai (1× per transaksi, tidak kelipatan). Jika aktif, bonus tingkatan tertinggi dikali kelipatan minimal qty/ml." : t === "bundle" ? "Jika aktif, harga paket berlaku kelipatan (mis. beli 2 paket); jika mati, maksimal 1 paket per transaksi." : t === "nominal_produk" ? "Jika aktif, potongan dikali jumlah produk yang dibeli; jika mati, potongan hanya 1× per produk." : "Jika aktif, potongan dikali setiap kelipatan minimal belanja (wajib isi minimal belanja).";
   }
 }
 function openPromoForm(id, duplicate = false) {
@@ -3707,11 +3962,12 @@ function openPromoForm(id, duplicate = false) {
   const p = src ? { ...src, name: duplicate ? src.name + " (Salinan)" : src.name } : { type: "nominal", active: true, items: [], multiple: false, targetType: "kategori", tiers: [], conditions: [], bonuses: [] };
   const mode = pmMode(p.type), gType = p.targetType || "kategori";
   const gProdHtml = (p.reqIds && p.reqIds.length ? p.reqIds : [""]).map(pid => pmGProdRow(pid)).join("");
-  const tiersHtml = (p.tiers && p.tiers.length ? p.tiers : [{ minQty: 15, bonuses: [{}] }]).map(t => pmTierCard(t)).join("");
-  const condsHtml = (p.conditions && p.conditions.length ? p.conditions : []).map((c, i) => pmCondCard(c, i)).join("");
+  const tiersHtml = p.type === "gratis_produk" ? (p.tiers && p.tiers.length ? p.tiers : [{ minQty: 15, bonuses: [{}] }]).map(t => pmTierCard(t)).join("") : "";
+  const condsHtml = p.type === "paket_gratis" && p.conditions && p.conditions.length ? p.conditions.map((c, i) => pmCondCard(c, i)).join("") : "";
+  const ptTiersHtml = p.type === "paket_gratis_bertingkat" && p.tiers && p.tiers.length ? p.tiers.map((t, i) => pmPaketTierCard(t, i)).join("") : "";
   modal(`<h2>${saveId ? "Edit Promo" : "Promo Baru"}</h2>
     <div class="form-group"><label>Nama promo</label><input id="pm-name" value="${esc(p.name || "")}"></div>
-    <div class="form-group"><label>Jenis</label><select id="pm-type">${[["nominal", "Potongan harga (Rp)"], ["persen", "Potongan persen (%)"], ["persen_produk", "Potongan persen produk tertentu"], ["nominal_produk", "Potongan nominal produk tertentu"], ["bundle", "Bundling (harga paket)"], ["gratis_produk", "Gratis / bonus produk (bertingkat)"], ["paket_gratis", "Paket / BOGO multi-syarat + bonus"]].map(([k, l]) => `<option value="${k}" ${p.type === k ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+    <div class="form-group"><label>Jenis</label><select id="pm-type">${[["nominal", "Potongan harga (Rp)"], ["persen", "Potongan persen (%)"], ["persen_produk", "Potongan persen produk tertentu"], ["nominal_produk", "Potongan nominal produk tertentu"], ["bundle", "Bundling (harga paket)"], ["gratis_produk", "Gratis / bonus produk (bertingkat)"], ["paket_gratis", "Paket / BOGO multi-syarat + bonus"], ["paket_gratis_bertingkat", "BOGO multi-syarat + bonus bertingkat"]].map(([k, l]) => `<option value="${k}" ${p.type === k ? "selected" : ""}>${l}</option>`).join("")}</select></div>
     <div id="pm-prods" style="display:none"><label id="pm-pl"></label><div id="pm-rows" data-mode="${mode}">${mode ? (p.items || []).map(i => pmRow(i, mode)).join("") : ""}</div><button class="btn sm" data-pbadd="1" style="margin-bottom:16px">+ Produk</button></div>
     <div id="pm-gratis" style="display:none">
       <div class="form-group"><label>Syarat pembelian (dihitung gabungan qty / ml)</label><select id="pm-gtype">
@@ -3723,18 +3979,24 @@ function openPromoForm(id, duplicate = false) {
       <div id="pm-gprodw" style="display:none; margin-bottom:16px"><label>Produk syarat (digabung qty / ml)</label><div id="pm-gprods">${gProdHtml}</div><button class="btn sm" data-gpbadd="1">+ Produk Syarat</button></div>
       <label style="margin-bottom:4px">Tingkatan bonus produk gratis</label>
       <div style="font-size:12px; color:var(--mute); margin-bottom:8px">Produk bonus dipotong harganya apabila sudah diinput ke keranjang kasir.</div>
-      <div id="pm-tiers-list">${p.type === "gratis_produk" ? tiersHtml : ""}</div>
+      <div id="pm-tiers-list">${tiersHtml}</div>
       <button class="btn sm" data-tadd="1" style="margin-bottom:16px">+ Tambah Tingkatan</button>
     </div>
     <div id="pm-paket" style="display:none">
-      <label style="margin-bottom:4px">Syarat pembelian (semua syarat di bawah harus terpenuhi di keranjang)</label>
-      <div style="font-size:12px; color:var(--mute); margin-bottom:8px">Isi total qty/ml yang diinput kasir di keranjang (gabungan barang dibayar + barang bonus).</div>
-      <div id="pm-conds-list">${p.type === "paket_gratis" ? condsHtml : ""}</div>
+      <label style="margin-bottom:4px">Syarat pembelian yang dibayar (semua syarat di bawah harus terpenuhi di keranjang)</label>
+      <div style="font-size:12px; color:var(--mute); margin-bottom:8px">Isi minimal qty/ml barang yang dibayar. Barang bonus diatur terpisah di bagian bonus dan tidak wajib masuk ke syarat.</div>
+      <div id="pm-conds-list">${condsHtml}</div>
       <button class="btn sm" data-cadd="1" style="margin-bottom:14px">+ Tambah Syarat</button>
-      <label style="margin-bottom:4px">Produk gratis / potongan bonus</label>
-      <div style="font-size:12px; color:var(--mute); margin-bottom:8px">Pilih bagian mana saja yang dipotong harganya menjadi gratis (harus sudah diinput di keranjang kasir).</div>
+      <label style="margin-bottom:4px">Bonus terpisah (produk / kategori yang dipotong gratis)</label>
+      <div style="font-size:12px; color:var(--mute); margin-bottom:8px">Atur bonus secara terpisah (tidak harus masuk syarat). Saat transaksi, kasir tetap menginput item bonus ke keranjang agar sistem memotong harganya menjadi gratis.</div>
       <div id="pm-pbonuses-list"></div>
       <button class="btn sm" data-pbadd2="1" style="margin-bottom:16px">+ Tambah Bonus</button>
+    </div>
+    <div id="pm-paket-tiers" style="display:none">
+      <label style="margin-bottom:4px">Tingkatan BOGO multi-syarat + bonus</label>
+      <div style="font-size:12px; color:var(--mute); margin-bottom:8px">Setiap tingkatan punya syarat pembelian (dibayar) &amp; bonus terpisah. Saat transaksi, sistem memilih tingkatan tertinggi yang seluruh syaratnya terpenuhi di keranjang.</div>
+      <div id="pm-ptiers-list">${ptTiersHtml}</div>
+      <button class="btn sm" data-ptadd="1" style="margin-bottom:16px">+ Tambah Tingkatan</button>
     </div>
     <div class="form-group" id="pm-valg"><label id="pm-vl"></label><input id="pm-val" type="number" min="0" value="${p.value || ""}"></div>
     <div class="form-group" id="pm-minw"><label>Minimal belanja (Rp, opsional)</label><input id="pm-min" type="number" min="0" value="${p.min || ""}"></div>
@@ -3749,50 +4011,42 @@ function openPromoForm(id, duplicate = false) {
   pmSync(false);
 }
 function savePromoForm(id) {
-  const name = $("#pm-name").value.trim(), type = $("#pm-type").value, mode = pmMode(type), isG = type === "gratis_produk", isP = type === "paket_gratis";
+  const name = $("#pm-name").value.trim(), type = $("#pm-type").value, mode = pmMode(type), isG = type === "gratis_produk", isP = type === "paket_gratis", isPT = type === "paket_gratis_bertingkat";
   let value = +$("#pm-val").value || 0;
   const min = +$("#pm-min").value || 0, auto = $("#pm-auto").checked;
-  const mult = (type === "nominal" || type === "nominal_produk" || type === "bundle" || isG || isP) ? $("#pm-mult").checked : false;
+  const mult = (type === "nominal" || type === "nominal_produk" || type === "bundle" || isG || isP || isPT) ? $("#pm-mult").checked : false;
   if (!name) return toast("Nama promo wajib diisi");
-  if (!isG && !isP && mode !== "disc" && value <= 0) return toast("Besar potongan / harga paket wajib diisi");
+  if (!isG && !isP && !isPT && mode !== "disc" && value <= 0) return toast("Besar potongan / harga paket wajib diisi");
   if (type === "persen" && value > 100) return toast("Persen maksimal 100");
   if (type === "nominal" && mult && min <= 0) return toast("Isi minimal belanja agar potongan nominal bisa berlaku kelipatan");
   let items = [], extra = {};
-  if (isP) {
-    const conditions = [];
-    let badCond = "";
-    document.querySelectorAll("#pm-conds-list .pm-cond").forEach((card, i) => {
-      if (badCond) return;
-      const targetType = card.querySelector(".pm-ctype").value;
-      const minQty = Math.round((+card.querySelector(".pm-cmin").value || 0) * 1000) / 1000;
-      const samePrice = card.querySelector(".pm-csame").checked;
-      let category = "", reqIds = [];
-      if (targetType === "kategori") {
-        category = card.querySelector(".pm-ccat").value;
-        if (!category) { badCond = `Pilih kategori di Syarat ${i + 1}`; return; }
-      } else if (targetType === "produk") {
-        reqIds = [...card.querySelectorAll(".pm-cchk:checked")].map(ch => ch.value).filter(Boolean);
-        if (!reqIds.length) { badCond = `Pilih minimal 1 produk di Syarat ${i + 1}`; return; }
-      }
-      if (!(minQty > 0)) { badCond = `Isi minimal qty / ml di Syarat ${i + 1}`; return; }
-      conditions.push({ targetType, category, reqIds, minQty, samePrice });
+  if (isPT) {
+    const tiers = [];
+    let badTier = "";
+    document.querySelectorAll("#pm-ptiers-list .pm-ptier").forEach((card, tIdx) => {
+      if (badTier) return;
+      const prefix = `Tingkatan ${tIdx + 1}: `;
+      const cRes = pmReadConds(card.querySelector(".pm-ptconds"), prefix);
+      if (cRes.error) { badTier = cRes.error; return; }
+      if (!cRes.conditions.length) { badTier = `${prefix}tambahkan minimal 1 syarat`; return; }
+      const bRes = pmReadBonuses(card.querySelector(".pm-ptbonuses"), cRes.conditions.length, prefix);
+      if (bRes.error) { badTier = bRes.error; return; }
+      if (!bRes.bonuses.length) { badTier = `${prefix}tambahkan minimal 1 produk bonus`; return; }
+      tiers.push({ conditions: cRes.conditions, bonuses: bRes.bonuses });
     });
-    if (badCond) return toast(badCond);
-    if (!conditions.length) return toast("Tambahkan minimal 1 syarat pembelian");
-    const bonuses = [];
-    let badBonus = "";
-    document.querySelectorAll("#pm-pbonuses-list .pm-pbonus").forEach(row => {
-      if (badBonus) return;
-      const source = row.querySelector(".pm-pbsource").value, ref = row.querySelector(".pm-pbref").value;
-      const qty = Math.round((+row.querySelector(".pm-pbq").value || 0) * 1000) / 1000;
-      if (!(qty > 0)) { badBonus = "Isi jumlah gratis yang valid di setiap baris bonus"; return; }
-      if (source === "condition") bonuses.push({ source: "condition", condIdx: Math.max(0, Math.min(conditions.length - 1, Math.round(+ref || 0))), qty });
-      else { if (!ref) { badBonus = "Pilih produk tetap untuk bonus"; return; } bonuses.push({ source: "product", id: ref, qty }); }
-    });
-    if (badBonus) return toast(badBonus);
-    if (!bonuses.length) return toast("Tambahkan minimal 1 produk bonus");
+    if (badTier) return toast(badTier);
+    if (!tiers.length) return toast("Tambahkan minimal 1 tingkatan BOGO");
     value = 0;
-    extra = { conditions, bonuses };
+    extra = { tiers };
+  } else if (isP) {
+    const cRes = pmReadConds($("#pm-conds-list"));
+    if (cRes.error) return toast(cRes.error);
+    if (!cRes.conditions.length) return toast("Tambahkan minimal 1 syarat pembelian");
+    const bRes = pmReadBonuses($("#pm-pbonuses-list"), cRes.conditions.length);
+    if (bRes.error) return toast(bRes.error);
+    if (!bRes.bonuses.length) return toast("Tambahkan minimal 1 produk bonus");
+    value = 0;
+    extra = { conditions: cRes.conditions, bonuses: bRes.bonuses };
   } else if (isG) {
     const targetType = $("#pm-gtype").value;
     let category = "", reqIds = [];
@@ -3999,7 +4253,7 @@ function renderStaffPoinBody() {
   const SP = S.staffPoin || DEF_STAFF_POIN, tgt = roundPts(SP.target || 0), q = S.spQ.trim().toLowerCase();
   const rules = (SP.rules || []).filter(r => !q || spRuleDesc(r).toLowerCase().includes(q));
   const stList = (S.staff || []).filter(u => u.role !== "admin" && u.active !== false)
-    .filter(u => !q || ((u.nama || "") + " " + u.username + " " + (u.branches || []).map(brName).join(" ")).toLowerCase().includes(q));
+    .filter(u => !q || ((u.nama || "") + " " + (u.panggilan || "") + " " + u.username + " " + (u.branches || []).map(brName).join(" ")).toLowerCase().includes(q));
   const monthLabel = new Date().toLocaleDateString("id-ID", { month: "long", year: "numeric" });
   box.innerHTML = `
     <div class="row" style="margin-bottom:12px"><h3 style="margin:0">Aturan Poin Staff</h3><button class="btn pri sm" data-newsprule="1">+ Aturan</button></div>
@@ -4012,7 +4266,7 @@ function renderStaffPoinBody() {
     <div class="wrap"><table><thead><tr><th>Staff</th><th>Cabang</th><th class="n">Total Poin</th><th class="n">Target</th></tr></thead><tbody>
       ${!S.staffPtsMap ? `<tr><td colspan="4" class="empty">Memuat…</td></tr>` : stList.length ? stList.map(u => {
         const p = roundPts(S.staffPtsMap[u.username] || 0);
-        return `<tr><td><b>${esc(u.nama || u.username)}</b><br><small style="color:var(--mute)">${esc(u.username)}</small></td><td>${(u.branches || []).map(brName).join(", ") || "-"}</td><td class="n"><b>${p}</b></td><td class="n">${tgt > 0 ? tgt : "-"}</td></tr>`;
+        return `<tr><td><b>${esc(staffDisplayName(u))}</b><br><small style="color:var(--mute)">${esc(u.username)}</small></td><td>${(u.branches || []).map(brName).join(", ") || "-"}</td><td class="n"><b>${p}</b></td><td class="n">${tgt > 0 ? tgt : "-"}</td></tr>`;
       }).join("") : `<tr><td colspan="4" class="empty">${(S.staff || []).some(u => u.role !== "admin" && u.active !== false) ? "Staff tidak ditemukan." : "Belum ada akun staff aktif."}</td></tr>`}
     </tbody></table></div>`;
 }
@@ -4092,7 +4346,7 @@ async function loadStaffPerf() {
   if (S.tab === "staff" && S.staffTab === "performa") renderStaffPerfBody();
   await ensureStaff();
   const [f, t] = getPerfRange();
-  const keys = S.perf.br && S.perf.br !== "Semua" ? [S.perf.br] : S.branches.map(b => b.key);
+  const keys = S.branches.map(b => b.key);
   try {
     const r = await Promise.all(keys.map(k => getDocs(query(collection(db, "branches", k, "daily"), where("dayTs", ">=", ts(f)), where("dayTs", "<", ts(t))))));
     S.perf.daily = r.flatMap((s, i) => s.docs.map(d => ({ ...d.data(), id: d.id, bk: keys[i], dayTs: d.data().dayTs.toMillis() })));
@@ -4102,7 +4356,13 @@ async function loadStaffPerf() {
 function renderStaffPerfBody() {
   const box = $("#perf-body"); if (!box) return;
   if (!S.perf.daily) { box.innerHTML = `<div class="empty">Memuat…</div>`; return; }
-  const { rows, totals } = calcStaffPerformance(S.perf.daily, S.staff || [], S.staffPoin, S.products, { branchKey: S.perf.br, q: S.perf.q });
+  const { rows, totals, categorySummary = [] } = calcStaffPerformance(S.perf.daily, S.staff || [], S.staffPoin, S.products, { q: S.perf.q });
+  const catHtml = categorySummary.length
+    ? categorySummary.map(c => `<div style="padding:8px 0">
+        <div class="row" style="padding:0"><div><b>${esc(c.category)}</b><div style="color:var(--mute); font-size:12px">${roundPts(c.qty)} produk terjual · ${c.share}%</div></div><b>${rp(c.rev)}</b></div>
+        <div class="bar"><i style="width:${Math.max(2, Math.min(100, Math.round(c.share)))}%"></i></div>
+      </div>`).join("")
+    : `<div class="empty" style="padding:10px">Belum ada penjualan kategori pada periode ini.</div>`;
   box.innerHTML = `
     <div class="stats" style="margin:12px 0 18px">
       <div class="stat"><span>Total Omset</span><b>${rp(totals.rev)}</b></div>
@@ -4110,13 +4370,17 @@ function renderStaffPerfBody() {
       <div class="stat"><span>Produk Terjual</span><b>${totals.qty}</b></div>
       <div class="stat"><span>Total Poin Staff</span><b>${roundPts(totals.pts)}</b></div>
     </div>
+    <div class="bcard" style="margin-bottom:18px" id="perf-cat-summary">
+      <div class="row" style="padding:0; margin-bottom:6px"><b style="font-size:15px">Summary Penjualan Berdasarkan Kategori</b><span style="font-size:12px; color:var(--mute)">${categorySummary.length} kategori</span></div>
+      ${catHtml}
+    </div>
     <div class="wrap"><table>
-      <thead><tr><th>Staff</th><th>Role</th><th>Cabang</th><th class="n">Transaksi</th><th class="n">Produk</th><th class="n">Omset</th><th class="n">Rata-rata / Trx</th><th class="n">Poin Staff</th></tr></thead>
+      <thead><tr><th>Staff</th><th>Role</th><th>Penjualan per Kategori</th><th class="n">Transaksi</th><th class="n">Produk</th><th class="n">Omset</th><th class="n">Rata-rata / Trx</th><th class="n">Poin Staff</th></tr></thead>
       <tbody>
         ${rows.length ? rows.map(r => `<tr>
           <td><b>${esc(r.nama)}</b><br><small style="color:var(--mute)">${esc(r.by)}</small>${r.active === false ? ' <span class="tag">nonaktif</span>' : ""}</td>
           <td>${r.role ? esc(roleName(r.role)) : "-"}</td>
-          <td>${r.branchKeys.length ? r.branchKeys.map(brName).join(", ") : (r.role === "admin" ? "Semua" : "-")}</td>
+          <td>${r.categories && r.categories.length ? r.categories.map(c => `<div style="white-space:nowrap; font-size:12.5px"><b>${esc(c.category)}</b>: ${roundPts(c.qty)} (${rp(c.rev)})</div>`).join("") : "-"}</td>
           <td class="n">${r.count}</td>
           <td class="n">${r.qty}</td>
           <td class="n"><b>${rp(r.rev)}</b></td>
@@ -4136,7 +4400,6 @@ function rStaffPerforma() {
     <div class="filterbox" style="margin-top:12px">
       <div class="form-row" style="flex-wrap:wrap">
         <div class="form-group" style="margin:0"><label>Periode</label><select id="perf-range">${RANGES.map(([k, l]) => `<option value="${k}" ${S.perf.range === k ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
-        <div class="form-group" style="margin:0"><label>Cabang</label><select id="perf-br"><option value="Semua">Semua Cabang</option>${S.branches.map(b => `<option value="${esc(b.key)}" ${S.perf.br === b.key ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select></div>
         <div class="form-group" style="margin:0"><label>Cari Staff</label><input type="search" id="perf-q" placeholder="Nama atau username..." value="${esc(S.perf.q)}"></div>
       </div>
       <div id="perf-kustom" class="form-row" style="display:${kus ? "flex" : "none"}; margin-top:10px">
@@ -4150,15 +4413,20 @@ function rStaffPerforma() {
 }
 async function exportStaffPerforma() {
   if (!S.perf.daily) return toast("Data performa belum dimuat");
-  const { rows } = calcStaffPerformance(S.perf.daily, S.staff || [], S.staffPoin, S.products, { branchKey: S.perf.br, q: S.perf.q });
+  const { rows, categorySummary = [] } = calcStaffPerformance(S.perf.daily, S.staff || [], S.staffPoin, S.products, { q: S.perf.q });
   if (!rows.length) return toast("Tidak ada data performa untuk diekspor");
   try {
     const X = await xl(), wb = X.utils.book_new(), [f, t] = getPerfRange();
     addSheet(X, wb, "Performa Staff", rows.map(r => ({
       Username: r.by, Nama: r.nama, Role: r.role ? roleName(r.role) : "-",
-      Cabang: r.branchKeys.length ? r.branchKeys.map(brName).join(", ") : (r.role === "admin" ? "Semua" : "-"),
+      "Penjualan per Kategori": (r.categories || []).map(c => `${c.category}: ${roundPts(c.qty)} (${rp(c.rev)})`).join("; ") || "-",
       Transaksi: r.count, "Produk Terjual": r.qty, Omset: r.rev, "Rata-rata per Transaksi": r.avg, "Poin Staff": roundPts(r.pts)
-    })), { Username: "", Nama: "", Role: "", Cabang: "", Transaksi: 0, "Produk Terjual": 0, Omset: 0, "Rata-rata per Transaksi": 0, "Poin Staff": 0 });
+    })), { Username: "", Nama: "", Role: "", "Penjualan per Kategori": "", Transaksi: 0, "Produk Terjual": 0, Omset: 0, "Rata-rata per Transaksi": 0, "Poin Staff": 0 });
+    if (categorySummary.length) {
+      addSheet(X, wb, "Summary Kategori", categorySummary.map(c => ({
+        Kategori: c.category, "Produk Terjual": roundPts(c.qty), Omset: c.rev, "Kontribusi (%)": c.share
+      })), { Kategori: "", "Produk Terjual": 0, Omset: 0, "Kontribusi (%)": 0 });
+    }
     X.writeFile(wb, `performa-staff-${dkey(f)}_${dkey(t - 864e5)}.xlsx`);
     toast("Performa staff diekspor");
   } catch(e) { toast("Gagal ekspor: " + errMsg(e)); }
@@ -4988,9 +5256,14 @@ document.addEventListener("click", e => {
   else if (d.tbadd) t.closest(".pm-tier").querySelector(".pm-tbrows").insertAdjacentHTML("beforeend", pmBonusRow({}));
   else if (d.tbrm) t.closest(".pm-tbrow").remove();
   else if (d.cadd) { const n = $("#pm-conds-list").children.length; $("#pm-conds-list").insertAdjacentHTML("beforeend", pmCondCard({ targetType: "kategori" }, n)); pmSyncCondCards(); }
-  else if (d.crm) { t.closest(".pm-cond").remove(); pmSyncCondCards(); }
+  else if (d.crm) { const pt = t.closest(".pm-ptier"); t.closest(".pm-cond").remove(); pmSyncCondCards(pt); }
   else if (d.pbadd2) $("#pm-pbonuses-list").insertAdjacentHTML("beforeend", pmPaketBonusRow({ source: "product", qty: 1 }));
   else if (d.pbrm2) t.closest(".pm-pbonus").remove();
+  else if (d.ptadd) { const n = $("#pm-ptiers-list").children.length; $("#pm-ptiers-list").insertAdjacentHTML("beforeend", pmPaketTierCard({}, n)); pmSyncPaketTiers(); }
+  else if (d.ptrm) { t.closest(".pm-ptier").remove(); pmSyncPaketTiers(); }
+  else if (d.ptdup) { const card = t.closest(".pm-ptier"); card.insertAdjacentHTML("afterend", pmPaketTierCard(pmReadPaketTierFromEl(card), 0)); pmSyncPaketTiers(); }
+  else if (d.ptcadd) { const card = t.closest(".pm-ptier"), box = card.querySelector(".pm-ptconds"); box.insertAdjacentHTML("beforeend", pmCondCard({ targetType: "kategori" }, box.children.length)); pmSyncCondCards(card); }
+  else if (d.ptbadd) { const card = t.closest(".pm-ptier"); card.querySelector(".pm-ptbonuses").insertAdjacentHTML("beforeend", pmPaketBonusRow({ source: "product", qty: 1 }, card.querySelector(".pm-ptconds"))); }
   else if (t.id === "pm-save") savePromoForm(d.pid);
   else if (t.id === "lg-del") customConfirm("Hapus gambar profil toko?", async () => {
     try { await deleteDoc(doc(db, "meta", "shop")); S.logo = ""; applyLogo(); toast("Dihapus"); rSetProfil(); } catch(err) { toast("Gagal: " + errMsg(err)); }
@@ -5090,7 +5363,6 @@ document.addEventListener("change", async e => {
     if (S.perf.range !== "kustom") loadStaffPerf();
     return;
   }
-  if (cid === "perf-br") { S.perf.br = e.target.value; loadStaffPerf(); return; }
   if (cid === "perf-from" || cid === "perf-to") {
     S.perf[cid === "perf-from" ? "from" : "to"] = e.target.value;
     if (S.perf.from && S.perf.to && S.perf.from > S.perf.to) { if (cid === "perf-from") S.perf.to = S.perf.from; else S.perf.from = S.perf.to; }
@@ -5098,10 +5370,16 @@ document.addEventListener("change", async e => {
   }
   if (cid === "pm-type") { pmSync(true); return; }
   if (cid === "pm-gtype") { pmGratisSync(); return; }
-  if (e.target.classList && (e.target.classList.contains("pm-ctype") || e.target.classList.contains("pm-ccat") || e.target.classList.contains("pm-cchk"))) { pmSyncCondCards(); return; }
+  if (e.target.classList && (e.target.classList.contains("pm-ctype") || e.target.classList.contains("pm-ccat") || e.target.classList.contains("pm-cchk"))) { pmSyncCondCards(e.target.closest(".pm-ptier")); return; }
   if (e.target.classList && e.target.classList.contains("pm-pbsource")) {
-    const row = e.target.closest(".pm-pbonus"), ref = row && row.querySelector(".pm-pbref");
-    if (ref) ref.innerHTML = e.target.value === "condition" ? pmCondOptionsHTML(0) : pmProdSelectOpts("");
+    const row = e.target.closest(".pm-pbonus"), ref = row && row.querySelector(".pm-pbref"), pt = e.target.closest(".pm-ptier");
+    if (ref) {
+      ref.innerHTML = e.target.value === "condition"
+        ? pmCondOptionsHTML(0, pt ? pt.querySelector(".pm-ptconds") : null)
+        : e.target.value === "category"
+          ? pmCatSelectOpts("")
+          : pmProdSelectOpts("");
+    }
     return;
   }
   if (cid === "pm-mult") { e.target.dataset.touched = "1"; return; }
@@ -5199,7 +5477,7 @@ async function loadMe(user) {
       await signOut(auth);
       throw new Error(s.exists() ? "Akun dinonaktifkan." : (user.providerData.some(p => p.providerId === "google.com") ? "Akun Google ini belum terdaftar. Hubungi admin." : "Akun belum diberi peran. Hubungi admin."));
     }
-    me = { uid: user.uid, username: s.data().username || user.email.split("@")[0], nama: String(s.data().nama || "").trim(), role: s.data().role, branches: s.data().branches || [] };
+    me = { uid: user.uid, username: s.data().username || user.email.split("@")[0], nama: String(s.data().nama || "").trim(), panggilan: String(s.data().panggilan || "").trim(), role: s.data().role, branches: s.data().branches || [] };
   }
   const [b, r] = await Promise.all([fsGetDoc(doc(db, "meta", "branches")), fsGetDoc(doc(db, "meta", "roles"))]);
   S.branches = b.exists() ? (b.data().list || DEF_BRANCHES) : DEF_BRANCHES;
@@ -5232,7 +5510,7 @@ function showBranchPicker(me, list, fullOpt = null) {
   $("#view").innerHTML = `
     <div style="max-width:380px; margin:10vh auto; text-align:center">
       <h1 style="font-weight:800; font-size:28px; margin-bottom:4px; letter-spacing:-1px">PARFUM SARJANA</h1>
-      <p style="color:var(--mute); margin-bottom:24px">Halo, ${esc(me.nama || me.username)}. Pilih ${fullOpt ? "akses atau cabang tempat Anda bertugas" : "cabang tempat Anda bertugas"}.</p>
+      <p style="color:var(--mute); margin-bottom:24px">Halo, ${esc(staffDisplayName(me))}. Pilih ${fullOpt ? "akses atau cabang tempat Anda bertugas" : "cabang tempat Anda bertugas"}.</p>
       <div class="panel" style="display:grid; gap:10px">
         ${fullOpt ? `<button class="btn pri" data-brall="1" style="padding:14px">Akses Penuh (Semua Cabang)</button>` : ""}
         ${list.map((b, i) => `<button class="btn ${fullOpt ? "" : "pri"}" data-br="${i}" style="padding:14px">${esc(b.name)}</button>`).join("")}
@@ -5258,12 +5536,12 @@ async function startApp(me, br) {
     S.fullAccess = isFull;
     S.kasirBk = isFull ? "" : br.key;
     S.me = { ...me, branch: isFull ? "Akses Penuh" : br.name, bk: isFull ? "" : br.key }; S.admin = me.role === "admin";
-    if (me.nama) S.nameMap[me.username] = me.nama;
+    const nm = staffDisplayName(me);
+    if (nm) S.nameMap[me.username] = nm;
     S.all = can("lengkap");
     S.fBranch = (S.all || isFull) ? "Semua" : br.name;
     S.tab = homeTab();
 
-    const nm = me.nama || me.username || "";
     $("#who-name").textContent = nm; $("#who-name").title = nm;
     $("#who-br").textContent = S.me.branch; $("#who-br").title = S.me.branch;
     renderStaffPtsPanel();

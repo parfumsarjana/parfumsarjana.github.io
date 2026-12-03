@@ -124,9 +124,18 @@ export function resolveLoginBranchSelection({ branches = [], me = {}, roles = {}
   return { all, list, fullOpt, autoPick };
 }
 
+export function staffDisplayName(u, fallback = "") {
+  if (!u || typeof u !== "object") return String(u || fallback || "").trim();
+  const nick = String(u.panggilan || "").trim();
+  const full = String(u.nama || "").trim();
+  const user = String(u.username || "").trim();
+  return nick || full || user || String(fallback || "").trim();
+}
+
 export function calcStaffPerformance(dailyDocs = [], staffList = [], cfg = null, products = [], opts = {}) {
   const branchKey = opts.branchKey || "Semua";
   const q = String(opts.q || "").trim().toLowerCase();
+  const prodMap = new Map((products || []).map(p => [p.id, p]));
   const byMap = new Map();
   const addUser = (by, seed = {}) => {
     const key = String(by || "").trim();
@@ -136,10 +145,13 @@ export function calcStaffPerformance(dailyDocs = [], staffList = [], cfg = null,
       cur = {
         by: key,
         nama: seed.nama || key,
+        namaLengkap: seed.namaLengkap || "",
+        panggilan: seed.panggilan || "",
         role: seed.role || "",
         active: seed.active !== false,
         branchKeys: Array.isArray(seed.branches) ? seed.branches.slice() : [],
         docBranches: new Set(),
+        catMap: new Map(),
         count: 0,
         qty: 0,
         rev: 0,
@@ -148,6 +160,8 @@ export function calcStaffPerformance(dailyDocs = [], staffList = [], cfg = null,
       byMap.set(key, cur);
     } else {
       if (seed.nama && cur.nama === cur.by) cur.nama = seed.nama;
+      if (seed.namaLengkap && !cur.namaLengkap) cur.namaLengkap = seed.namaLengkap;
+      if (seed.panggilan && !cur.panggilan) cur.panggilan = seed.panggilan;
       if (seed.role && !cur.role) cur.role = seed.role;
       if (seed.active === false) cur.active = false;
       if (Array.isArray(seed.branches) && !cur.branchKeys.length) cur.branchKeys = seed.branches.slice();
@@ -155,7 +169,14 @@ export function calcStaffPerformance(dailyDocs = [], staffList = [], cfg = null,
     return cur;
   };
 
-  (staffList || []).forEach(u => addUser(u.username, { nama: u.nama || u.username, role: u.role || "", active: u.active !== false, branches: u.branches || [] }));
+  (staffList || []).forEach(u => addUser(u.username, {
+    nama: staffDisplayName(u, u.username),
+    namaLengkap: String(u.nama || "").trim(),
+    panggilan: String(u.panggilan || "").trim(),
+    role: u.role || "",
+    active: u.active !== false,
+    branches: u.branches || []
+  }));
 
   (dailyDocs || []).forEach(d => {
     if (!d || !d.by) return;
@@ -170,6 +191,16 @@ export function calcStaffPerformance(dailyDocs = [], staffList = [], cfg = null,
     row.qty = roundPts(row.qty + qt);
     row.rev += rv;
     row.pts = roundPts(row.pts + pt);
+    Object.entries(d.prod || {}).forEach(([pid, p]) => {
+      if (!p) return;
+      const pq = +p.q || 0, pr = +p.r || 0;
+      if (!pq && !pr) return;
+      const cat = String(p.c || (prodMap.get(pid) && prodMap.get(pid).category) || "").trim() || "Tanpa Kategori";
+      const curCat = row.catMap.get(cat) || { category: cat, qty: 0, rev: 0 };
+      curCat.qty = roundPts(curCat.qty + pq);
+      curCat.rev = Math.round(curCat.rev + pr);
+      row.catMap.set(cat, curCat);
+    });
   });
 
   const rows = [...byMap.values()]
@@ -178,13 +209,46 @@ export function calcStaffPerformance(dailyDocs = [], staffList = [], cfg = null,
       if (branchKey === "Semua") return true;
       return r.role === "admin" || r.branchKeys.includes(branchKey) || r.docBranches.has(branchKey);
     })
-    .map(r => ({
-      ...r,
-      branchKeys: [...new Set([...r.branchKeys, ...r.docBranches])],
-      avg: r.count > 0 ? Math.round(r.rev / r.count) : 0
-    }))
-    .filter(r => !q || (r.nama + " " + r.by + " " + r.role).toLowerCase().includes(q))
+    .map(r => {
+      const categories = [...r.catMap.values()]
+        .filter(c => c.qty > 0 || c.rev > 0)
+        .sort((a, b) => (b.rev - a.rev) || (b.qty - a.qty) || a.category.localeCompare(b.category));
+      return {
+        by: r.by,
+        nama: r.nama,
+        namaLengkap: r.namaLengkap,
+        panggilan: r.panggilan,
+        role: r.role,
+        active: r.active,
+        branchKeys: [...new Set([...r.branchKeys, ...r.docBranches])],
+        categories,
+        count: r.count,
+        qty: r.qty,
+        rev: r.rev,
+        pts: r.pts,
+        avg: r.count > 0 ? Math.round(r.rev / r.count) : 0
+      };
+    })
+    .filter(r => !q || (r.nama + " " + r.namaLengkap + " " + r.panggilan + " " + r.by + " " + r.role).toLowerCase().includes(q))
     .sort((a, b) => (b.rev - a.rev) || (b.count - a.count) || a.nama.localeCompare(b.nama));
+
+  const catTotals = new Map();
+  rows.forEach(r => {
+    r.categories.forEach(c => {
+      const cur = catTotals.get(c.category) || { category: c.category, qty: 0, rev: 0 };
+      cur.qty = roundPts(cur.qty + c.qty);
+      cur.rev = Math.round(cur.rev + c.rev);
+      catTotals.set(c.category, cur);
+    });
+  });
+  const catRevSum = [...catTotals.values()].reduce((a, c) => a + Math.max(0, c.rev), 0);
+  const categorySummary = [...catTotals.values()]
+    .filter(c => c.qty > 0 || c.rev > 0)
+    .sort((a, b) => (b.rev - a.rev) || (b.qty - a.qty) || a.category.localeCompare(b.category))
+    .map(c => ({
+      ...c,
+      share: catRevSum > 0 ? Math.round((Math.max(0, c.rev) / catRevSum) * 1000) / 10 : 0
+    }));
 
   const totals = rows.reduce((acc, r) => ({
     count: acc.count + r.count,
@@ -194,7 +258,7 @@ export function calcStaffPerformance(dailyDocs = [], staffList = [], cfg = null,
     activeStaff: acc.activeStaff + (r.count > 0 || r.rev > 0 ? 1 : 0)
   }), { count: 0, qty: 0, rev: 0, pts: 0, activeStaff: 0 });
   totals.avgRevPerStaff = rows.length ? Math.round(totals.rev / rows.length) : 0;
-  return { rows, totals };
+  return { rows, totals, categorySummary };
 }
 
 export function getNavSubTabs(tabKey, { admin = false, perms = {}, hasProd = false, hasCat = false, hasStruk = false } = {}) {
@@ -255,98 +319,198 @@ function takeCheapestDiscount(lines, needQty) {
   return disc;
 }
 
+function evalPaketSingle(conds, bonuses, multiple, paid, usedBonusMap = null) {
+  if (!Array.isArray(conds) || !conds.length || !Array.isArray(bonuses) || !bonuses.length) return null;
+  const round3 = n => Math.round((+n || 0) * 1000) / 1000;
+  const lineCat = l => String(l.category !== undefined && l.category !== "" ? l.category : (l.c || "")).trim();
+  const baseAvail = paid.map(l => Math.max(0, +l.qty || 0));
+  if (usedBonusMap) {
+    const usedRem = new Map(usedBonusMap);
+    for (let i = 0; i < paid.length; i++) {
+      const id = paid[i].id, u = usedRem.get(id) || 0;
+      if (u > 0 && baseAvail[i] > 0) {
+        const take = Math.min(baseAvail[i], u);
+        baseAvail[i] = round3(baseAvail[i] - take);
+        usedRem.set(id, round3(u - take));
+      }
+    }
+  }
+  const matchCondIdx = c => {
+    const targetType = c.targetType || "kategori";
+    const reqSet = targetType === "produk" ? new Set(Array.isArray(c.reqIds) ? c.reqIds : []) : null;
+    const targetCat = c.category || "";
+    const out = [];
+    for (let i = 0; i < paid.length; i++) {
+      const l = paid[i];
+      if (targetType === "semua" || (targetType === "produk" ? reqSet.has(l.id) : lineCat(l) === targetCat)) out.push(i);
+    }
+    return out;
+  };
+  const fixedProdIds = new Set(bonuses.filter(b => b && b.source !== "condition" && b.source !== "category" && b.id).map(b => b.id));
+  const bonusCats = new Set(bonuses.filter(b => b && b.source === "category" && b.category).map(b => String(b.category).trim()));
+
+  const runAtMult = m => {
+    const avail = baseAvail.slice();
+    const condMeta = [];
+    for (let ci = 0; ci < conds.length; ci++) {
+      const c = conds[ci], minQty = +c.minQty || 0;
+      if (!(minQty > 0)) return null;
+      const needPaid = round3(minQty * m);
+      const candIdx = matchCondIdx(c).filter(i => avail[i] > 0);
+      let poolIdx = candIdx, matchedPrice = null;
+      if (c.samePrice) {
+        const byPrice = new Map();
+        for (const i of candIdx) {
+          const pr = Math.round(+paid[i].price || 0);
+          if (!byPrice.has(pr)) byPrice.set(pr, { qty: 0, idxs: [] });
+          const g = byPrice.get(pr);
+          g.qty = round3(g.qty + avail[i]);
+          g.idxs.push(i);
+        }
+        const condBonusNeed = round3(bonuses.filter(b => b && b.source === "condition" && +b.condIdx === ci).reduce((a, b) => a + (+b.qty || 0) * m, 0));
+        const catBonusNeed = c.targetType === "kategori"
+          ? round3(bonuses.filter(b => b && b.source === "category" && b.category === c.category).reduce((a, b) => a + (+b.qty || 0) * m, 0))
+          : 0;
+        const extraNeed = round3(condBonusNeed + catBonusNeed);
+        const passing = [...byPrice.entries()]
+          .map(([pr, g]) => ({ pr, qty: g.qty, idxs: g.idxs }))
+          .filter(g => g.qty >= needPaid)
+          .sort((a, b) => ((b.qty >= round3(needPaid + extraNeed) ? 1 : 0) - (a.qty >= round3(needPaid + extraNeed) ? 1 : 0)) || ((b.qty - needPaid) - (a.qty - needPaid)) || (a.pr - b.pr));
+        if (!passing.length) return null;
+        poolIdx = passing[0].idxs;
+        matchedPrice = passing[0].pr;
+      } else {
+        const tot = round3(candIdx.reduce((a, i) => a + avail[i], 0));
+        if (tot < needPaid) return null;
+      }
+      const qualQty = round3(poolIdx.reduce((a, i) => a + baseAvail[i], 0));
+      const sortedPaid = poolIdx.slice().sort((ia, ib) => {
+        const fa = fixedProdIds.has(paid[ia].id) ? 1 : 0, fb = fixedProdIds.has(paid[ib].id) ? 1 : 0;
+        if (fa !== fb) return fa - fb;
+        const ca = bonusCats.has(lineCat(paid[ia])) ? 1 : 0, cb = bonusCats.has(lineCat(paid[ib])) ? 1 : 0;
+        if (ca !== cb) return ca - cb;
+        return (+paid[ib].price || 0) - (+paid[ia].price || 0);
+      });
+      let remPaid = needPaid;
+      for (const i of sortedPaid) {
+        if (remPaid <= 0) break;
+        const take = Math.min(avail[i], remPaid);
+        avail[i] = round3(avail[i] - take);
+        remPaid = round3(remPaid - take);
+      }
+      condMeta.push({ cond: c, minQty, qualQty, poolIdx, matchedPrice });
+    }
+
+    const claimedById = new Map(), granted = [], applied = [], missing = [];
+    let discount = 0;
+    const takeFromIdxs = (idxs, needQty) => {
+      const sorted = idxs.slice().sort((ia, ib) => (+paid[ia].price || 0) - (+paid[ib].price || 0));
+      const haveQty = round3(sorted.reduce((a, i) => a + avail[i], 0));
+      const freeQty = Math.min(haveQty, needQty);
+      let rem = freeQty, itemDisc = 0;
+      for (const i of sorted) {
+        if (rem <= 0) break;
+        const take = Math.min(avail[i], rem);
+        if (take > 0) {
+          avail[i] = round3(avail[i] - take);
+          itemDisc += Math.round((+paid[i].price || 0) * take);
+          const id = paid[i].id;
+          claimedById.set(id, round3((claimedById.get(id) || 0) + take));
+          rem = round3(rem - take);
+        }
+      }
+      discount += itemDisc;
+      return { haveQty, freeQty, itemDisc };
+    };
+
+    for (const b of bonuses) {
+      if (!b || b.source !== "condition") continue;
+      const cm = condMeta[+b.condIdx], needQty = round3((+b.qty || 0) * m);
+      if (!cm || !(needQty > 0)) continue;
+      const { haveQty, freeQty, itemDisc } = takeFromIdxs(cm.poolIdx, needQty);
+      if (freeQty > 0) applied.push({ source: "condition", condIdx: +b.condIdx, needQty, freeQty, discount: itemDisc });
+      if (haveQty < needQty) missing.push({ source: "condition", condIdx: +b.condIdx, needQty, haveQty, remainingQty: round3(needQty - haveQty) });
+    }
+
+    const prodNeed = new Map();
+    for (const b of bonuses) {
+      if (!b || b.source === "condition" || b.source === "category" || !b.id) continue;
+      const bq = round3((+b.qty || 0) * m);
+      if (bq > 0) prodNeed.set(b.id, round3((prodNeed.get(b.id) || 0) + bq));
+    }
+    for (const [id, needQty] of prodNeed.entries()) {
+      granted.push({ id, qty: needQty });
+      const idxs = [];
+      for (let i = 0; i < paid.length; i++) if (paid[i].id === id) idxs.push(i);
+      const { haveQty, freeQty, itemDisc } = takeFromIdxs(idxs, needQty);
+      if (freeQty > 0) applied.push({ id, needQty, freeQty, discount: itemDisc });
+      if (haveQty < needQty) missing.push({ id, needQty, haveQty, remainingQty: round3(needQty - haveQty) });
+    }
+
+    const catNeed = new Map();
+    for (const b of bonuses) {
+      if (!b || b.source !== "category" || !b.category) continue;
+      const cat = String(b.category).trim(), bq = round3((+b.qty || 0) * m);
+      if (cat && bq > 0) catNeed.set(cat, round3((catNeed.get(cat) || 0) + bq));
+    }
+    for (const [cat, needQty] of catNeed.entries()) {
+      granted.push({ source: "category", category: cat, qty: needQty });
+      const idxs = [];
+      for (let i = 0; i < paid.length; i++) if (lineCat(paid[i]) === cat) idxs.push(i);
+      const { haveQty, freeQty, itemDisc } = takeFromIdxs(idxs, needQty);
+      if (freeQty > 0) applied.push({ source: "category", category: cat, needQty, freeQty, discount: itemDisc });
+      if (haveQty < needQty) missing.push({ source: "category", category: cat, needQty, haveQty, remainingQty: round3(needQty - haveQty) });
+    }
+
+    const condSum = round3(condMeta.reduce((a, r) => a + r.minQty, 0));
+    return {
+      condSum,
+      result: { qualQty: condMeta[0].qualQty, matchedTier: { minQty: condMeta[0].minQty }, matched: true, mult: m, granted, applied, missing, discount, claimedById }
+    };
+  };
+
+  const base = runAtMult(1);
+  if (!base) return null;
+  if (multiple !== true) return base;
+  const maxMult = Math.max(1, Math.min(100, ...conds.map(c => {
+    const mq = +c.minQty || 0;
+    if (!(mq > 0)) return 1;
+    const tot = round3(matchCondIdx(c).reduce((a, i) => a + baseAvail[i], 0));
+    return Math.floor(tot / mq);
+  })));
+  let best = base;
+  for (let m = 2; m <= maxMult; m++) {
+    const cur = runAtMult(m);
+    if (!cur) break;
+    if (cur.result.discount > best.result.discount || (cur.result.discount === best.result.discount && m > best.result.mult)) best = cur;
+  }
+  return best;
+}
+
 export function evalPromoBonus(p, lines = [], sub = 0, usedBonusMap = null) {
   const empty = { qualQty: 0, matchedTier: null, matched: false, mult: 0, granted: [], applied: [], missing: [], discount: 0, claimedById: new Map() };
-  if (!p || (p.type !== "gratis_produk" && p.type !== "paket_gratis")) return empty;
+  if (!p || (p.type !== "gratis_produk" && p.type !== "paket_gratis" && p.type !== "paket_gratis_bertingkat")) return empty;
   if (sub < (p.min || 0)) return empty;
   const paid = (lines || []).filter(l => l && !l.free && (+l.qty || 0) > 0);
   if (!paid.length) return empty;
 
   if (p.type === "paket_gratis") {
-    const conds = Array.isArray(p.conditions) ? p.conditions : [];
-    const bonuses = Array.isArray(p.bonuses) ? p.bonuses : [];
-    if (!conds.length || !bonuses.length) return empty;
-    const condRes = [];
-    for (const c of conds) {
-      const minQty = +c.minQty || 0;
-      if (!(minQty > 0)) return empty;
-      const mLines = matchCondLines(paid, c);
-      let qualQty = 0, matchedLines = mLines, matchedPrice = null;
-      if (c.samePrice) {
-        const byPrice = new Map();
-        for (const l of mLines) {
-          const pr = Math.round(+l.price || 0);
-          if (!byPrice.has(pr)) byPrice.set(pr, { qty: 0, lines: [] });
-          const g = byPrice.get(pr);
-          g.qty += (+l.qty || 0);
-          g.lines.push(l);
-        }
-        const passing = [...byPrice.entries()]
-          .map(([pr, g]) => ({ pr, qty: Math.round(g.qty * 1000) / 1000, lines: g.lines }))
-          .filter(g => g.qty >= minQty)
-          .sort((a, b) => a.pr - b.pr);
-        if (!passing.length) return empty;
-        qualQty = passing[0].qty;
-        matchedLines = passing[0].lines;
-        matchedPrice = passing[0].pr;
-      } else {
-        qualQty = Math.round(mLines.reduce((a, l) => a + (+l.qty || 0), 0) * 1000) / 1000;
-        if (qualQty < minQty) return empty;
-      }
-      condRes.push({ cond: c, minQty, qualQty, matchedLines, matchedPrice });
-    }
-    const mult = p.multiple === true ? Math.max(1, Math.min(...condRes.map(r => Math.floor(r.qualQty / r.minQty)))) : 1;
-    const claimedById = new Map();
-    const granted = [], applied = [], missing = [];
-    let discount = 0;
+    const res = evalPaketSingle(p.conditions, p.bonuses, p.multiple, paid, usedBonusMap);
+    return res ? res.result : empty;
+  }
 
-    // 1. Condition-based bonuses first (deducted from qualifying lines)
-    for (const b of bonuses) {
-      if (!b || b.source !== "condition") continue;
-      const cr = condRes[+b.condIdx];
-      const qty = Math.round((+b.qty || 0) * mult * 1000) / 1000;
-      if (!cr || !(qty > 0)) continue;
-      const freeQty = Math.min(cr.qualQty, qty);
-      const itemDisc = cr.matchedPrice !== null
-        ? Math.round(freeQty * cr.matchedPrice)
-        : takeCheapestDiscount(cr.matchedLines, freeQty);
-      discount += itemDisc;
-      // Track claimed qty against matching lines sorted cheapest first
-      let rem = freeQty;
-      for (const l of cr.matchedLines.slice().sort((a, x) => (+a.price || 0) - (+x.price || 0))) {
-        if (rem <= 0) break;
-        const already = (usedBonusMap ? (usedBonusMap.get(l.id) || 0) : 0) + (claimedById.get(l.id) || 0);
-        const avail = Math.max(0, (+l.qty || 0) - already);
-        const take = Math.min(avail, rem);
-        if (take > 0) claimedById.set(l.id, Math.round(((claimedById.get(l.id) || 0) + take) * 1000) / 1000);
-        rem = Math.round((rem - take) * 1000) / 1000;
-      }
-      if (freeQty > 0) applied.push({ source: "condition", condIdx: +b.condIdx, needQty: qty, freeQty, discount: itemDisc });
-    }
-
-    // 2. Fixed-product bonuses (must be input to cart by cashier)
-    const prodNeed = new Map();
-    for (const b of bonuses) {
-      if (!b || b.source === "condition" || !b.id) continue;
-      const bq = Math.round((+b.qty || 0) * mult * 1000) / 1000;
-      if (bq > 0) prodNeed.set(b.id, Math.round(((prodNeed.get(b.id) || 0) + bq) * 1000) / 1000);
-    }
-    for (const [id, needQty] of prodNeed.entries()) {
-      granted.push({ id, qty: needQty });
-      const matchLines = paid.filter(l => l.id === id);
-      const rawHave = Math.round(matchLines.reduce((a, l) => a + (+l.qty || 0), 0) * 1000) / 1000;
-      const usedPrev = (usedBonusMap ? (usedBonusMap.get(id) || 0) : 0) + (claimedById.get(id) || 0);
-      const haveQty = Math.max(0, Math.round((rawHave - usedPrev) * 1000) / 1000);
-      const freeQty = Math.min(haveQty, needQty);
-      const itemDisc = takeCheapestDiscount(matchLines, freeQty);
-      discount += itemDisc;
-      if (freeQty > 0) {
-        claimedById.set(id, Math.round(((claimedById.get(id) || 0) + freeQty) * 1000) / 1000);
-        applied.push({ id, needQty, freeQty, discount: itemDisc });
-      }
-      if (haveQty < needQty) missing.push({ id, needQty, haveQty, remainingQty: Math.round((needQty - haveQty) * 1000) / 1000 });
-    }
-    return { qualQty: condRes[0].qualQty, matchedTier: { minQty: condRes[0].minQty }, matched: true, mult, granted, applied, missing, discount, claimedById };
+  if (p.type === "paket_gratis_bertingkat") {
+    const tiers = Array.isArray(p.tiers) ? p.tiers : [];
+    const candidates = [];
+    tiers.forEach((tier, idx) => {
+      if (!tier) return;
+      const ev = evalPaketSingle(tier.conditions, tier.bonuses, p.multiple, paid, usedBonusMap);
+      if (ev) candidates.push({ idx, tier, condSum: ev.condSum, res: ev.result });
+    });
+    if (!candidates.length) return empty;
+    candidates.sort((a, b) => (b.condSum - a.condSum) || (b.res.discount - a.res.discount) || (b.idx - a.idx));
+    const win = candidates[0];
+    return { ...win.res, matchedTier: win.tier };
   }
 
   const mLines = matchCondLines(paid, p);
@@ -386,7 +550,7 @@ export function evalPromoBonus(p, lines = [], sub = 0, usedBonusMap = null) {
 
 export function calcPromo(p, lines = [], sub = 0, usedBonusMap = null) {
   if (!p) return 0;
-  if (p.type === "gratis_produk" || p.type === "paket_gratis") return evalPromoBonus(p, lines, sub, usedBonusMap).discount;
+  if (p.type === "gratis_produk" || p.type === "paket_gratis" || p.type === "paket_gratis_bertingkat") return evalPromoBonus(p, lines, sub, usedBonusMap).discount;
   if (p.type === "bundle") {
     if (!p.items || !p.items.length) return 0;
     let n = Infinity, base = 0;
