@@ -941,7 +941,7 @@ const _logicFallback = {
         if (ev) candidates.push({ idx, tier, condSum: ev.condSum, res: ev.result });
       });
       if (!candidates.length) return empty;
-      candidates.sort((a, b) => (b.condSum - a.condSum) || (b.res.discount - a.res.discount) || (b.idx - a.idx));
+      candidates.sort((a, b) => (b.res.discount - a.res.discount) || (b.idx - a.idx) || (b.condSum - a.condSum));
       const win = candidates[0];
       return { ...win.res, matchedTier: win.tier };
     }
@@ -3994,7 +3994,7 @@ function pmSync(typeChanged = false) {
     const showM = t === "nominal" || t === "nominal_produk" || t === "bundle" || isG || isP || isPT;
     mw.style.display = showM ? "block" : "none";
     if (typeChanged && mc && mc.dataset.touched !== "1" && mc.dataset.isnew === "1") mc.checked = t === "bundle" || t === "nominal_produk";
-    if (mh) mh.textContent = isPT ? "Jika mati (disarankan), hanya mengambil tingkatan tertinggi yang seluruh syaratnya tercapai (maks 1× per transaksi). Jika aktif, bonus tingkatan terpilih berlaku kelipatan." : isP ? "Jika mati (disarankan), bonus diberikan maksimal 1× per transaksi." : isG ? "Jika mati (disarankan), hanya mengambil tingkatan tertinggi yang tercapai (1× per transaksi, tidak kelipatan). Jika aktif, bonus tingkatan tertinggi dikali kelipatan minimal qty/ml." : t === "bundle" ? "Jika aktif, harga paket berlaku kelipatan (mis. beli 2 paket); jika mati, maksimal 1 paket per transaksi." : t === "nominal_produk" ? "Jika aktif, potongan dikali jumlah produk yang dibeli; jika mati, potongan hanya 1× per produk." : "Jika aktif, potongan dikali setiap kelipatan minimal belanja (wajib isi minimal belanja).";
+    if (mh) mh.textContent = isPT ? "Jika mati (disarankan), hanya memakai 1 tingkatan yang berlaku (tidak dobel antar tingkatan). Jika aktif, bonus tingkatan yang berlaku ikut kelipatan." : isP ? "Jika mati (disarankan), bonus diberikan maksimal 1× per transaksi." : isG ? "Jika mati (disarankan), hanya mengambil tingkatan tertinggi yang tercapai (1× per transaksi, tidak kelipatan). Jika aktif, bonus tingkatan tertinggi dikali kelipatan minimal qty/ml." : t === "bundle" ? "Jika aktif, harga paket berlaku kelipatan (mis. beli 2 paket); jika mati, maksimal 1 paket per transaksi." : t === "nominal_produk" ? "Jika aktif, potongan dikali jumlah produk yang dibeli; jika mati, potongan hanya 1× per produk." : "Jika aktif, potongan dikali setiap kelipatan minimal belanja (wajib isi minimal belanja).";
   }
 }
 function openPromoForm(id, duplicate = false) {
@@ -4035,7 +4035,7 @@ function openPromoForm(id, duplicate = false) {
     </div>
     <div id="pm-paket-tiers" style="display:none">
       <label style="margin-bottom:4px">Tingkatan BOGO multi-syarat + bonus</label>
-      <div style="font-size:12px; color:var(--mute); margin-bottom:8px">Setiap tingkatan punya syarat pembelian (dibayar) &amp; bonus terpisah. Saat transaksi, sistem memilih tingkatan tertinggi yang seluruh syaratnya terpenuhi di keranjang.</div>
+      <div style="font-size:12px; color:var(--mute); margin-bottom:8px">Susun berurutan dari Tingkat 1 ke atas. Jika hanya syarat Tingkat 1 terpenuhi maka bonus Tingkat 1 berlaku; jika pembelian naik dan syarat Tingkat 2 terpenuhi maka otomatis memakai bonus Tingkat 2 (tidak digabung), dan seterusnya.</div>
       <div id="pm-ptiers-list">${ptTiersHtml}</div>
       <button class="btn sm" data-ptadd="1" style="margin-bottom:16px">+ Tambah Tingkatan</button>
     </div>

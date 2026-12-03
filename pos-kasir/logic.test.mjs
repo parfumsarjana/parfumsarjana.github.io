@@ -530,7 +530,16 @@ test("evalPromoBonus and calcPromo support paket_gratis_bertingkat (paid syarat 
     ]
   };
 
-  // Cart qualifies for Tier 1 (30+2) and Tier 2 (40+2), NOT Tier 3 (no 50ml bottle) -> wins Tier 2!
+  // Cart with 45ml (30ml paid + 15ml bonus) satisfies Tier 1 completely (120k), whereas Tier 2 (40ml paid) would only have 5ml left (70k) -> Tier 1 wins!
+  const lines45 = [
+    { id: "bib_a", category: "Bibit Premium", price: 5000, qty: 45 },
+    { id: "bot_dior30", category: "Botol", price: 10000, qty: 2 },
+    { id: "bot_hermes30", category: "Botol", price: 15000, qty: 1 },
+    { id: "t10", category: "Tester", price: 15000, qty: 2 }
+  ];
+  assert.equal(calcPromo(bogoBertingkat, lines45, 290000), 120000);
+
+  // Cart qualifies for Tier 1 (30+2) and Tier 2 (40+2) completely -> wins Tier 2!
   const lines60 = [
     { id: "bib_a", category: "Bibit Premium", price: 5000, qty: 60 },
     { id: "bot_dior30", category: "Botol", price: 10000, qty: 2 },

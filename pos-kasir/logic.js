@@ -527,7 +527,7 @@ export function evalPromoBonus(p, lines = [], sub = 0, usedBonusMap = null) {
       if (ev) candidates.push({ idx, tier, condSum: ev.condSum, res: ev.result });
     });
     if (!candidates.length) return empty;
-    candidates.sort((a, b) => (b.condSum - a.condSum) || (b.res.discount - a.res.discount) || (b.idx - a.idx));
+    candidates.sort((a, b) => (b.res.discount - a.res.discount) || (b.idx - a.idx) || (b.condSum - a.condSum));
     const win = candidates[0];
     return { ...win.res, matchedTier: win.tier };
   }
