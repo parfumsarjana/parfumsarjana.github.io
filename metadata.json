@@ -1,0 +1,5 @@
+{
+  "name": "Parfum Sarjana",
+  "description": "Dari mahasiswa untuk mahasiswa. Parfum premium tahan lama dengan harga pelajar.",
+  "requestFramePermissions": ["camera", "geolocation"]
+}
