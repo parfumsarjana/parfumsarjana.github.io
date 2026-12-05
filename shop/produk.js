@@ -1,0 +1,872 @@
+import {
+  CART_STORAGE_KEY,
+  DEFAULT_STORE_SETTINGS,
+  STARTER_PRODUCTS,
+  esc,
+  formatCompactIdr,
+  formatSoldCount,
+  getStoredJson,
+  icon,
+  normalizeImageUrl,
+  renderBadgeHtml,
+  renderImg,
+  setStoredJson,
+  showToast,
+} from './config.js';
+import {
+  auth,
+  collection,
+  db,
+  doc,
+  handleFirestoreError,
+  limit,
+  onAuthStateChanged,
+  onSnapshot,
+  OperationType,
+  query,
+  testConnection,
+  where,
+} from './firebase.js';
+
+const urlParams = new URLSearchParams(window.location.search);
+const requestedId = (urlParams.get('id') || '').trim();
+const requestedSlug = (urlParams.get('slug') || '').trim();
+
+let products = [];
+let hasDbResponse = false;
+let storeSettings = { ...DEFAULT_STORE_SETTINGS };
+let product = null;
+let selectedVariantId = '';
+let detailQty = 1;
+let activeImgIdx = 0;
+let expandedDesc = false;
+let actionPopupMode = null; // 'cart' | 'buy' | null
+let showReviewsModal = false;
+
+let cartItems = Array.isArray(getStoredJson(CART_STORAGE_KEY, []))
+  ? getStoredJson(CART_STORAGE_KEY, [])
+  : [];
+
+const rootEl = document.getElementById('produk-root');
+const headerTitleEl = document.getElementById('pdp-header-title');
+const cartBadgeEl = document.getElementById('navbar-cart-badge');
+
+function saveCart() {
+  setStoredJson(CART_STORAGE_KEY, cartItems);
+  updateCartBadge();
+}
+
+function updateCartBadge() {
+  const totalCount = cartItems.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
+  if (totalCount > 0) {
+    cartBadgeEl.textContent = totalCount > 99 ? '99+' : String(totalCount);
+    cartBadgeEl.classList.remove('hidden');
+  } else {
+    cartBadgeEl.classList.add('hidden');
+  }
+}
+
+function getGlobalCardSettings() {
+  return {
+    badgeLabel:
+      storeSettings.badgeLabel !== undefined
+        ? String(storeSettings.badgeLabel).trim()
+        : 'Mall | ORI',
+    badgeColor: String(storeSettings.badgeColor || '#d0011b').trim() || '#d0011b',
+    promoLabel: String(storeSettings.promoLabel || '').trim(),
+    rating:
+      typeof storeSettings.storeRating === 'number' && storeSettings.storeRating > 0
+        ? storeSettings.storeRating
+        : 5.0,
+    shippingEstimate:
+      storeSettings.shippingEstimate !== undefined
+        ? String(storeSettings.shippingEstimate).trim()
+        : '1-3 Hari',
+    locationLabel:
+      storeSettings.locationLabel !== undefined
+        ? String(storeSettings.locationLabel).trim()
+        : 'Kartasura, Solo',
+  };
+}
+
+function getTier1Label(variant) {
+  const t1 = (variant.tier1Value || '').trim();
+  if (t1) return t1;
+  const trimmed = (variant.label || '').trim();
+  if (!trimmed) return 'Standar';
+  const parts = trimmed.split(/\s*(?:\/|\||·|,|\s-\s)\s*/);
+  return (parts[0] || trimmed).trim();
+}
+
+function getTier2Label(variant) {
+  const t2 = (variant.tier2Value || '').trim();
+  if (t2) return t2;
+  const parts = (variant.label || '').trim().split(/\s*(?:\/|\||·|,|\s-\s)\s*/);
+  return parts.length > 1 ? parts.slice(1).join(' / ').trim() : '';
+}
+
+function getProductImages(prod) {
+  if (!prod) return [];
+  const list = Array.isArray(prod.images)
+    ? prod.images.filter(Boolean).map(normalizeImageUrl)
+    : [];
+  if (list.length > 0) return list;
+  return prod.imageUrl ? [normalizeImageUrl(prod.imageUrl)] : [];
+}
+
+function clampQty(next, prod, variant) {
+  const minQty = Math.max(1, prod.minOrderQty || 1);
+  const stock = Math.max(0, variant?.stock ?? 0);
+  const cap =
+    prod.maxOrderQty && prod.maxOrderQty > 0
+      ? Math.min(stock, prod.maxOrderQty)
+      : stock;
+  if (cap < minQty) return minQty;
+  return Math.max(minQty, Math.min(cap, next));
+}
+
+function resolveRequestedProduct(sourceList) {
+  if (!Array.isArray(sourceList) || sourceList.length === 0) return null;
+  if (requestedId) {
+    return (
+      sourceList.find((p) => p.id === requestedId || p.slug === requestedId) || null
+    );
+  }
+  if (requestedSlug) {
+    return (
+      sourceList.find((p) => p.slug === requestedSlug || p.id === requestedSlug) || null
+    );
+  }
+  return sourceList[0] || null;
+}
+
+function syncSelectedVariant() {
+  if (!product) return;
+  const variants = product.variants || [];
+  const exists = variants.find((v) => v.id === selectedVariantId);
+  if (!exists) {
+    const firstAvailable = variants.find((v) => v.stock > 0) || variants[0];
+    selectedVariantId = firstAvailable?.id || '';
+  }
+  const activeVar = variants.find((v) => v.id === selectedVariantId) || variants[0];
+  detailQty = clampQty(detailQty || 1, product, activeVar);
+}
+
+function addToCart(prod, variant, quantity, buyNow) {
+  const key = `${prod.id}__${variant.id}`;
+  const minOrder = Math.max(1, prod.minOrderQty || 1);
+  const maxCap =
+    prod.maxOrderQty && prod.maxOrderQty > 0
+      ? Math.min(variant.stock, prod.maxOrderQty)
+      : variant.stock;
+  const itemOriginalPrice = Number(variant.originalPrice ?? prod.originalPrice ?? 0);
+  const imgUrl = normalizeImageUrl(
+    (Array.isArray(prod.images) && prod.images[0]) || prod.imageUrl,
+  );
+
+  const idx = cartItems.findIndex((i) => i.key === key);
+  if (idx >= 0) {
+    cartItems = cartItems.map((item, i) =>
+      i === idx
+        ? {
+            ...item,
+            sku: variant.sku || item.sku || '',
+            originalPrice: itemOriginalPrice,
+            stock: variant.stock,
+            quantity: Math.max(minOrder, Math.min(maxCap, item.quantity + quantity)),
+            selected: true,
+          }
+        : buyNow
+          ? { ...item, selected: false }
+          : item,
+    );
+  } else {
+    const base = buyNow ? cartItems.map((i) => ({ ...i, selected: false })) : cartItems;
+    cartItems = [
+      ...base,
+      {
+        key,
+        productId: prod.id,
+        title: prod.title,
+        imageUrl: imgUrl,
+        variantId: variant.id,
+        variantLabel: variant.label,
+        sku: variant.sku || '',
+        price: variant.price,
+        originalPrice: itemOriginalPrice,
+        weightGrams: variant.weightGrams,
+        stock: variant.stock,
+        quantity: Math.max(minOrder, Math.min(maxCap, quantity)),
+        selected: true,
+      },
+    ];
+  }
+
+  saveCart();
+  actionPopupMode = null;
+  if (buyNow) {
+    window.location.assign('../checkout/');
+  } else {
+    render();
+    showToast(`${prod.title} (${variant.label}) masuk ke keranjang.`);
+  }
+}
+
+function renderVariantSelectorsHtml(prod, variants, activeVariant, firstTierVariants, secondTierValues, hasTwoTiers, selectedTier1, selectedTier2) {
+  const minOrderQty = Math.max(1, prod.minOrderQty || 1);
+  const maxStock = Math.max(0, activeVariant?.stock ?? 0);
+  const maxOrderQty =
+    prod.maxOrderQty && prod.maxOrderQty > 0
+      ? Math.min(maxStock, prod.maxOrderQty)
+      : maxStock;
+  const outOfStock = maxStock <= 0 || maxStock < minOrderQty;
+
+  return `
+    ${hasTwoTiers ? `
+      <div>
+        <span class="label">${esc((prod.variantTier1Name || '').trim() || 'Ukuran')}</span>
+        <div style="display:flex;flex-wrap:wrap;gap:8px">
+          ${firstTierVariants.map((t) => {
+            const isSel = t.tierLabel.toLowerCase() === selectedTier1.toLowerCase();
+            const dis = t.totalStock <= 0;
+            return `<button type="button" data-tier1="${esc(t.tierLabel)}" class="variant-option-btn ${isSel ? 'selected' : ''}" ${dis ? 'disabled' : ''}>${esc(t.tierLabel)}</button>`;
+          }).join('')}
+        </div>
+      </div>
+      ${secondTierValues.length > 0 ? `
+        <div>
+          <span class="label">${esc((prod.variantTier2Name || '').trim() || 'Kualitas')}</span>
+          <div style="display:flex;flex-wrap:wrap;gap:8px">
+            ${secondTierValues.map((t2) => {
+              const combo = variants.find(
+                (v) =>
+                  getTier1Label(v).toLowerCase() === selectedTier1.toLowerCase() &&
+                  getTier2Label(v).toLowerCase() === t2.toLowerCase(),
+              );
+              const dis = !combo || combo.stock <= 0;
+              const isSel = selectedTier2.toLowerCase() === t2.toLowerCase();
+              return `<button type="button" data-tier2="${esc(t2)}" class="variant-option-btn ${isSel ? 'selected' : ''}" ${dis ? 'disabled' : ''}>${esc(t2)}</button>`;
+            }).join('')}
+          </div>
+        </div>` : ''}
+    ` : `
+      <div>
+        <span class="label">${esc((prod.variantTier1Name || '').trim() || 'Pilih Varian')}</span>
+        <div style="display:flex;flex-wrap:wrap;gap:8px">
+          ${variants.map((v) => {
+            const isSel = v.id === activeVariant?.id;
+            const dis = v.stock <= 0;
+            return `<button type="button" data-single-variant="${esc(v.id)}" class="variant-option-btn ${isSel ? 'selected' : ''}" ${dis ? 'disabled' : ''}>${esc(v.tier1Value || v.label)}</button>`;
+          }).join('')}
+        </div>
+      </div>`}
+
+    <div style="padding-top:12px;border-top:1px solid var(--hairline);display:flex;align-items:center;justify-content:space-between;gap:8px">
+      <div>
+        <span style="font-size:13px;font-weight:500;color:var(--ink)">Jumlah</span>
+        <span class="tabular-nums" style="font-size:11px;color:var(--muted);margin-left:8px">Stok: ${maxStock}${activeVariant?.sku ? ` · SKU: ${esc(activeVariant.sku)}` : ''}</span>
+        ${(minOrderQty > 1 || (prod.maxOrderQty && prod.maxOrderQty > 0)) ? `
+          <p class="tabular-nums" style="margin:2px 0 0;font-size:11px;color:var(--muted)">
+            Min. ${minOrderQty}${prod.maxOrderQty && prod.maxOrderQty > 0 ? ` · Maks. ${prod.maxOrderQty}` : ''}
+          </p>` : ''}
+      </div>
+      <div class="qty-stepper">
+        <button type="button" data-qty-minus aria-label="Kurangi jumlah" ${outOfStock || detailQty <= minOrderQty ? 'disabled' : ''}>${icon('minus', 14)}</button>
+        <span class="tabular-nums">${outOfStock ? 0 : detailQty}</span>
+        <button type="button" data-qty-plus aria-label="Tambah jumlah" ${outOfStock || detailQty >= maxOrderQty ? 'disabled' : ''}>${icon('plus', 14)}</button>
+      </div>
+    </div>
+  `;
+}
+
+function render() {
+  if (!hasDbResponse && !product) {
+    rootEl.innerHTML = `
+      <div class="card-box" style="margin:24px 16px;padding:48px 20px;text-align:center">
+        <p style="margin:0;font-size:14px;color:var(--muted)">Memuat data produk dari database...</p>
+      </div>`;
+    return;
+  }
+
+  if (!product) {
+    headerTitleEl.textContent = 'Produk Tidak Ditemukan';
+    document.title = 'Produk Tidak Ditemukan — Parfum Sarjana';
+    rootEl.innerHTML = `
+      <div class="card-box" style="margin:24px 16px;padding:48px 20px;text-align:center">
+        <div style="color:#cbd5e1;margin-bottom:10px">${icon('packageSearch', 36)}</div>
+        <h2 style="margin:0;font-size:16px;font-weight:600">Produk tidak ditemukan</h2>
+        <p style="margin:6px 0 0;font-size:13px;color:var(--muted)">Produk mungkin sudah tidak aktif atau tautan tidak valid.</p>
+        <a href="../" class="btn btn-black" style="margin-top:18px;padding:10px 20px">Kembali ke Katalog</a>
+      </div>`;
+    return;
+  }
+
+  headerTitleEl.textContent = product.title || 'Info Produk';
+  document.title = `${product.title} — Parfum Sarjana`;
+
+  const cfg = getGlobalCardSettings();
+  const images = getProductImages(product);
+  if (activeImgIdx >= images.length) activeImgIdx = 0;
+  const currentImg = images[activeImgIdx] || images[0] || '';
+  const variants = product.variants || [];
+  const activeVariant = variants.find((v) => v.id === selectedVariantId) || variants[0];
+
+  const groupedTier1 = new Map();
+  for (const v of variants) {
+    const t1 = getTier1Label(v);
+    const k = t1.toLowerCase();
+    if (!groupedTier1.has(k)) {
+      groupedTier1.set(k, {
+        tierLabel: t1,
+        minPrice: v.price,
+        totalStock: Math.max(0, v.stock),
+        firstVariant: v,
+      });
+    } else {
+      const g = groupedTier1.get(k);
+      g.minPrice = Math.min(g.minPrice, v.price);
+      g.totalStock += Math.max(0, v.stock);
+      if (g.firstVariant.stock <= 0 && v.stock > 0) g.firstVariant = v;
+    }
+  }
+  const firstTierVariants = Array.from(groupedTier1.values());
+
+  const tier2Map = new Map();
+  for (const v of variants) {
+    const t2 = getTier2Label(v);
+    if (t2 && !tier2Map.has(t2.toLowerCase())) tier2Map.set(t2.toLowerCase(), t2);
+  }
+  const secondTierValues = Array.from(tier2Map.values());
+  const hasTwoTiers =
+    secondTierValues.length > 0 || Boolean((product.variantTier2Name || '').trim());
+
+  const selectedTier1 = activeVariant ? getTier1Label(activeVariant) : '';
+  const selectedTier2 = activeVariant ? getTier2Label(activeVariant) : '';
+  const maxStock = Math.max(0, activeVariant?.stock ?? 0);
+  const minOrderQty = Math.max(1, product.minOrderQty || 1);
+  const outOfStock = maxStock <= 0 || maxStock < minOrderQty;
+  const productOutOfStock = (product.totalStock || 0) <= 0;
+  const activePrice = activeVariant?.price ?? product.minPrice;
+
+  const cheapestVariant = variants.find((v) => v.price === product.minPrice) || variants[0];
+  const headerOriginalPrice = Number(cheapestVariant?.originalPrice ?? product.originalPrice ?? 0);
+  const activeOriginalPrice = Number(activeVariant?.originalPrice ?? product.originalPrice ?? 0);
+  const hasActiveDiscount = activeOriginalPrice > activePrice;
+
+  const hasVouchers = Boolean((storeSettings.publicVouchers || []).some((v) => v.active));
+  const reviews = storeSettings.reviews || [];
+  const storeAvgRating =
+    typeof storeSettings.storeRating === 'number' && storeSettings.storeRating > 0
+      ? storeSettings.storeRating
+      : reviews.length > 0
+        ? reviews.reduce((s, r) => s + Number(r.rating || 5), 0) / reviews.length
+        : 5.0;
+  const productCats =
+    Array.isArray(product.categories) && product.categories.length > 0
+      ? product.categories
+      : [product.category];
+  const activeProductsCount = products.filter((p) => p.active !== false).length || STARTER_PRODUCTS.length;
+
+  rootEl.innerHTML = `
+    <div class="pdp-grid">
+      <div class="pdp-media-col">
+        <div class="pdp-gallery">
+          <div class="img-wrap">${renderImg(currentImg, product.title)}</div>
+
+          ${images.length > 1 ? `
+            <button type="button" id="pdp-prev-img" class="pdp-arrow prev" aria-label="Foto sebelumnya">${icon('chevronLeft', 16)}</button>
+            <button type="button" id="pdp-next-img" class="pdp-arrow next" aria-label="Foto berikutnya">${icon('chevronRight', 16)}</button>
+            <div class="pdp-dots">
+              ${images.map((_, idx) => `<button type="button" data-img-idx="${idx}" class="pdp-dot ${idx === activeImgIdx ? 'active' : ''}" aria-label="Lihat foto ${idx + 1}"></button>`).join('')}
+            </div>` : ''}
+
+          <span class="pdp-counter tabular-nums">${activeImgIdx + 1}/${Math.max(1, images.length)}</span>
+        </div>
+
+        ${images.length > 1 ? `
+          <div class="pdp-thumbs">
+            ${images.map((imgUrl, idx) => `
+              <button type="button" data-img-idx="${idx}" class="pdp-thumb-btn ${idx === activeImgIdx ? 'active' : ''}" aria-label="Pilih foto ${idx + 1}">
+                <div class="img-wrap">${renderImg(imgUrl, `${product.title} ${idx + 1}`)}</div>
+              </button>`).join('')}
+          </div>` : ''}
+      </div>
+
+      <div class="pdp-info-col">
+        <section class="pdp-block">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+            <div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;min-width:0">
+              <span class="tabular-nums" style="color:var(--accent-orange);font-size:24px;font-weight:700;line-height:1">${formatCompactIdr(activePrice)}</span>
+              ${hasActiveDiscount
+                ? `<span class="price-strike tabular-nums" style="font-size:13px">${formatCompactIdr(activeOriginalPrice)}</span>`
+                : headerOriginalPrice > product.minPrice
+                  ? `<span class="price-strike tabular-nums" style="font-size:13px">${formatCompactIdr(headerOriginalPrice)}</span>`
+                  : ''}
+              ${(hasVouchers || headerOriginalPrice > product.minPrice) ? `<span style="display:inline-flex;align-items:center;gap:4px;color:var(--accent-orange);font-size:12px;font-weight:500">${icon('ticket', 14)}<span>Dengan Voucher</span></span>` : ''}
+            </div>
+            <span class="tabular-nums" style="font-size:12px;color:#475569;flex-shrink:0">${formatSoldCount(product.soldCount)} Terjual</span>
+          </div>
+
+          ${cfg.promoLabel ? `<div class="promo-tag" style="margin-top:8px;font-size:11px;padding:3px 8px">${icon('thumbsUp', 12)}<span>${esc(cfg.promoLabel)}</span></div>` : ''}
+
+          <h2 style="margin:10px 0 0;font-size:17px;font-weight:600;color:var(--ink);line-height:1.38">
+            ${cfg.badgeLabel ? renderBadgeHtml(cfg.badgeLabel, cfg.badgeColor) : ''}
+            <span style="vertical-align:middle">${esc(product.title)}</span>
+          </h2>
+        </section>
+
+        ${firstTierVariants.length > 0 ? `
+          <section class="pdp-block pdp-mobile-quick-variants">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
+              <span style="font-size:12px;font-weight:500;color:#334155">${firstTierVariants.length} Varian ${product.variantTier1Name ? `(${esc(product.variantTier1Name)})` : 'Tersedia'}</span>
+              <span style="font-size:11px;color:var(--muted-light)">Geser kiri/kanan</span>
+            </div>
+            <div class="variant-scroll">
+              ${firstTierVariants.map((t) => {
+                const isSelected = t.tierLabel.toLowerCase() === selectedTier1.toLowerCase();
+                return `
+                  <button type="button" class="variant-pill-card ${isSelected ? 'selected' : ''}" data-quick-variant="${esc(t.firstVariant.id)}" ${t.totalStock <= 0 ? 'disabled' : ''}>
+                    <div style="width:36px;height:36px;border-radius:4px;overflow:hidden;border:1px solid var(--hairline);flex-shrink:0">
+                      <div class="img-wrap">${renderImg(images[0] || product.imageUrl, t.tierLabel)}</div>
+                    </div>
+                    <div style="min-width:0">
+                      <div style="font-size:12px;font-weight:500;color:var(--ink);white-space:nowrap">${esc(t.tierLabel)}</div>
+                      <div class="tabular-nums" style="font-size:11px;font-weight:600;color:var(--accent-orange);white-space:nowrap">${formatCompactIdr(t.minPrice)}</div>
+                    </div>
+                  </button>`;
+              }).join('')}
+            </div>
+          </section>` : ''}
+
+        <section class="pdp-block pdp-desktop-purchase">
+          ${renderVariantSelectorsHtml(product, variants, activeVariant, firstTierVariants, secondTierValues, hasTwoTiers, selectedTier1, selectedTier2)}
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;padding-top:4px">
+            <button type="button" id="pdp-desktop-cart" class="btn btn-outline" style="padding:12px;font-size:13px" ${outOfStock ? 'disabled' : ''}>
+              ${icon('cart', 16)}<span>Tambah Keranjang</span>
+            </button>
+            <button type="button" id="pdp-desktop-buy" class="btn btn-black" style="padding:12px;font-size:13px" ${outOfStock ? 'disabled' : ''}>
+              <span>${hasVouchers || hasActiveDiscount ? 'Beli Dengan Voucher' : 'Beli Sekarang'}</span>
+            </button>
+          </div>
+        </section>
+
+        <section class="pdp-block" style="padding-top:2px;padding-bottom:2px">
+          <div style="padding:12px 0;border-bottom:1px solid var(--hairline);display:flex;align-items:center;gap:10px;font-size:13px">
+            <span style="color:var(--accent-teal);display:inline-flex">${icon('truck', 16)}</span>
+            <span style="color:var(--accent-teal-dark);font-weight:500">${esc(cfg.shippingEstimate || '1-3 Hari')}</span>
+            ${cfg.locationLabel ? `<span style="color:var(--muted)">· Dikirim dari ${esc(cfg.locationLabel)}</span>` : ''}
+          </div>
+          <div style="padding:12px 0;display:flex;align-items:center;gap:10px;font-size:13px;color:#334155">
+            <span style="color:var(--accent-red);display:inline-flex">${icon('shieldCheck', 16)}</span>
+            <span>100% Original · Garansi Kualitas Parfum Sarjana</span>
+          </div>
+        </section>
+
+        <button type="button" id="pdp-open-reviews" class="pdp-block" style="width:100%;display:flex;align-items:center;justify-content:space-between;cursor:pointer;text-align:left">
+          <div style="display:flex;align-items:center;gap:6px">
+            <span class="tabular-nums" style="font-size:14px;font-weight:600;color:var(--ink)">${storeAvgRating.toFixed(1)}</span>
+            <span style="color:var(--amber);display:inline-flex">${icon('star', 16, 'fill="#f59e0b"')}</span>
+            <span style="font-size:14px;font-weight:500;color:var(--ink)">Penilaian Toko</span>
+            <span class="tabular-nums" style="font-size:12px;color:var(--muted)">(${reviews.length} ulasan)</span>
+          </div>
+          <span style="display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:500;color:var(--muted)">
+            <span>Lihat Semua</span>${icon('chevronRight', 16)}
+          </span>
+        </button>
+
+        <section class="pdp-block">
+          <div style="display:flex;align-items:center;gap:12px">
+            <div style="position:relative;width:48px;height:48px;border-radius:999px;background:#000;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;border:1px solid var(--border);flex-shrink:0">
+              ${storeSettings.storeAvatarUrl
+                ? `<div class="img-wrap" style="border-radius:999px">${renderImg(storeSettings.storeAvatarUrl, storeSettings.storeName || 'Parfum Sarjana')}</div>`
+                : '<span>PS</span>'}
+              ${cfg.badgeLabel ? `<span style="position:absolute;bottom:-4px;background:${esc(cfg.badgeColor)};color:#fff;font-size:8px;font-weight:700;padding:1px 4px;border-radius:2px;white-space:nowrap;line-height:1.1">${esc(cfg.badgeLabel)}</span>` : ''}
+            </div>
+            <div style="min-width:0">
+              <p style="margin:0;font-size:14px;font-weight:600;color:var(--ink)">${esc(storeSettings.storeName || 'Parfum Sarjana Official')}</p>
+              <p style="margin:4px 0 0;font-size:11px;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:4px;padding:2px 6px;display:inline-block">Toko Resmi · di ${esc(productCats.join(', '))}</p>
+            </div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);padding-top:12px;margin-top:12px;border-top:1px solid var(--hairline);text-align:center">
+            <div>
+              <p class="tabular-nums" style="margin:0;font-size:14px;font-weight:600">${storeAvgRating.toFixed(1)}</p>
+              <p style="margin:0;font-size:11px;color:var(--muted)">Penilaian</p>
+            </div>
+            <div style="border-left:1px solid var(--hairline);border-right:1px solid var(--hairline)">
+              <p class="tabular-nums" style="margin:0;font-size:14px;font-weight:600">${activeProductsCount}</p>
+              <p style="margin:0;font-size:11px;color:var(--muted)">Produk</p>
+            </div>
+            <div>
+              <p class="tabular-nums" style="margin:0;font-size:14px;font-weight:600">100%</p>
+              <p style="margin:0;font-size:11px;color:var(--muted)">Respon Cepat</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="pdp-block">
+          <h3 style="margin:0 0 10px;font-size:14px;font-weight:600">Deskripsi</h3>
+          ${(product.notesTop || product.notesMiddle || product.notesBase) ? `
+            <div style="font-size:12px;color:#475569;background:var(--bg-soft);border:1px solid var(--hairline);border-radius:8px;padding:10px;margin-bottom:10px;display:flex;flex-direction:column;gap:4px">
+              ${product.notesTop ? `<p style="margin:0"><strong>Top:</strong> ${esc(product.notesTop)}</p>` : ''}
+              ${product.notesMiddle ? `<p style="margin:0"><strong>Middle:</strong> ${esc(product.notesMiddle)}</p>` : ''}
+              ${product.notesBase ? `<p style="margin:0"><strong>Base:</strong> ${esc(product.notesBase)}</p>` : ''}
+            </div>` : ''}
+
+          <p style="margin:0;font-size:13px;color:#334155;line-height:1.6;white-space:pre-line;${expandedDesc ? '' : 'display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden'}">${esc(product.description || '')}</p>
+          ${(product.description || '').length > 110 ? `
+            <button type="button" id="pdp-toggle-desc" style="width:100%;margin-top:10px;padding-top:8px;border:0;border-top:1px solid var(--hairline);background:transparent;display:flex;align-items:center;justify-content:center;gap:4px;font-size:12px;font-weight:500;color:#475569;cursor:pointer">
+              <span>${expandedDesc ? 'Tutup' : 'Selengkapnya'}</span>
+              ${icon(expandedDesc ? 'chevronUp' : 'chevronDown', 14)}
+            </button>` : ''}
+        </section>
+      </div>
+    </div>
+
+    <div class="pdp-bottom-bar">
+      <button type="button" id="pdp-open-cart-popup" class="btn-cart-bar" ${productOutOfStock ? 'disabled' : ''}>
+        ${icon('cart', 16)}<span>Tambah Keranjang</span>
+      </button>
+      <button type="button" id="pdp-open-buy-popup" class="btn-buy-bar" ${productOutOfStock ? 'disabled' : ''}>
+        <span style="font-size:11px;font-weight:500">${hasVouchers || headerOriginalPrice > product.minPrice ? 'Beli Dengan Voucher' : 'Beli Sekarang'}</span>
+        <span class="tabular-nums" style="font-size:14px;font-weight:700;margin-top:2px">${formatCompactIdr(product.minPrice)}</span>
+      </button>
+    </div>
+
+    ${actionPopupMode ? `
+      <div id="pdp-action-backdrop" class="overlay z60">
+        <div class="sheet" id="pdp-action-sheet">
+          <div style="padding:16px;display:flex;gap:14px;align-items:flex-start;position:relative">
+            <div style="width:92px;height:92px;border-radius:8px;overflow:hidden;border:1px solid var(--border);flex-shrink:0">
+              <div class="img-wrap">${renderImg(images[0] || product.imageUrl, product.title)}</div>
+            </div>
+            <div style="flex:1;min-width:0;padding-top:8px;padding-right:28px">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                <span class="tabular-nums" style="color:var(--accent-orange);font-size:20px;font-weight:700;line-height:1">${formatCompactIdr(activePrice)}</span>
+                ${hasActiveDiscount ? `<span class="price-strike tabular-nums" style="font-size:12px">${formatCompactIdr(activeOriginalPrice)}</span>` : ''}
+                ${(hasVouchers || hasActiveDiscount) ? `<span style="color:var(--accent-orange);display:inline-flex">${icon('ticket', 16)}</span>` : ''}
+              </div>
+              <p class="tabular-nums" style="margin:6px 0 0;font-size:12px;color:var(--muted)">Stok: ${maxStock}${activeVariant?.sku ? ` · SKU: ${esc(activeVariant.sku)}` : ''}</p>
+            </div>
+            <button type="button" id="pdp-action-close" class="btn-icon" style="position:absolute;top:12px;right:12px" aria-label="Tutup popup varian">${icon('x', 18)}</button>
+          </div>
+
+          <div style="padding:0 16px 12px;display:flex;align-items:center;justify-content:space-between;font-size:12px;border-bottom:1px solid var(--hairline)">
+            <span style="display:inline-flex;align-items:center;gap:6px;color:var(--accent-teal-dark);font-weight:500">${icon('truck', 15)}<span>${esc(cfg.shippingEstimate || '1-3 Hari')}</span></span>
+            <span class="tabular-nums" style="color:var(--muted-light);font-size:11px">${activeVariant?.weightGrams ?? 150}g</span>
+          </div>
+
+          <div class="sheet-body" style="display:flex;flex-direction:column;gap:16px">
+            ${renderVariantSelectorsHtml(product, variants, activeVariant, firstTierVariants, secondTierValues, hasTwoTiers, selectedTier1, selectedTier2)}
+          </div>
+
+          <div style="padding:12px;border-top:1px solid var(--hairline);background:#fff">
+            <button type="button" id="pdp-confirm-action" class="btn btn-black" style="width:100%;padding:12px;font-size:14px" ${outOfStock ? 'disabled' : ''}>
+              ${maxStock < minOrderQty
+                ? `Stok kurang dari min. pembelian (${minOrderQty})`
+                : actionPopupMode === 'cart'
+                  ? 'Masukkan Keranjang'
+                  : 'Beli Sekarang'}
+            </button>
+          </div>
+        </div>
+      </div>` : ''}
+
+    ${showReviewsModal ? `
+      <div id="pdp-reviews-backdrop" class="overlay z60">
+        <div class="sheet" id="pdp-reviews-sheet">
+          <div class="sheet-header">
+            <div style="display:flex;align-items:center;gap:8px">
+              <span class="tabular-nums" style="font-size:16px;font-weight:700">${storeAvgRating.toFixed(1)}</span>
+              <span style="color:var(--amber);display:inline-flex">${icon('star', 16, 'fill="#f59e0b"')}</span>
+              <h3 style="margin:0;font-size:14px;font-weight:600">Penilaian Toko (${reviews.length})</h3>
+            </div>
+            <button type="button" id="pdp-reviews-close" class="btn-icon" aria-label="Tutup ulasan">${icon('x', 18)}</button>
+          </div>
+          <div class="sheet-body">
+            ${reviews.length === 0
+              ? '<p style="font-size:14px;color:var(--muted);text-align:center;padding:36px 0">Belum ada ulasan toko yang ditampilkan.</p>'
+              : reviews.map((rev, idx) => `
+                <div style="padding:12px 0;${idx > 0 ? 'border-top:1px solid var(--hairline)' : ''}">
+                  <div style="display:flex;justify-content:space-between;gap:8px">
+                    <span style="font-size:12px;font-weight:600">${esc(rev.reviewerName)}</span>
+                    <span style="font-size:11px;color:var(--muted-light)">${esc(rev.dateLabel)}</span>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:2px;margin:4px 0">
+                    ${Array.from({ length: 5 }).map((_, sIdx) => `<span style="color:${sIdx < Math.round(rev.rating) ? 'var(--amber)' : '#e2e8f0'};display:inline-flex">${icon('star', 12, sIdx < Math.round(rev.rating) ? 'fill="#f59e0b"' : '')}</span>`).join('')}
+                    ${rev.variantNote ? `<span style="font-size:11px;color:var(--muted-light);margin-left:8px">Varian: ${esc(rev.variantNote)}</span>` : ''}
+                  </div>
+                  <p style="margin:0;font-size:13px;color:#334155;line-height:1.5">${esc(rev.comment)}</p>
+                </div>`).join('')}
+          </div>
+        </div>
+      </div>` : ''}
+  `;
+
+  bindEvents(images, variants, activeVariant, selectedTier1, selectedTier2, outOfStock);
+}
+
+function bindEvents(images, variants, activeVariant, selectedTier1, selectedTier2, outOfStock) {
+  const minOrderQty = Math.max(1, product.minOrderQty || 1);
+
+  const prevImg = rootEl.querySelector('#pdp-prev-img');
+  const nextImg = rootEl.querySelector('#pdp-next-img');
+  if (prevImg) {
+    prevImg.onclick = () => {
+      activeImgIdx = activeImgIdx === 0 ? images.length - 1 : activeImgIdx - 1;
+      render();
+    };
+  }
+  if (nextImg) {
+    nextImg.onclick = () => {
+      activeImgIdx = activeImgIdx === images.length - 1 ? 0 : activeImgIdx + 1;
+      render();
+    };
+  }
+  rootEl.querySelectorAll('[data-img-idx]').forEach((dot) => {
+    dot.onclick = () => {
+      activeImgIdx = Number(dot.getAttribute('data-img-idx')) || 0;
+      render();
+    };
+  });
+
+  rootEl.querySelectorAll('[data-quick-variant]').forEach((btn) => {
+    btn.onclick = () => {
+      selectedVariantId = btn.getAttribute('data-quick-variant') || selectedVariantId;
+      const v = variants.find((item) => item.id === selectedVariantId) || activeVariant;
+      detailQty = clampQty(minOrderQty, product, v);
+      actionPopupMode = 'cart';
+      render();
+    };
+  });
+
+  const toggleDesc = rootEl.querySelector('#pdp-toggle-desc');
+  if (toggleDesc) {
+    toggleDesc.onclick = () => {
+      expandedDesc = !expandedDesc;
+      render();
+    };
+  }
+
+  const reviewsBtn = rootEl.querySelector('#pdp-open-reviews');
+  if (reviewsBtn) {
+    reviewsBtn.onclick = () => {
+      showReviewsModal = true;
+      render();
+    };
+  }
+
+  rootEl.querySelectorAll('[data-tier1]').forEach((btn) => {
+    btn.onclick = () => {
+      const t1Label = btn.getAttribute('data-tier1');
+      const chosen =
+        variants.find(
+          (v) =>
+            getTier1Label(v).toLowerCase() === t1Label.toLowerCase() &&
+            getTier2Label(v).toLowerCase() === selectedTier2.toLowerCase() &&
+            v.stock > 0,
+        ) ||
+        variants.find(
+          (v) => getTier1Label(v).toLowerCase() === t1Label.toLowerCase() && v.stock > 0,
+        ) ||
+        variants.find((v) => getTier1Label(v).toLowerCase() === t1Label.toLowerCase());
+      if (chosen) {
+        selectedVariantId = chosen.id;
+        detailQty = clampQty(minOrderQty, product, chosen);
+        render();
+      }
+    };
+  });
+
+  rootEl.querySelectorAll('[data-tier2]').forEach((btn) => {
+    btn.onclick = () => {
+      const t2Label = btn.getAttribute('data-tier2');
+      const combo = variants.find(
+        (v) =>
+          getTier1Label(v).toLowerCase() === selectedTier1.toLowerCase() &&
+          getTier2Label(v).toLowerCase() === t2Label.toLowerCase(),
+      );
+      if (combo && combo.stock > 0) {
+        selectedVariantId = combo.id;
+        detailQty = clampQty(minOrderQty, product, combo);
+        render();
+      }
+    };
+  });
+
+  rootEl.querySelectorAll('[data-single-variant]').forEach((btn) => {
+    btn.onclick = () => {
+      const vid = btn.getAttribute('data-single-variant');
+      const chosen = variants.find((v) => v.id === vid);
+      if (chosen) {
+        selectedVariantId = chosen.id;
+        detailQty = clampQty(minOrderQty, product, chosen);
+        render();
+      }
+    };
+  });
+
+  rootEl.querySelectorAll('[data-qty-minus]').forEach((btn) => {
+    btn.onclick = () => {
+      detailQty = clampQty(detailQty - 1, product, activeVariant);
+      render();
+    };
+  });
+
+  rootEl.querySelectorAll('[data-qty-plus]').forEach((btn) => {
+    btn.onclick = () => {
+      detailQty = clampQty(detailQty + 1, product, activeVariant);
+      render();
+    };
+  });
+
+  const desktopCartBtn = rootEl.querySelector('#pdp-desktop-cart');
+  if (desktopCartBtn) {
+    desktopCartBtn.onclick = () => {
+      if (!activeVariant || outOfStock) return;
+      addToCart(product, activeVariant, clampQty(detailQty, product, activeVariant), false);
+    };
+  }
+
+  const desktopBuyBtn = rootEl.querySelector('#pdp-desktop-buy');
+  if (desktopBuyBtn) {
+    desktopBuyBtn.onclick = () => {
+      if (!activeVariant || outOfStock) return;
+      addToCart(product, activeVariant, clampQty(detailQty, product, activeVariant), true);
+    };
+  }
+
+  const openPopup = (mode) => {
+    if (!activeVariant || activeVariant.stock <= 0) {
+      const avail = variants.find((v) => v.stock > 0) || variants[0];
+      if (avail) selectedVariantId = avail.id;
+    }
+    const target = variants.find((v) => v.id === selectedVariantId) || variants[0];
+    detailQty = clampQty(minOrderQty, product, target);
+    actionPopupMode = mode;
+    render();
+  };
+
+  const mobileCartBtn = rootEl.querySelector('#pdp-open-cart-popup');
+  const mobileBuyBtn = rootEl.querySelector('#pdp-open-buy-popup');
+  if (mobileCartBtn) mobileCartBtn.onclick = () => openPopup('cart');
+  if (mobileBuyBtn) mobileBuyBtn.onclick = () => openPopup('buy');
+
+  if (actionPopupMode) {
+    const backdrop = rootEl.querySelector('#pdp-action-backdrop');
+    backdrop.onclick = (e) => {
+      if (e.target === backdrop) {
+        actionPopupMode = null;
+        render();
+      }
+    };
+    rootEl.querySelector('#pdp-action-close').onclick = () => {
+      actionPopupMode = null;
+      render();
+    };
+    rootEl.querySelector('#pdp-confirm-action').onclick = () => {
+      if (!activeVariant || outOfStock) return;
+      addToCart(
+        product,
+        activeVariant,
+        clampQty(detailQty, product, activeVariant),
+        actionPopupMode === 'buy',
+      );
+    };
+  }
+
+  if (showReviewsModal) {
+    const revBack = rootEl.querySelector('#pdp-reviews-backdrop');
+    revBack.onclick = (e) => {
+      if (e.target === revBack) {
+        showReviewsModal = false;
+        render();
+      }
+    };
+    rootEl.querySelector('#pdp-reviews-close').onclick = () => {
+      showReviewsModal = false;
+      render();
+    };
+  }
+}
+
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if (showReviewsModal) {
+      showReviewsModal = false;
+      render();
+    } else if (actionPopupMode) {
+      actionPopupMode = null;
+      render();
+    }
+  }
+});
+
+window.addEventListener('pageshow', () => {
+  const latest = getStoredJson(CART_STORAGE_KEY, []);
+  cartItems = Array.isArray(latest) ? latest : [];
+  updateCartBadge();
+});
+window.addEventListener('storage', (e) => {
+  if (e.key === CART_STORAGE_KEY) {
+    const latest = getStoredJson(CART_STORAGE_KEY, []);
+    cartItems = Array.isArray(latest) ? latest : [];
+    updateCartBadge();
+  }
+});
+
+// Boot Firebase listeners
+updateCartBadge();
+render();
+testConnection();
+
+let unsubProducts = null;
+let unsubSettings = null;
+
+onAuthStateChanged(auth, () => {
+  if (unsubProducts) unsubProducts();
+  if (unsubSettings) unsubSettings();
+
+  const productsQuery = query(
+    collection(db, 'products'),
+    where('active', '==', true),
+    limit(200),
+  );
+  unsubProducts = onSnapshot(
+    productsQuery,
+    (snap) => {
+      hasDbResponse = true;
+      const list = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
+      if (list.length > 0) {
+        products = list;
+        product = resolveRequestedProduct(products);
+      } else {
+        products = [...STARTER_PRODUCTS];
+        product = resolveRequestedProduct(products);
+      }
+      syncSelectedVariant();
+      render();
+    },
+    (err) => {
+      hasDbResponse = true;
+      if (products.length === 0) {
+        products = [...STARTER_PRODUCTS];
+        product = resolveRequestedProduct(products);
+        syncSelectedVariant();
+        render();
+      }
+      handleFirestoreError(err, OperationType.LIST, 'products');
+    },
+  );
+
+  unsubSettings = onSnapshot(
+    doc(db, 'storeSettings', 'main'),
+    (snap) => {
+      if (snap.exists()) {
+        storeSettings = { ...DEFAULT_STORE_SETTINGS, ...snap.data() };
+        render();
+      }
+    },
+    () => {},
+  );
+});

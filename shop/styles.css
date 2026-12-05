@@ -789,29 +789,30 @@ img {
   flex: 1;
 }
 
-/* Product Detail Full Modal */
-.pdp-shell {
+/* Product Detail Standalone Page (/shop/produk/) */
+.pdp-page-main {
+  max-width: 1040px;
   width: 100%;
-  height: 100%;
-  max-width: 576px;
-  background: var(--bg-muted);
+  margin: 0 auto;
+  padding: 0 0 84px;
+  flex: 1;
+}
+
+.pdp-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0;
+}
+
+.pdp-media-col {
+  min-width: 0;
+}
+
+.pdp-info-col {
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
-  box-shadow: var(--shadow-2xl);
-}
-
-@media (min-width: 640px) {
-  .pdp-shell {
-    height: 92vh;
-    border-radius: 16px;
-  }
-}
-
-.pdp-scroll {
-  flex: 1;
-  overflow-y: auto;
-  padding-bottom: 16px;
+  gap: 8px;
 }
 
 .pdp-gallery {
@@ -820,41 +821,43 @@ img {
   width: 100%;
   background: #ffffff;
   overflow: hidden;
+  border-bottom: 1px solid var(--hairline);
 }
 
-.pdp-nav-circle {
-  position: absolute;
-  top: 12px;
-  width: 36px;
-  height: 36px;
-  border-radius: 999px;
-  border: 0;
-  background: rgba(0, 0, 0, 0.36);
-  backdrop-filter: blur(4px);
-  color: #ffffff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+.pdp-thumbs {
+  display: none;
+  gap: 8px;
+  margin-top: 10px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.pdp-thumb-btn {
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 2px solid var(--border);
+  background: #ffffff;
   cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.15s ease;
 }
 
-.pdp-nav-circle.left {
-  left: 12px;
-}
-
-.pdp-nav-circle.right {
-  right: 12px;
+.pdp-thumb-btn.active {
+  border-color: #000000;
 }
 
 .pdp-arrow {
   position: absolute;
   top: 50%;
   transform: translateY(-50%);
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   border-radius: 999px;
   border: 0;
-  background: rgba(0, 0, 0, 0.32);
+  background: rgba(0, 0, 0, 0.36);
   color: #ffffff;
   display: flex;
   align-items: center;
@@ -901,7 +904,7 @@ img {
   right: 12px;
   padding: 2px 10px;
   border-radius: 999px;
-  background: rgba(0, 0, 0, 0.45);
+  background: rgba(0, 0, 0, 0.5);
   color: #ffffff;
   font-size: 11px;
   font-weight: 500;
@@ -910,11 +913,8 @@ img {
 .pdp-block {
   background: #ffffff;
   padding: 14px 16px;
-  margin-top: 8px;
-}
-
-.pdp-block:first-of-type {
-  margin-top: 0;
+  border-top: 1px solid var(--hairline);
+  border-bottom: 1px solid var(--hairline);
 }
 
 .variant-scroll {
@@ -935,10 +935,16 @@ img {
   background: #f8fafc;
   cursor: pointer;
   text-align: left;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
 .variant-pill-card:hover:not(:disabled) {
   border-color: #94a3b8;
+}
+
+.variant-pill-card.selected {
+  border-color: #000000;
+  background: #f1f5f9;
 }
 
 .variant-pill-card:disabled {
@@ -947,7 +953,7 @@ img {
 }
 
 .variant-option-btn {
-  padding: 6px 12px;
+  padding: 7px 13px;
   border-radius: 6px;
   font-size: 12px;
   font-weight: 500;
@@ -1008,18 +1014,31 @@ img {
   background: #f8fafc;
 }
 
+.pdp-desktop-purchase {
+  display: none;
+}
+
 .pdp-bottom-bar {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 30;
   background: #ffffff;
   border-top: 1px solid var(--border);
   display: grid;
   grid-template-columns: 1fr 1fr;
-  flex-shrink: 0;
 }
 
 .pdp-bottom-bar button {
   border: 0;
   cursor: pointer;
   padding: 10px 12px;
+}
+
+.pdp-bottom-bar button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .pdp-bottom-bar .btn-cart-bar {
@@ -1042,15 +1061,49 @@ img {
   justify-content: center;
 }
 
-/* Cart Drawer */
-.cart-shell {
+@media (min-width: 768px) {
+  .pdp-page-main {
+    padding: 20px 20px 48px;
+  }
+  .pdp-grid {
+    grid-template-columns: minmax(0, 420px) minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+  }
+  .pdp-media-col {
+    position: sticky;
+    top: 76px;
+  }
+  .pdp-gallery {
+    border-radius: 12px;
+    border: 1px solid var(--border);
+  }
+  .pdp-thumbs {
+    display: flex;
+  }
+  .pdp-block {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px 18px;
+  }
+  .pdp-desktop-purchase {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .pdp-mobile-quick-variants,
+  .pdp-bottom-bar {
+    display: none;
+  }
+}
+
+/* Cart Standalone Page (/shop/keranjang/) */
+.cart-page-main {
+  max-width: 720px;
   width: 100%;
-  max-width: 672px;
-  height: 100%;
-  background: var(--bg-muted);
-  display: flex;
-  flex-direction: column;
-  box-shadow: var(--shadow-2xl);
+  margin: 0 auto;
+  padding: 12px 0 132px;
+  flex: 1;
 }
 
 .cart-item-row {
@@ -1059,9 +1112,34 @@ img {
   display: flex;
   align-items: center;
   gap: 12px;
-  border-top: 1px solid var(--hairline);
-  border-bottom: 1px solid var(--hairline);
-  margin-bottom: 8px;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 10px;
+}
+
+@media (min-width: 640px) {
+  .cart-page-main {
+    padding: 16px 16px 136px;
+  }
+  .cart-item-row {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+  }
+}
+
+.cart-sticky-footer {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 30;
+  background: #ffffff;
+  border-top: 1px solid var(--border);
+}
+
+.cart-sticky-footer-inner {
+  max-width: 720px;
+  margin: 0 auto;
 }
 
 /* Checkout & Tracking Pages */

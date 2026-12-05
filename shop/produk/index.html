@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Info Produk — Parfum Sarjana</title>
+    <meta
+      name="description"
+      content="Detail lengkap aroma, varian ukuran, harga, stok, dan ulasan produk Parfum Sarjana."
+    />
+    <meta property="og:title" content="Info Produk — Parfum Sarjana" />
+    <meta
+      property="og:description"
+      content="Detail lengkap aroma, varian ukuran, harga, stok, dan ulasan produk Parfum Sarjana."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../styles.css" />
+  </head>
+  <body class="bg-muted">
+    <header class="page-header">
+      <div class="page-header-inner" style="max-width:1040px;justify-content:space-between">
+        <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1">
+          <a href="../" class="btn-icon" aria-label="Kembali ke Katalog">
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>
+          </a>
+          <h1 id="pdp-header-title" class="truncate" style="margin:0;font-size:17px;font-weight:500">Info Produk</h1>
+        </div>
+
+        <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
+          <a href="../cek-pesanan/" class="btn btn-soft" style="padding:7px 11px;font-size:12px">Cek Pesanan</a>
+          <a href="../keranjang/" class="cart-btn" style="color:var(--ink)" aria-label="Keranjang Saya">
+            <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></svg>
+            <span id="navbar-cart-badge" class="cart-badge tabular-nums hidden" style="background:var(--accent-orange);color:#fff;border:0">0</span>
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <main id="produk-root" class="pdp-page-main"></main>
+
+    <script type="module" src="../produk.js"></script>
+  </body>
+</html>

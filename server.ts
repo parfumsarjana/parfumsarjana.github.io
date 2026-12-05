@@ -789,6 +789,12 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   if (req.path === '/shop/admin') {
     return res.redirect(301, `/shop/admin/${qs}`);
   }
+  if (req.path === '/shop/produk') {
+    return res.redirect(301, `/shop/produk/${qs}`);
+  }
+  if (req.path === '/shop/keranjang') {
+    return res.redirect(301, `/shop/keranjang/${qs}`);
+  }
   if (req.path === '/shop/checkout') {
     return res.redirect(301, `/shop/checkout/${qs}`);
   }
@@ -803,6 +809,12 @@ async function startServer() {
   app.use('/shop', express.static(shopDir));
   app.get('/shop/admin/', (_req: Request, res: Response) => {
     res.sendFile(path.join(shopDir, 'admin', 'index.html'));
+  });
+  app.get('/shop/produk/', (_req: Request, res: Response) => {
+    res.sendFile(path.join(shopDir, 'produk', 'index.html'));
+  });
+  app.get('/shop/keranjang/', (_req: Request, res: Response) => {
+    res.sendFile(path.join(shopDir, 'keranjang', 'index.html'));
   });
   app.get('/shop/checkout/', (_req: Request, res: Response) => {
     res.sendFile(path.join(shopDir, 'checkout', 'index.html'));
