@@ -789,6 +789,9 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   if (req.originalUrl === '/shop') {
     return res.redirect(301, '/shop/');
   }
+  if (req.originalUrl === '/shop/admin') {
+    return res.redirect(301, '/shop/admin/');
+  }
   next();
 });
 
@@ -796,15 +799,35 @@ async function startServer() {
   if (IS_PROD) {
     const distShop = path.join(__dirname, 'dist', 'shop');
     app.use('/shop', express.static(distShop));
+    app.use('/shop/admin', (_req: Request, res: Response) => {
+      res.sendFile(path.join(distShop, 'admin', 'index.html'));
+    });
     app.use('/shop', (_req: Request, res: Response) => {
       res.sendFile(path.join(distShop, 'index.html'));
     });
   } else {
+    const fs = await import('fs/promises');
     const { createServer } = await import('vite');
     const vite = await createServer({
       server: { middlewareMode: true },
-      appType: 'spa',
+      appType: 'mpa',
     });
+    app.get(
+      /^\/shop\/(checkout|cek-pesanan)\/?$/,
+      async (req: Request, res: Response, next: NextFunction) => {
+        try {
+          const htmlPath = path.join(__dirname, 'shop', 'index.html');
+          const template = await fs.readFile(htmlPath, 'utf-8');
+          const transformed = await vite.transformIndexHtml(
+            req.originalUrl,
+            template,
+          );
+          res.status(200).set({ 'Content-Type': 'text/html' }).end(transformed);
+        } catch (err) {
+          next(err);
+        }
+      },
+    );
     app.use(vite.middlewares);
   }
 

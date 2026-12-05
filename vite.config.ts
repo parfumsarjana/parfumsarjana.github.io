@@ -20,6 +20,12 @@ export default defineConfig({
   build: {
     outDir: path.resolve(__dirname, 'dist/shop'),
     emptyOutDir: true,
+    rollupOptions: {
+      input: {
+        main: path.resolve(__dirname, 'shop/index.html'),
+        admin: path.resolve(__dirname, 'shop/admin/index.html'),
+      },
+    },
   },
   server: {
     hmr: false,

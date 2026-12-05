@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   ChevronUp,
   Minus,
@@ -46,11 +47,20 @@ interface FirstTierVariantItem {
   firstVariant: ProductVariant;
 }
 
-function getFirstTierLabel(label: string): string {
-  const trimmed = label.trim();
+function getFirstTierLabel(variant: ProductVariant): string {
+  const t1 = (variant.tier1Value || '').trim();
+  if (t1) return t1;
+  const trimmed = variant.label.trim();
   if (!trimmed) return 'Standar';
   const parts = trimmed.split(/\s*(?:\/|\||·|,|\s-\s)\s*/);
   return (parts[0] || trimmed).trim();
+}
+
+function getSecondTierLabel(variant: ProductVariant): string {
+  const t2 = (variant.tier2Value || '').trim();
+  if (t2) return t2;
+  const parts = variant.label.trim().split(/\s*(?:\/|\||·|,|\s-\s)\s*/);
+  return parts.length > 1 ? parts.slice(1).join(' / ').trim() : '';
 }
 
 export function ProductDetailModal({
@@ -65,18 +75,31 @@ export function ProductDetailModal({
 }: ProductDetailModalProps) {
   const [selectedVariantId, setSelectedVariantId] = useState<string>('');
   const [quantity, setQuantity] = useState<number>(1);
+  const [activeImgIdx, setActiveImgIdx] = useState<number>(0);
   const [expandedDesc, setExpandedDesc] = useState(false);
   const [actionPopupMode, setActionPopupMode] = useState<'cart' | 'buy' | null>(
     null,
   );
   const [showReviewsModal, setShowReviewsModal] = useState(false);
 
+  const productImages = useMemo(() => {
+    if (!product) return [];
+    const list =
+      Array.isArray(product.images) && product.images.length > 0
+        ? product.images.filter(Boolean)
+        : [];
+    if (list.length > 0) return list;
+    return product.imageUrl ? [product.imageUrl] : [];
+  }, [product]);
+
   useEffect(() => {
     if (product && product.variants.length > 0) {
       const firstAvailable =
         product.variants.find((v) => v.stock > 0) || product.variants[0];
+      const minQty = Math.max(1, product.minOrderQty || 1);
       setSelectedVariantId(firstAvailable.id);
-      setQuantity(1);
+      setQuantity(minQty);
+      setActiveImgIdx(0);
       setExpandedDesc(false);
       setActionPopupMode(null);
       setShowReviewsModal(false);
@@ -104,7 +127,7 @@ export function ProductDetailModal({
     if (!product || product.variants.length === 0) return [];
     const grouped = new Map<string, FirstTierVariantItem>();
     for (const v of product.variants) {
-      const tierLabel = getFirstTierLabel(v.label);
+      const tierLabel = getFirstTierLabel(v);
       const key = tierLabel.toLowerCase();
       const existing = grouped.get(key);
       if (!existing) {
@@ -125,44 +148,65 @@ export function ProductDetailModal({
     return Array.from(grouped.values());
   }, [product]);
 
+  const secondTierValues = useMemo<string[]>(() => {
+    if (!product) return [];
+    const seen = new Map<string, string>();
+    for (const v of product.variants) {
+      const t2 = getSecondTierLabel(v);
+      if (t2 && !seen.has(t2.toLowerCase())) {
+        seen.set(t2.toLowerCase(), t2);
+      }
+    }
+    return Array.from(seen.values());
+  }, [product]);
+
   if (!product) return null;
 
   const activeVariant =
     product.variants.find((v) => v.id === selectedVariantId) ||
     product.variants[0];
 
+  const hasTwoTiers =
+    secondTierValues.length > 0 || Boolean(product.variantTier2Name?.trim());
+  const selectedTier1 = activeVariant ? getFirstTierLabel(activeVariant) : '';
+  const selectedTier2 = activeVariant ? getSecondTierLabel(activeVariant) : '';
+
   const maxStock = Math.max(0, activeVariant?.stock ?? 0);
-  const outOfStock = maxStock <= 0;
+  const minOrderQty = Math.max(1, product.minOrderQty || 1);
+  const maxOrderQty =
+    product.maxOrderQty && product.maxOrderQty > 0
+      ? Math.min(maxStock, product.maxOrderQty)
+      : maxStock;
+  const outOfStock = maxStock <= 0 || maxStock < minOrderQty;
   const productOutOfStock = product.totalStock <= 0;
   const activePrice = activeVariant?.price ?? product.minPrice;
-  const originalPrice = Number(product.originalPrice || 0);
-  const hasDiscount = originalPrice > activePrice;
 
-  const globalBadgeLabel =
+  const cheapestVariant =
+    product.variants.find((v) => v.price === product.minPrice) ||
+    product.variants[0];
+  const headerOriginalPrice = Number(
+    cheapestVariant?.originalPrice ?? product.originalPrice ?? 0,
+  );
+  const activeVariantOriginalPrice = Number(
+    activeVariant?.originalPrice ?? product.originalPrice ?? 0,
+  );
+  const hasActiveDiscount = activeVariantOriginalPrice > activePrice;
+
+  const badgeText =
     storeSettings.badgeLabel !== undefined
       ? storeSettings.badgeLabel.trim()
       : 'Mall | ORI';
   const badgeColor = storeSettings.badgeColor?.trim() || '#d0011b';
-  const rawBadge =
-    product.badgeText !== undefined ? product.badgeText.trim() : 'Mall | ORI';
-  const badgeText =
-    rawBadge === ''
-      ? ''
-      : rawBadge.toLowerCase() === 'mall | ori'
-        ? globalBadgeLabel
-        : rawBadge;
-
-  const rawPromoLabel = (product.promoLabel || '').trim();
-  const promoLabel =
-    rawPromoLabel.toLowerCase() === 'garansi harga terbaik' ? '' : rawPromoLabel;
+  const promoLabel = (storeSettings.promoLabel || '').trim();
 
   const storeReviews = storeSettings.reviews || [];
   const storeAvgRating =
-    storeReviews.length > 0
-      ? storeReviews.reduce((sum, r) => sum + Number(r.rating || 5), 0) /
-        storeReviews.length
-      : typeof product.rating === 'number' && product.rating > 0
-        ? product.rating
+    typeof storeSettings.storeRating === 'number' &&
+    storeSettings.storeRating > 0
+      ? storeSettings.storeRating
+      : storeReviews.length > 0
+        ? storeReviews.reduce((sum, r) => sum + Number(r.rating || 5), 0) /
+          storeReviews.length
         : 5.0;
 
   const productCategories =
@@ -171,39 +215,97 @@ export function ProductDetailModal({
       : [product.category];
 
   const shippingEstimate =
-    product.shippingEstimate !== undefined
-      ? product.shippingEstimate.trim()
+    storeSettings.shippingEstimate !== undefined
+      ? storeSettings.shippingEstimate.trim()
       : '1-3 Hari';
   const locationLabel =
-    product.locationLabel !== undefined
-      ? product.locationLabel.trim()
+    storeSettings.locationLabel !== undefined
+      ? storeSettings.locationLabel.trim()
       : 'Kartasura, Solo';
+
+  const clampQty = (next: number, cap = maxOrderQty) => {
+    if (cap < minOrderQty) return minOrderQty;
+    return Math.max(minOrderQty, Math.min(cap, next));
+  };
 
   const handleStep = (delta: number) => {
     if (outOfStock) return;
-    setQuantity((prev) => Math.max(1, Math.min(maxStock, prev + delta)));
+    setQuantity((prev) => clampQty(prev + delta));
   };
 
   const openActionPopup = (mode: 'cart' | 'buy', variantId?: string) => {
+    let targetVariant = activeVariant;
     if (variantId) {
+      targetVariant =
+        product.variants.find((v) => v.id === variantId) || activeVariant;
       setSelectedVariantId(variantId);
     } else if (!activeVariant || activeVariant.stock <= 0) {
       const firstAvailable =
         product.variants.find((v) => v.stock > 0) || product.variants[0];
-      if (firstAvailable) setSelectedVariantId(firstAvailable.id);
+      if (firstAvailable) {
+        targetVariant = firstAvailable;
+        setSelectedVariantId(firstAvailable.id);
+      }
     }
-    setQuantity(1);
+    const targetCap =
+      product.maxOrderQty && product.maxOrderQty > 0
+        ? Math.min(targetVariant?.stock ?? 0, product.maxOrderQty)
+        : targetVariant?.stock ?? 0;
+    setQuantity(clampQty(minOrderQty, targetCap));
     setActionPopupMode(mode);
+  };
+
+  const handleSelectTier1 = (tier1Label: string) => {
+    const exactBoth = product.variants.find(
+      (v) =>
+        getFirstTierLabel(v).toLowerCase() === tier1Label.toLowerCase() &&
+        getSecondTierLabel(v).toLowerCase() === selectedTier2.toLowerCase() &&
+        v.stock > 0,
+    );
+    const firstInStock = product.variants.find(
+      (v) =>
+        getFirstTierLabel(v).toLowerCase() === tier1Label.toLowerCase() &&
+        v.stock > 0,
+    );
+    const fallback = product.variants.find(
+      (v) => getFirstTierLabel(v).toLowerCase() === tier1Label.toLowerCase(),
+    );
+    const chosen = exactBoth || firstInStock || fallback;
+    if (chosen) {
+      setSelectedVariantId(chosen.id);
+      const nextCap =
+        product.maxOrderQty && product.maxOrderQty > 0
+          ? Math.min(chosen.stock, product.maxOrderQty)
+          : chosen.stock;
+      setQuantity(clampQty(minOrderQty, nextCap));
+    }
+  };
+
+  const handleSelectTier2 = (tier2Label: string) => {
+    const exactBoth = product.variants.find(
+      (v) =>
+        getFirstTierLabel(v).toLowerCase() === selectedTier1.toLowerCase() &&
+        getSecondTierLabel(v).toLowerCase() === tier2Label.toLowerCase(),
+    );
+    if (exactBoth && exactBoth.stock > 0) {
+      setSelectedVariantId(exactBoth.id);
+      const nextCap =
+        product.maxOrderQty && product.maxOrderQty > 0
+          ? Math.min(exactBoth.stock, product.maxOrderQty)
+          : exactBoth.stock;
+      setQuantity(clampQty(minOrderQty, nextCap));
+    }
   };
 
   const handleConfirmPopup = () => {
     if (!activeVariant || outOfStock || !actionPopupMode) return;
     const isBuy = actionPopupMode === 'buy';
     setActionPopupMode(null);
-    onAddToCart(product, activeVariant, quantity, isBuy);
+    onAddToCart(product, activeVariant, clampQty(quantity), isBuy);
   };
 
   const cartBadge = cartCount > 99 ? '99+' : String(cartCount);
+  const currentImg = productImages[activeImgIdx] || productImages[0] || '';
 
   return (
     <div
@@ -220,7 +322,7 @@ export function ProductDetailModal({
         <div className="flex-1 overflow-y-auto space-y-2 pb-4">
           <div className="relative aspect-square w-full bg-white overflow-hidden">
             <ImageWithFallback
-              src={product.imageUrl}
+              src={currentImg}
               alt={product.title}
               className="w-full h-full object-cover"
             />
@@ -251,8 +353,52 @@ export function ProductDetailModal({
               )}
             </button>
 
+            {productImages.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActiveImgIdx((prev) =>
+                      prev === 0 ? productImages.length - 1 : prev - 1,
+                    )
+                  }
+                  aria-label="Foto sebelumnya"
+                  className="absolute left-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/30 text-white flex items-center justify-center hover:bg-black/50 cursor-pointer"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActiveImgIdx((prev) =>
+                      prev === productImages.length - 1 ? 0 : prev + 1,
+                    )
+                  }
+                  aria-label="Foto berikutnya"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-black/30 text-white flex items-center justify-center hover:bg-black/50 cursor-pointer"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+                <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-1.5">
+                  {productImages.map((_, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => setActiveImgIdx(idx)}
+                      aria-label={`Lihat foto ${idx + 1}`}
+                      className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                        idx === activeImgIdx
+                          ? 'w-4 bg-white'
+                          : 'w-1.5 bg-white/60'
+                      }`}
+                    />
+                  ))}
+                </div>
+              </>
+            )}
+
             <span className="absolute bottom-3 right-3 px-2.5 py-0.5 rounded-full bg-black/45 text-white text-[11px] font-medium tabular-nums">
-              1/1
+              {activeImgIdx + 1}/{Math.max(1, productImages.length)}
             </span>
           </div>
 
@@ -262,12 +408,12 @@ export function ProductDetailModal({
                 <span className="text-[#ee4d2d] text-2xl font-bold tabular-nums leading-none">
                   {formatCompactIdr(product.minPrice)}
                 </span>
-                {hasDiscount && originalPrice > product.minPrice && (
+                {headerOriginalPrice > product.minPrice && (
                   <span className="text-xs text-slate-400 line-through tabular-nums">
-                    {formatCompactIdr(originalPrice)}
+                    {formatCompactIdr(headerOriginalPrice)}
                   </span>
                 )}
-                {(hasVouchers || originalPrice > product.minPrice) && (
+                {(hasVouchers || headerOriginalPrice > product.minPrice) && (
                   <span className="inline-flex items-center gap-1 text-[#ee4d2d] text-xs font-medium">
                     <TicketCheck className="w-3.5 h-3.5 shrink-0" />
                     <span>Dengan Voucher</span>
@@ -315,7 +461,10 @@ export function ProductDetailModal({
             <section className="bg-white px-4 py-3 space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-medium text-slate-700">
-                  {firstTierVariants.length} Varian Tersedia
+                  {firstTierVariants.length} Varian{' '}
+                  {product.variantTier1Name
+                    ? `(${product.variantTier1Name})`
+                    : 'Tersedia'}
                 </span>
                 <span className="text-[11px] text-slate-400">
                   Geser kiri/kanan
@@ -336,7 +485,7 @@ export function ProductDetailModal({
                     >
                       <div className="w-9 h-9 rounded overflow-hidden bg-white border border-slate-100 shrink-0">
                         <ImageWithFallback
-                          src={product.imageUrl}
+                          src={productImages[0] || product.imageUrl}
                           alt={tier.tierLabel}
                           className="w-full h-full object-cover"
                         />
@@ -517,7 +666,7 @@ export function ProductDetailModal({
             className="py-2 px-3 flex flex-col items-center justify-center bg-black text-white hover:bg-neutral-800 transition-colors disabled:opacity-40 cursor-pointer"
           >
             <span className="text-[11px] font-medium leading-tight">
-              {hasVouchers || originalPrice > product.minPrice
+              {hasVouchers || headerOriginalPrice > product.minPrice
                 ? 'Beli Dengan Voucher'
                 : 'Beli Sekarang'}
             </span>
@@ -539,7 +688,7 @@ export function ProductDetailModal({
               <div className="p-4 flex gap-3.5 items-start relative">
                 <div className="w-24 h-24 rounded-lg overflow-hidden border border-slate-200 bg-white shrink-0">
                   <ImageWithFallback
-                    src={product.imageUrl}
+                    src={productImages[0] || product.imageUrl}
                     alt={product.title}
                     className="w-full h-full object-cover"
                   />
@@ -550,18 +699,19 @@ export function ProductDetailModal({
                     <span className="text-[#ee4d2d] text-xl font-bold tabular-nums leading-none">
                       {formatCompactIdr(activePrice)}
                     </span>
-                    {hasDiscount && (
+                    {hasActiveDiscount && (
                       <span className="text-xs text-slate-400 line-through tabular-nums">
-                        {formatCompactIdr(originalPrice)}
+                        {formatCompactIdr(activeVariantOriginalPrice)}
                       </span>
                     )}
-                    {(hasVouchers || hasDiscount) && (
+                    {(hasVouchers || hasActiveDiscount) && (
                       <TicketCheck className="w-4 h-4 text-[#ee4d2d] shrink-0" />
                     )}
                   </div>
 
                   <p className="text-xs text-slate-500 tabular-nums">
-                    Stok: {outOfStock ? 0 : maxStock}
+                    Stok: {maxStock}
+                    {activeVariant?.sku ? ` · SKU: ${activeVariant.sku}` : ''}
                   </p>
                 </div>
 
@@ -575,55 +725,142 @@ export function ProductDetailModal({
                 </button>
               </div>
 
-              <div className="px-4 pb-3 flex items-center gap-2 text-xs border-b border-slate-100">
-                <Truck className="w-4 h-4 text-[#00bfa5] shrink-0" />
-                <span className="text-[#009688] font-medium">
-                  {shippingEstimate || '1-3 Hari'}
+              <div className="px-4 pb-3 flex items-center justify-between gap-2 text-xs border-b border-slate-100">
+                <div className="flex items-center gap-2">
+                  <Truck className="w-4 h-4 text-[#00bfa5] shrink-0" />
+                  <span className="text-[#009688] font-medium">
+                    {shippingEstimate || '1-3 Hari'}
+                  </span>
+                </div>
+                <span className="text-[11px] text-slate-400 tabular-nums">
+                  {activeVariant?.weightGrams ?? 150}g
                 </span>
               </div>
 
               <div className="p-4 space-y-4 overflow-y-auto">
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-slate-700">
-                      Pilih Varian
-                    </span>
-                    <span className="text-[11px] text-slate-400 tabular-nums">
-                      {activeVariant?.weightGrams ?? 150}g
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {product.variants.map((variant) => {
-                      const isSelected = variant.id === activeVariant?.id;
-                      const disabled = variant.stock <= 0;
-                      return (
-                        <button
-                          key={variant.id}
-                          type="button"
-                          disabled={disabled}
-                          onClick={() => {
-                            setSelectedVariantId(variant.id);
-                            setQuantity(1);
-                          }}
-                          className={`px-3 py-1.5 rounded-md text-xs font-medium border transition-colors cursor-pointer ${
-                            isSelected
-                              ? 'border-black bg-slate-100 text-slate-900 font-semibold'
-                              : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-400'
-                          } ${disabled ? 'opacity-40 cursor-not-allowed line-through' : ''}`}
-                        >
-                          {variant.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+                {hasTwoTiers ? (
+                  <>
+                    <div className="space-y-2">
+                      <span className="block text-xs font-medium text-slate-700">
+                        {product.variantTier1Name?.trim() || 'Ukuran'}
+                      </span>
+                      <div className="flex flex-wrap gap-2">
+                        {firstTierVariants.map((tier) => {
+                          const isSelected =
+                            tier.tierLabel.toLowerCase() ===
+                            selectedTier1.toLowerCase();
+                          const disabled = tier.totalStock <= 0;
+                          return (
+                            <button
+                              key={tier.tierLabel}
+                              type="button"
+                              disabled={disabled}
+                              onClick={() => handleSelectTier1(tier.tierLabel)}
+                              className={`px-3 py-1.5 rounded-md text-xs font-medium border transition-colors cursor-pointer ${
+                                isSelected
+                                  ? 'border-black bg-slate-100 text-slate-900 font-semibold'
+                                  : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-400'
+                              } ${disabled ? 'opacity-40 cursor-not-allowed line-through' : ''}`}
+                            >
+                              {tier.tierLabel}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
 
-                <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
-                  <span className="text-sm text-slate-800">Jumlah</span>
+                    {secondTierValues.length > 0 && (
+                      <div className="space-y-2">
+                        <span className="block text-xs font-medium text-slate-700">
+                          {product.variantTier2Name?.trim() || 'Kualitas'}
+                        </span>
+                        <div className="flex flex-wrap gap-2">
+                          {secondTierValues.map((tier2Label) => {
+                            const matchedCombo = product.variants.find(
+                              (v) =>
+                                getFirstTierLabel(v).toLowerCase() ===
+                                  selectedTier1.toLowerCase() &&
+                                getSecondTierLabel(v).toLowerCase() ===
+                                  tier2Label.toLowerCase(),
+                            );
+                            const disabled =
+                              !matchedCombo || matchedCombo.stock <= 0;
+                            const isSelected =
+                              selectedTier2.toLowerCase() ===
+                              tier2Label.toLowerCase();
+                            return (
+                              <button
+                                key={tier2Label}
+                                type="button"
+                                disabled={disabled}
+                                onClick={() => handleSelectTier2(tier2Label)}
+                                className={`px-3 py-1.5 rounded-md text-xs font-medium border transition-colors cursor-pointer ${
+                                  isSelected
+                                    ? 'border-black bg-slate-100 text-slate-900 font-semibold'
+                                    : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-400'
+                                } ${disabled ? 'opacity-40 cursor-not-allowed line-through' : ''}`}
+                              >
+                                {tier2Label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="space-y-2">
+                    <span className="block text-xs font-medium text-slate-700">
+                      {product.variantTier1Name?.trim() || 'Pilih Varian'}
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      {product.variants.map((variant) => {
+                        const isSelected = variant.id === activeVariant?.id;
+                        const disabled = variant.stock <= 0;
+                        return (
+                          <button
+                            key={variant.id}
+                            type="button"
+                            disabled={disabled}
+                            onClick={() => {
+                              setSelectedVariantId(variant.id);
+                              const nextCap =
+                                product.maxOrderQty && product.maxOrderQty > 0
+                                  ? Math.min(variant.stock, product.maxOrderQty)
+                                  : variant.stock;
+                              setQuantity(clampQty(minOrderQty, nextCap));
+                            }}
+                            className={`px-3 py-1.5 rounded-md text-xs font-medium border transition-colors cursor-pointer ${
+                              isSelected
+                                ? 'border-black bg-slate-100 text-slate-900 font-semibold'
+                                : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-400'
+                            } ${disabled ? 'opacity-40 cursor-not-allowed line-through' : ''}`}
+                          >
+                            {variant.tier1Value || variant.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
+                  <div>
+                    <span className="text-sm text-slate-800">Jumlah</span>
+                    {(minOrderQty > 1 ||
+                      (product.maxOrderQty && product.maxOrderQty > 0)) && (
+                      <p className="text-[11px] text-slate-500 tabular-nums">
+                        Min. {minOrderQty}
+                        {product.maxOrderQty && product.maxOrderQty > 0
+                          ? ` · Maks. ${product.maxOrderQty}`
+                          : ''}
+                      </p>
+                    )}
+                  </div>
                   <div className="inline-flex items-center border border-slate-200 rounded">
                     <button
                       type="button"
-                      disabled={outOfStock || quantity <= 1}
+                      disabled={outOfStock || quantity <= minOrderQty}
                       onClick={() => handleStep(-1)}
                       aria-label="Kurangi jumlah"
                       className="w-8 h-8 inline-flex items-center justify-center text-slate-700 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
@@ -635,7 +872,7 @@ export function ProductDetailModal({
                     </span>
                     <button
                       type="button"
-                      disabled={outOfStock || quantity >= maxStock}
+                      disabled={outOfStock || quantity >= maxOrderQty}
                       onClick={() => handleStep(1)}
                       aria-label="Tambah jumlah"
                       className="w-8 h-8 inline-flex items-center justify-center text-slate-700 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
@@ -653,9 +890,11 @@ export function ProductDetailModal({
                   onClick={handleConfirmPopup}
                   className="w-full py-3 rounded-md bg-black hover:bg-neutral-800 text-white text-sm font-semibold transition-colors disabled:opacity-45 cursor-pointer"
                 >
-                  {actionPopupMode === 'cart'
-                    ? 'Masukkan Keranjang'
-                    : 'Beli Sekarang'}
+                  {maxStock < minOrderQty
+                    ? `Stok kurang dari min. pembelian (${minOrderQty})`
+                    : actionPopupMode === 'cart'
+                      ? 'Masukkan Keranjang'
+                      : 'Beli Sekarang'}
                 </button>
               </div>
             </div>

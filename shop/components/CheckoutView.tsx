@@ -368,6 +368,7 @@ export function CheckoutView({
           title: item.title,
           variantId: item.variantId,
           variantLabel: item.variantLabel,
+          sku: item.sku || '',
           price: item.price,
           quantity: item.quantity,
           weightGrams: item.weightGrams,

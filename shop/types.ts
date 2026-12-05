@@ -23,7 +23,11 @@ export type OrderStatus =
 export interface ProductVariant {
   id: string;
   label: string;
+  tier1Value?: string;
+  tier2Value?: string;
+  sku?: string;
   price: number;
+  originalPrice?: number;
   stock: number;
   weightGrams: number;
 }
@@ -39,6 +43,11 @@ export interface Product {
   notesMiddle: string;
   notesBase: string;
   imageUrl: string;
+  images?: string[];
+  variantTier1Name?: string;
+  variantTier2Name?: string;
+  minOrderQty?: number;
+  maxOrderQty?: number;
   variants: ProductVariant[];
   minPrice: number;
   maxPrice: number;
@@ -63,6 +72,7 @@ export interface CartItem {
   imageUrl: string;
   variantId: string;
   variantLabel: string;
+  sku?: string;
   price: number;
   originalPrice?: number;
   weightGrams: number;
@@ -97,6 +107,7 @@ export interface OrderItemSnapshot {
   title: string;
   variantId: string;
   variantLabel: string;
+  sku?: string;
   price: number;
   quantity: number;
   weightGrams: number;
@@ -185,6 +196,10 @@ export interface StoreSettings {
   storeAvatarUrl?: string;
   badgeLabel?: string;
   badgeColor?: string;
+  promoLabel?: string;
+  storeRating?: number;
+  shippingEstimate?: string;
+  locationLabel?: string;
   reviews?: StoreReview[];
   updatedAt?: unknown;
 }

@@ -61,13 +61,17 @@ function getPageFromPath(pathname: string): ActivePage {
 }
 
 function getPathForPage(page: ActivePage): string {
-  if (page === 'admin') return '/shop/admin';
+  if (page === 'admin') return '/shop/admin/';
   if (page === 'tracking') return '/shop/cek-pesanan';
   if (page === 'checkout') return '/shop/checkout';
   return '/shop/';
 }
 
-export default function App() {
+export default function App({
+  initialPage,
+}: {
+  initialPage?: ActivePage;
+} = {}) {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
 
@@ -77,8 +81,8 @@ export default function App() {
     DEFAULT_STORE_SETTINGS,
   );
 
-  const [activePage, setActivePage] = useState<ActivePage>(() =>
-    getPageFromPath(window.location.pathname),
+  const [activePage, setActivePage] = useState<ActivePage>(
+    () => initialPage ?? getPageFromPath(window.location.pathname),
   );
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('Semua');
@@ -214,6 +218,9 @@ export default function App() {
         !q ||
         product.title.toLowerCase().includes(q) ||
         productCats.some((c) => c.toLowerCase().includes(q)) ||
+        product.variants.some((v) =>
+          (v.sku || '').toLowerCase().includes(q),
+        ) ||
         product.notesTop.toLowerCase().includes(q) ||
         product.notesMiddle.toLowerCase().includes(q) ||
         product.notesBase.toLowerCase().includes(q);
@@ -238,6 +245,15 @@ export default function App() {
     buyNow: boolean,
   ) => {
     const key = `${product.id}__${variant.id}`;
+    const minOrder = Math.max(1, product.minOrderQty || 1);
+    const maxCap =
+      product.maxOrderQty && product.maxOrderQty > 0
+        ? Math.min(variant.stock, product.maxOrderQty)
+        : variant.stock;
+    const itemOriginalPrice = Number(
+      variant.originalPrice ?? product.originalPrice ?? 0,
+    );
+
     setCartItems((prev) => {
       const existingIdx = prev.findIndex((i) => i.key === key);
       if (existingIdx >= 0) {
@@ -245,7 +261,12 @@ export default function App() {
           idx === existingIdx
             ? {
                 ...item,
-                quantity: Math.min(variant.stock, item.quantity + quantity),
+                sku: variant.sku || item.sku || '',
+                originalPrice: itemOriginalPrice,
+                quantity: Math.max(
+                  minOrder,
+                  Math.min(maxCap, item.quantity + quantity),
+                ),
                 selected: true,
               }
             : buyNow
@@ -264,14 +285,17 @@ export default function App() {
           key,
           productId: product.id,
           title: product.title,
-          imageUrl: product.imageUrl,
+          imageUrl:
+            (Array.isArray(product.images) && product.images[0]) ||
+            product.imageUrl,
           variantId: variant.id,
           variantLabel: variant.label,
+          sku: variant.sku || '',
           price: variant.price,
-          originalPrice: product.originalPrice,
+          originalPrice: itemOriginalPrice,
           weightGrams: variant.weightGrams,
           stock: variant.stock,
-          quantity: Math.min(variant.stock, Math.max(1, quantity)),
+          quantity: Math.max(minOrder, Math.min(maxCap, quantity)),
           selected: true,
         },
       ];
@@ -293,6 +317,15 @@ export default function App() {
   ) => {
     const newKey = `${product.id}__${variant.id}`;
     if (newKey === oldKey) return;
+    const minOrder = Math.max(1, product.minOrderQty || 1);
+    const maxCap =
+      product.maxOrderQty && product.maxOrderQty > 0
+        ? Math.min(variant.stock, product.maxOrderQty)
+        : variant.stock;
+    const itemOriginalPrice = Number(
+      variant.originalPrice ?? product.originalPrice ?? 0,
+    );
+
     setCartItems((prev) => {
       const target = prev.find((i) => i.key === oldKey);
       if (!target) return prev;
@@ -304,9 +337,11 @@ export default function App() {
             i.key === newKey
               ? {
                   ...i,
-                  quantity: Math.min(
-                    variant.stock,
-                    i.quantity + target.quantity,
+                  sku: variant.sku || '',
+                  originalPrice: itemOriginalPrice,
+                  quantity: Math.max(
+                    minOrder,
+                    Math.min(maxCap, i.quantity + target.quantity),
                   ),
                   selected: true,
                 }
@@ -320,11 +355,12 @@ export default function App() {
               key: newKey,
               variantId: variant.id,
               variantLabel: variant.label,
+              sku: variant.sku || '',
               price: variant.price,
-              originalPrice: product.originalPrice,
+              originalPrice: itemOriginalPrice,
               weightGrams: variant.weightGrams,
               stock: variant.stock,
-              quantity: Math.min(variant.stock, Math.max(1, i.quantity)),
+              quantity: Math.max(minOrder, Math.min(maxCap, i.quantity)),
             }
           : i,
       );
@@ -332,8 +368,15 @@ export default function App() {
   };
 
   const handleNavigate = (page: ActivePage, sectionId?: string) => {
-    setActivePage(page);
     const targetPath = getPathForPage(page);
+    if (
+      (initialPage === 'admin' && page !== 'admin') ||
+      (initialPage !== 'admin' && page === 'admin')
+    ) {
+      window.location.assign(targetPath);
+      return;
+    }
+    setActivePage(page);
     if (window.location.pathname !== targetPath) {
       window.history.pushState({}, '', targetPath);
     }
@@ -359,6 +402,20 @@ export default function App() {
       ? storeSettings.badgeLabel.trim()
       : 'Mall | ORI';
   const globalBadgeColor = storeSettings.badgeColor?.trim() || '#d0011b';
+  const globalPromoLabel = (storeSettings.promoLabel || '').trim();
+  const globalStoreRating =
+    typeof storeSettings.storeRating === 'number' &&
+    storeSettings.storeRating > 0
+      ? storeSettings.storeRating
+      : 5.0;
+  const globalShippingEstimate =
+    storeSettings.shippingEstimate !== undefined
+      ? storeSettings.shippingEstimate.trim()
+      : '1-3 Hari';
+  const globalLocationLabel =
+    storeSettings.locationLabel !== undefined
+      ? storeSettings.locationLabel.trim()
+      : 'Kartasura, Solo';
 
   return (
     <div id="top" className="min-h-screen flex flex-col bg-white text-slate-900">
@@ -439,17 +496,16 @@ export default function App() {
                 <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-4">
                   {filteredProducts.map((product) => {
                     const soldOut = product.totalStock <= 0;
-                    const rawBadge =
-                      product.badgeText !== undefined
-                        ? product.badgeText.trim()
-                        : 'Mall | ORI';
-                    const badgeText =
-                      rawBadge === ''
-                        ? ''
-                        : rawBadge.toLowerCase() === 'mall | ori'
-                          ? globalBadgeLabel
-                          : rawBadge;
-                    const originalPrice = Number(product.originalPrice || 0);
+                    const badgeText = globalBadgeLabel;
+                    const cheapestVariant =
+                      product.variants.find(
+                        (v) => v.price === product.minPrice,
+                      ) || product.variants[0];
+                    const originalPrice = Number(
+                      cheapestVariant?.originalPrice ??
+                        product.originalPrice ??
+                        0,
+                    );
                     const hasDiscount = originalPrice > product.minPrice;
                     const discountPct = hasDiscount
                       ? Math.round(
@@ -457,23 +513,13 @@ export default function App() {
                             100,
                         )
                       : 0;
-                    const rawPromoLabel = (product.promoLabel || '').trim();
-                    const promoLabel =
-                      rawPromoLabel.toLowerCase() === 'garansi harga terbaik'
-                        ? ''
-                        : rawPromoLabel;
-                    const rating =
-                      typeof product.rating === 'number' && product.rating > 0
-                        ? product.rating
-                        : 5.0;
-                    const shippingEstimate =
-                      product.shippingEstimate !== undefined
-                        ? product.shippingEstimate.trim()
-                        : '1-3 Hari';
-                    const locationLabel =
-                      product.locationLabel !== undefined
-                        ? product.locationLabel.trim()
-                        : 'Solo';
+                    const promoLabel = globalPromoLabel;
+                    const rating = globalStoreRating;
+                    const shippingEstimate = globalShippingEstimate;
+                    const locationLabel = globalLocationLabel;
+                    const primaryImage =
+                      (Array.isArray(product.images) && product.images[0]) ||
+                      product.imageUrl;
 
                     return (
                       <article
@@ -491,7 +537,7 @@ export default function App() {
                       >
                         <div className="aspect-square w-full bg-white overflow-hidden relative border-b border-slate-100">
                           <ImageWithFallback
-                            src={product.imageUrl}
+                            src={primaryImage}
                             alt={product.title}
                             className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                           />

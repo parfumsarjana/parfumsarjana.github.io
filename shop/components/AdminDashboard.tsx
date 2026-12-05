@@ -2,7 +2,11 @@ import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   Copy,
+  Download,
   Edit3,
+  FileSpreadsheet,
+  ImagePlus,
+  Layers,
   LogOut,
   Plus,
   RefreshCw,
@@ -12,6 +16,7 @@ import {
   Trash2,
   Truck,
   Upload,
+  X,
   XCircle,
 } from 'lucide-react';
 import {
@@ -77,6 +82,93 @@ const PAYMENT_STATUS_OPTIONS: { value: PaymentStatus; label: string }[] = [
   { value: 'refunded', label: 'Refund' },
 ];
 
+function compressImageToDataUrl(
+  file: File,
+  maxDim = 500,
+  quality = 0.72,
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Gagal membaca file gambar.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Format gambar tidak didukung.'));
+      img.onload = () => {
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const width = Math.max(1, Math.round(img.width * scale));
+        const height = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Canvas tidak tersedia.'));
+          return;
+        }
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function escapeCsvCell(val: unknown): string {
+  const str = String(val ?? '');
+  if (/[",\n\r]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+function parseCsvRows(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let current = '';
+  let inQuotes = false;
+  const normalized = text.replace(/^\uFEFF/, '');
+
+  for (let i = 0; i < normalized.length; i += 1) {
+    const ch = normalized[i];
+    const next = normalized[i + 1];
+    if (inQuotes) {
+      if (ch === '"' && next === '"') {
+        current += '"';
+        i += 1;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        current += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(current);
+      current = '';
+    } else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && next === '\n') i += 1;
+      row.push(current);
+      if (row.some((cell) => cell.trim() !== '')) {
+        rows.push(row);
+      }
+      row = [];
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  if (current.length > 0 || row.length > 0) {
+    row.push(current);
+    if (row.some((cell) => cell.trim() !== '')) {
+      rows.push(row);
+    }
+  }
+  return rows;
+}
+
 export function AdminDashboard({
   user,
   products,
@@ -107,19 +199,34 @@ export function AdminDashboard({
   const [pNotesTop, setPNotesTop] = useState('');
   const [pNotesMiddle, setPNotesMiddle] = useState('');
   const [pNotesBase, setPNotesBase] = useState('');
-  const [pImageUrl, setPImageUrl] = useState(STUDIO_IMAGE_PRESETS[0].url);
-  const [pFeatured, setPFeatured] = useState(true);
-  const [pActive, setPActive] = useState(true);
-  const [pBadgeText, setPBadgeText] = useState('Mall | ORI');
-  const [pOriginalPrice, setPOriginalPrice] = useState('0');
-  const [pPromoLabel, setPPromoLabel] = useState('');
-  const [pRating, setPRating] = useState('5.0');
-  const [pShippingEstimate, setPShippingEstimate] = useState('1-3 Hari');
-  const [pLocationLabel, setPLocationLabel] = useState('Kartasura, Solo');
+  const [pImages, setPImages] = useState<string[]>([STUDIO_IMAGE_PRESETS[0].url]);
+  const [pTier1Name, setPTier1Name] = useState('Ukuran');
+  const [pTier2Name, setPTier2Name] = useState('');
+  const [pTier1OptionsText, setPTier1OptionsText] = useState('10 ml, 30 ml');
+  const [pTier2OptionsText, setPTier2OptionsText] = useState('');
+  const [pMinOrderQty, setPMinOrderQty] = useState('1');
+  const [pMaxOrderQty, setPMaxOrderQty] = useState('0');
   const [pVariants, setPVariants] = useState<ProductVariant[]>([
-    { id: 'v-30', label: '30 ml Bottle', price: 45000, stock: 25, weightGrams: 160 },
+    {
+      id: 'v-30',
+      label: '30 ml',
+      tier1Value: '30 ml',
+      tier2Value: '',
+      sku: 'PS-VAR-30',
+      price: 45000,
+      originalPrice: 0,
+      stock: 25,
+      weightGrams: 160,
+    },
   ]);
   const [savingProduct, setSavingProduct] = useState(false);
+
+  // Import/Export Product Modal State
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [importPreview, setImportPreview] = useState<Product[]>([]);
+  const [importSourceName, setImportSourceName] = useState('');
+  const [importError, setImportError] = useState('');
+  const [importingProducts, setImportingProducts] = useState(false);
 
   // Order Edit Map
   const [orderEdits, setOrderEdits] = useState<
@@ -163,6 +270,22 @@ export function AdminDashboard({
   const [sBadgeColor, setSBadgeColor] = useState(
     storeSettings.badgeColor || '#d0011b',
   );
+  const [sPromoLabel, setSPromoLabel] = useState(
+    storeSettings.promoLabel || '',
+  );
+  const [sStoreRating, setSStoreRating] = useState(
+    String(storeSettings.storeRating ?? 5.0),
+  );
+  const [sShippingEstimate, setSShippingEstimate] = useState(
+    storeSettings.shippingEstimate !== undefined
+      ? storeSettings.shippingEstimate
+      : '1-3 Hari',
+  );
+  const [sLocationLabel, setSLocationLabel] = useState(
+    storeSettings.locationLabel !== undefined
+      ? storeSettings.locationLabel
+      : 'Kartasura, Solo',
+  );
   const [sReviews, setSReviews] = useState<StoreReview[]>(
     storeSettings.reviews || [],
   );
@@ -204,6 +327,18 @@ export function AdminDashboard({
         : 'Mall | ORI',
     );
     setSBadgeColor(storeSettings.badgeColor || '#d0011b');
+    setSPromoLabel(storeSettings.promoLabel || '');
+    setSStoreRating(String(storeSettings.storeRating ?? 5.0));
+    setSShippingEstimate(
+      storeSettings.shippingEstimate !== undefined
+        ? storeSettings.shippingEstimate
+        : '1-3 Hari',
+    );
+    setSLocationLabel(
+      storeSettings.locationLabel !== undefined
+        ? storeSettings.locationLabel
+        : 'Kartasura, Solo',
+    );
     setSReviews(storeSettings.reviews || []);
     if (storeSettings.bankAccounts[0]) {
       setSBankName(storeSettings.bankAccounts[0].bank);
@@ -270,18 +405,36 @@ export function AdminDashboard({
     setPNotesTop('');
     setPNotesMiddle('');
     setPNotesBase('');
-    setPImageUrl(STUDIO_IMAGE_PRESETS[0].url);
-    setPFeatured(true);
-    setPActive(true);
-    setPBadgeText('Mall | ORI');
-    setPOriginalPrice('0');
-    setPPromoLabel('');
-    setPRating('5.0');
-    setPShippingEstimate('1-3 Hari');
-    setPLocationLabel('Kartasura, Solo');
+    setPImages([STUDIO_IMAGE_PRESETS[0].url]);
+    setPTier1Name('Ukuran');
+    setPTier2Name('');
+    setPTier1OptionsText('10 ml, 30 ml');
+    setPTier2OptionsText('');
+    setPMinOrderQty('1');
+    setPMaxOrderQty('0');
     setPVariants([
-      { id: 'v-10', label: '10 ml Travel', price: 20000, stock: 30, weightGrams: 80 },
-      { id: 'v-30', label: '30 ml Bottle', price: 42000, stock: 25, weightGrams: 160 },
+      {
+        id: 'v-10',
+        label: '10 ml',
+        tier1Value: '10 ml',
+        tier2Value: '',
+        sku: 'PS-NEW-10',
+        price: 20000,
+        originalPrice: 0,
+        stock: 30,
+        weightGrams: 80,
+      },
+      {
+        id: 'v-30',
+        label: '30 ml',
+        tier1Value: '30 ml',
+        tier2Value: '',
+        sku: 'PS-NEW-30',
+        price: 42000,
+        originalPrice: 0,
+        stock: 25,
+        weightGrams: 160,
+      },
     ]);
     setShowProductForm(true);
   };
@@ -299,36 +452,151 @@ export function AdminDashboard({
     setPNotesTop(product.notesTop);
     setPNotesMiddle(product.notesMiddle);
     setPNotesBase(product.notesBase);
-    setPImageUrl(product.imageUrl);
-    setPFeatured(product.featured);
-    setPActive(product.active);
-    setPBadgeText(
-      product.badgeText !== undefined ? product.badgeText : 'Mall | ORI',
-    );
-    setPOriginalPrice(String(product.originalPrice ?? 0));
-    setPPromoLabel(
-      product.promoLabel &&
-        product.promoLabel.trim().toLowerCase() !== 'garansi harga terbaik'
-        ? product.promoLabel
-        : '',
-    );
-    setPRating(String(product.rating ?? 5.0));
-    setPShippingEstimate(
-      product.shippingEstimate !== undefined
-        ? product.shippingEstimate
-        : '1-3 Hari',
-    );
-    setPLocationLabel(
-      product.locationLabel !== undefined
-        ? product.locationLabel
-        : 'Kartasura, Solo',
-    );
-    setPVariants(
+    const gallery =
+      Array.isArray(product.images) && product.images.length > 0
+        ? product.images.filter(Boolean).slice(0, 6)
+        : product.imageUrl
+          ? [product.imageUrl]
+          : [STUDIO_IMAGE_PRESETS[0].url];
+    setPImages(gallery);
+    setPTier1Name(product.variantTier1Name || 'Ukuran');
+    const hasTier2 = product.variants.some((v) => Boolean(v.tier2Value?.trim()));
+    setPTier2Name(product.variantTier2Name || (hasTier2 ? 'Kualitas' : ''));
+    const mappedVariants: ProductVariant[] =
       product.variants.length > 0
-        ? product.variants.map((v) => ({ ...v }))
-        : [{ id: 'v-1', label: '30 ml', price: 35000, stock: 10, weightGrams: 150 }],
+        ? product.variants.map((v, idx) => ({
+            ...v,
+            tier1Value: v.tier1Value?.trim() || v.label || `Varian ${idx + 1}`,
+            tier2Value: v.tier2Value?.trim() || '',
+            sku: v.sku || '',
+            originalPrice: Number(v.originalPrice ?? product.originalPrice ?? 0),
+          }))
+        : [
+            {
+              id: 'v-1',
+              label: '30 ml',
+              tier1Value: '30 ml',
+              tier2Value: '',
+              sku: '',
+              price: 35000,
+              originalPrice: 0,
+              stock: 10,
+              weightGrams: 150,
+            },
+          ];
+    const t1List = Array.from(
+      new Set(mappedVariants.map((v) => v.tier1Value || '').filter(Boolean)),
     );
+    const t2List = Array.from(
+      new Set(mappedVariants.map((v) => v.tier2Value || '').filter(Boolean)),
+    );
+    setPTier1OptionsText(t1List.join(', '));
+    setPTier2OptionsText(t2List.join(', '));
+    setPMinOrderQty(String(Math.max(1, product.minOrderQty || 1)));
+    setPMaxOrderQty(String(Math.max(0, product.maxOrderQty || 0)));
+    setPVariants(mappedVariants);
     setShowProductForm(true);
+  };
+
+  const handleProductImagesUpload = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (files.length === 0) return;
+
+    const remaining = Math.max(0, 6 - pImages.length);
+    if (remaining === 0) {
+      notify('Maksimal 6 foto per produk.');
+      return;
+    }
+
+    try {
+      const selected = files.slice(0, remaining);
+      const compressed = await Promise.all(
+        selected.map((file) => compressImageToDataUrl(file, 500, 0.72)),
+      );
+      setPImages((prev) => [...prev, ...compressed].slice(0, 6));
+      notify(`${compressed.length} foto ditambahkan & dikompresi.`);
+    } catch {
+      notify('Sebagian foto gagal diproses.');
+    }
+  };
+
+  const handleGenerateTieredVariants = () => {
+    const t1Options = pTier1OptionsText
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const t2Options = pTier2OptionsText
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    if (t1Options.length === 0) {
+      notify('Isi minimal satu opsi variasi tingkat 1.');
+      return;
+    }
+
+    const baseSku = (slugify(pSlug || pTitle || 'PS') || 'PS')
+      .toUpperCase()
+      .slice(0, 12);
+
+    const nextList: ProductVariant[] = [];
+    for (const t1 of t1Options) {
+      if (t2Options.length > 0) {
+        for (const t2 of t2Options) {
+          if (nextList.length >= 30) break;
+          const matched = pVariants.find(
+            (v) =>
+              (v.tier1Value || '').toLowerCase() === t1.toLowerCase() &&
+              (v.tier2Value || '').toLowerCase() === t2.toLowerCase(),
+          );
+          const autoSku = `${baseSku}-${slugify(t1).toUpperCase().slice(0, 6)}-${slugify(t2).toUpperCase().slice(0, 4)}`;
+          nextList.push(
+            matched
+              ? { ...matched, tier1Value: t1, tier2Value: t2, label: `${t1} / ${t2}` }
+              : {
+                  id: `v-${slugify(t1)}-${slugify(t2)}-${nextList.length + 1}`,
+                  label: `${t1} / ${t2}`,
+                  tier1Value: t1,
+                  tier2Value: t2,
+                  sku: autoSku.slice(0, 40),
+                  price: pVariants[0]?.price || 35000,
+                  originalPrice: 0,
+                  stock: 20,
+                  weightGrams: 150,
+                },
+          );
+        }
+      } else {
+        if (nextList.length >= 30) break;
+        const matched = pVariants.find(
+          (v) =>
+            (v.tier1Value || v.label).toLowerCase() === t1.toLowerCase() &&
+            !v.tier2Value,
+        );
+        const autoSku = `${baseSku}-${slugify(t1).toUpperCase().slice(0, 8)}`;
+        nextList.push(
+          matched
+            ? { ...matched, tier1Value: t1, tier2Value: '', label: t1 }
+            : {
+                id: `v-${slugify(t1)}-${nextList.length + 1}`,
+                label: t1,
+                tier1Value: t1,
+                tier2Value: '',
+                sku: autoSku.slice(0, 40),
+                price: pVariants[0]?.price || 35000,
+                originalPrice: 0,
+                stock: 20,
+                weightGrams: 150,
+              },
+        );
+      }
+    }
+
+    setPVariants(nextList);
+    notify(`${nextList.length} kombinasi varian diperbarui.`);
   };
 
   const handleSeedStarterProducts = async () => {
@@ -339,6 +607,10 @@ export function AdminDashboard({
           Array.isArray(item.categories) && item.categories.length > 0
             ? item.categories
             : [item.category];
+        const gallery =
+          Array.isArray(item.images) && item.images.length > 0
+            ? item.images.slice(0, 6)
+            : [item.imageUrl];
         batch.set(doc(db, 'products', item.id), {
           title: item.title,
           slug: item.slug,
@@ -348,20 +620,19 @@ export function AdminDashboard({
           notesTop: item.notesTop,
           notesMiddle: item.notesMiddle,
           notesBase: item.notesBase,
-          imageUrl: item.imageUrl,
+          imageUrl: gallery[0],
+          images: gallery,
+          variantTier1Name: item.variantTier1Name || 'Ukuran',
+          variantTier2Name: item.variantTier2Name || '',
+          minOrderQty: Math.max(1, item.minOrderQty || 1),
+          maxOrderQty: Math.max(0, item.maxOrderQty || 0),
           variants: item.variants,
           minPrice: item.minPrice,
           maxPrice: item.maxPrice,
           totalStock: item.totalStock,
           soldCount: item.soldCount,
-          featured: item.featured,
-          active: item.active,
-          badgeText: item.badgeText ?? 'Mall | ORI',
-          originalPrice: item.originalPrice ?? 0,
-          promoLabel: item.promoLabel ?? '',
-          rating: item.rating ?? 5.0,
-          shippingEstimate: item.shippingEstimate ?? '1-3 Hari',
-          locationLabel: item.locationLabel ?? 'Kartasura, Solo',
+          featured: true,
+          active: true,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -380,6 +651,16 @@ export function AdminDashboard({
             ? storeSettings.badgeLabel
             : 'Mall | ORI',
         badgeColor: storeSettings.badgeColor || '#d0011b',
+        promoLabel: storeSettings.promoLabel || '',
+        storeRating: storeSettings.storeRating ?? 5.0,
+        shippingEstimate:
+          storeSettings.shippingEstimate !== undefined
+            ? storeSettings.shippingEstimate
+            : '1-3 Hari',
+        locationLabel:
+          storeSettings.locationLabel !== undefined
+            ? storeSettings.locationLabel
+            : 'Kartasura, Solo',
         reviews: storeSettings.reviews || [],
         publicVouchers: (storeSettings.publicVouchers || []).map((v) => ({
           code: v.code,
@@ -410,15 +691,45 @@ export function AdminDashboard({
       .filter(Boolean)
       .slice(0, 10);
 
-    const cleanVariants = pVariants
-      .slice(0, 10)
-      .map((v, idx) => ({
+    const gallery = (
+      pImages.length > 0 ? pImages : [STUDIO_IMAGE_PRESETS[0].url]
+    )
+      .map((img) => img.trim().slice(0, 250000))
+      .filter(Boolean)
+      .slice(0, 6);
+
+    const tier1Name = pTier1Name.trim().slice(0, 40) || 'Ukuran';
+    const tier2Name = pTier2Name.trim().slice(0, 40);
+
+    const cleanVariants = pVariants.slice(0, 30).map((v, idx) => {
+      const t1 = (v.tier1Value || v.label || `Varian ${idx + 1}`)
+        .trim()
+        .slice(0, 40);
+      const t2 = (v.tier2Value || '').trim().slice(0, 40);
+      const combinedLabel = t2 ? `${t1} / ${t2}` : t1;
+      return {
         id: v.id || `v-${idx + 1}`,
-        label: v.label.trim().slice(0, 50) || `Varian ${idx + 1}`,
+        label: combinedLabel.slice(0, 60),
+        tier1Value: t1,
+        tier2Value: t2,
+        sku: (v.sku || '').trim().slice(0, 40),
         price: Math.max(0, Math.round(Number(v.price) || 0)),
+        originalPrice: Math.max(0, Math.round(Number(v.originalPrice) || 0)),
         stock: Math.max(0, Math.round(Number(v.stock) || 0)),
         weightGrams: Math.max(10, Math.round(Number(v.weightGrams) || 150)),
-      }));
+      };
+    });
+
+    const minOrderQty = Math.min(
+      1000,
+      Math.max(1, Math.round(Number(pMinOrderQty) || 1)),
+    );
+    const rawMaxQty = Math.min(
+      10000,
+      Math.max(0, Math.round(Number(pMaxOrderQty) || 0)),
+    );
+    const maxOrderQty =
+      rawMaxQty > 0 && rawMaxQty < minOrderQty ? minOrderQty : rawMaxQty;
 
     const prices = cleanVariants.map((v) => v.price);
     const minPrice = Math.min(...prices);
@@ -439,20 +750,19 @@ export function AdminDashboard({
           notesTop: pNotesTop.trim().slice(0, 200),
           notesMiddle: pNotesMiddle.trim().slice(0, 200),
           notesBase: pNotesBase.trim().slice(0, 200),
-          imageUrl: pImageUrl.trim().slice(0, 500) || STUDIO_IMAGE_PRESETS[0].url,
+          imageUrl: gallery[0],
+          images: gallery,
+          variantTier1Name: tier1Name,
+          variantTier2Name: tier2Name,
+          minOrderQty,
+          maxOrderQty,
           variants: cleanVariants,
           minPrice,
           maxPrice,
           totalStock,
           soldCount: editingProduct ? editingProduct.soldCount : 0,
-          featured: pFeatured,
-          active: pActive,
-          badgeText: pBadgeText.trim().slice(0, 30),
-          originalPrice: Math.max(0, Math.round(Number(pOriginalPrice) || 0)),
-          promoLabel: pPromoLabel.trim().slice(0, 40),
-          rating: Math.min(5, Math.max(0, Number(Number(pRating || 5).toFixed(1)))),
-          shippingEstimate: pShippingEstimate.trim().slice(0, 30),
-          locationLabel: pLocationLabel.trim().slice(0, 40),
+          featured: true,
+          active: true,
           createdAt: editingProduct?.createdAt || serverTimestamp(),
           updatedAt: serverTimestamp(),
         },
@@ -464,6 +774,458 @@ export function AdminDashboard({
       handleFirestoreError(err, OperationType.WRITE, `products/${docId}`);
     } finally {
       setSavingProduct(false);
+    }
+  };
+
+  const triggerDownload = (filename: string, content: string, mime: string) => {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExportJson = () => {
+    const payload = products.map((p) => {
+      const cats =
+        Array.isArray(p.categories) && p.categories.length > 0
+          ? p.categories
+          : [p.category];
+      const gallery =
+        Array.isArray(p.images) && p.images.length > 0
+          ? p.images
+          : [p.imageUrl];
+      return {
+        id: p.id,
+        title: p.title,
+        slug: p.slug,
+        categories: cats,
+        description: p.description,
+        notesTop: p.notesTop,
+        notesMiddle: p.notesMiddle,
+        notesBase: p.notesBase,
+        images: gallery,
+        variantTier1Name: p.variantTier1Name || 'Ukuran',
+        variantTier2Name: p.variantTier2Name || '',
+        minOrderQty: Math.max(1, p.minOrderQty || 1),
+        maxOrderQty: Math.max(0, p.maxOrderQty || 0),
+        soldCount: p.soldCount || 0,
+        variants: p.variants.map((v) => ({
+          id: v.id,
+          sku: v.sku || '',
+          tier1Value: v.tier1Value || v.label,
+          tier2Value: v.tier2Value || '',
+          label: v.label,
+          price: v.price,
+          originalPrice: Number(v.originalPrice ?? p.originalPrice ?? 0),
+          stock: v.stock,
+          weightGrams: v.weightGrams,
+        })),
+      };
+    });
+    triggerDownload(
+      `katalog-parfum-sarjana-${new Date().toISOString().slice(0, 10)}.json`,
+      JSON.stringify(payload, null, 2),
+      'application/json;charset=utf-8',
+    );
+    notify(`${payload.length} produk diexport ke JSON.`);
+  };
+
+  const handleExportCsv = () => {
+    const headers = [
+      'product_id',
+      'title',
+      'slug',
+      'categories',
+      'description',
+      'notes_top',
+      'notes_middle',
+      'notes_base',
+      'tier1_name',
+      'tier2_name',
+      'min_order_qty',
+      'max_order_qty',
+      'sold_count',
+      'image_urls',
+      'variant_id',
+      'variant_sku',
+      'variant_tier1',
+      'variant_tier2',
+      'variant_price',
+      'variant_original_price',
+      'variant_stock',
+      'variant_weight_grams',
+    ];
+    const lines = [headers.join(',')];
+    for (const p of products) {
+      const cats =
+        Array.isArray(p.categories) && p.categories.length > 0
+          ? p.categories.join('|')
+          : p.category;
+      const gallery = (
+        Array.isArray(p.images) && p.images.length > 0 ? p.images : [p.imageUrl]
+      )
+        .filter((img) => img && !img.startsWith('data:'))
+        .join('|');
+      for (const v of p.variants) {
+        lines.push(
+          [
+            p.id,
+            p.title,
+            p.slug,
+            cats,
+            p.description,
+            p.notesTop,
+            p.notesMiddle,
+            p.notesBase,
+            p.variantTier1Name || 'Ukuran',
+            p.variantTier2Name || '',
+            Math.max(1, p.minOrderQty || 1),
+            Math.max(0, p.maxOrderQty || 0),
+            p.soldCount || 0,
+            gallery,
+            v.id,
+            v.sku || '',
+            v.tier1Value || v.label,
+            v.tier2Value || '',
+            v.price,
+            Number(v.originalPrice ?? p.originalPrice ?? 0),
+            v.stock,
+            v.weightGrams,
+          ]
+            .map(escapeCsvCell)
+            .join(','),
+        );
+      }
+    }
+    triggerDownload(
+      `katalog-parfum-sarjana-${new Date().toISOString().slice(0, 10)}.csv`,
+      '\uFEFF' + lines.join('\n'),
+      'text/csv;charset=utf-8',
+    );
+    notify(`${products.length} produk diexport ke CSV.`);
+  };
+
+  const handleDownloadCsvTemplate = () => {
+    const sample = [
+      'product_id,title,slug,categories,description,notes_top,notes_middle,notes_base,tier1_name,tier2_name,min_order_qty,max_order_qty,sold_count,image_urls,variant_id,variant_sku,variant_tier1,variant_tier2,variant_price,variant_original_price,variant_stock,variant_weight_grams',
+      'contoh-amber-royal,Contoh Amber Royal,contoh-amber-royal,"Extrait de Parfum|Eau de Parfum","Parfum hangat elegan untuk acara malam.","Bergamot, Saffron","Agarwood, Rose","Amber, Musk",Ukuran,Kualitas,1,5,0,,v-10-ori,PS-AMB-10-ORI,10 ml,Original,25000,32000,30,80',
+      'contoh-amber-royal,Contoh Amber Royal,contoh-amber-royal,"Extrait de Parfum|Eau de Parfum","Parfum hangat elegan untuk acara malam.","Bergamot, Saffron","Agarwood, Rose","Amber, Musk",Ukuran,Kualitas,1,5,0,,v-30-prm,PS-AMB-30-PRM,30 ml,Premium,59000,72000,20,160',
+    ].join('\n');
+    triggerDownload(
+      'template-import-produk.csv',
+      '\uFEFF' + sample,
+      'text/csv;charset=utf-8',
+    );
+  };
+
+  const handleImportFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setImportError('');
+    setImportSourceName(file.name);
+
+    try {
+      const text = await file.text();
+      if (file.name.toLowerCase().endsWith('.json') || text.trim().startsWith('[')) {
+        const rawList = JSON.parse(text);
+        if (!Array.isArray(rawList)) {
+          throw new Error('File JSON harus berupa array daftar produk.');
+        }
+        const parsed: Product[] = rawList
+          .map((raw: Record<string, unknown>, idx: number) => {
+            const title = String(raw.title || '').trim().slice(0, 120);
+            const cleanSlug =
+              slugify(String(raw.slug || title || `produk-${idx + 1}`)).slice(
+                0,
+                140,
+              ) || `produk-${idx + 1}`;
+            const rawCats = Array.isArray(raw.categories)
+              ? raw.categories.map((c) => String(c).trim()).filter(Boolean)
+              : String(raw.category || CATEGORIES[1])
+                  .split('|')
+                  .map((c) => c.trim())
+                  .filter(Boolean);
+            const categories = (
+              rawCats.length > 0 ? rawCats : [CATEGORIES[1]]
+            ).slice(0, 10);
+            const rawImgs = Array.isArray(raw.images)
+              ? raw.images.map((i) => String(i).trim()).filter(Boolean)
+              : raw.imageUrl
+                ? [String(raw.imageUrl).trim()]
+                : [];
+            const gallery = (
+              rawImgs.length > 0 ? rawImgs : [STUDIO_IMAGE_PRESETS[0].url]
+            )
+              .map((img) => img.slice(0, 250000))
+              .slice(0, 6);
+            const rawVariants = Array.isArray(raw.variants) ? raw.variants : [];
+            const variants: ProductVariant[] = (
+              rawVariants.length > 0
+                ? rawVariants
+                : [{ label: '30 ml', price: 35000, stock: 10, weightGrams: 150 }]
+            )
+              .slice(0, 30)
+              .map((rv: Record<string, unknown>, vIdx: number) => {
+                const t1 = String(
+                  rv.tier1Value || rv.label || `Varian ${vIdx + 1}`,
+                )
+                  .trim()
+                  .slice(0, 40);
+                const t2 = String(rv.tier2Value || '').trim().slice(0, 40);
+                return {
+                  id: String(rv.id || `v-${vIdx + 1}`),
+                  label: t2 ? `${t1} / ${t2}` : t1,
+                  tier1Value: t1,
+                  tier2Value: t2,
+                  sku: String(rv.sku || '').trim().slice(0, 40),
+                  price: Math.max(0, Math.round(Number(rv.price) || 0)),
+                  originalPrice: Math.max(
+                    0,
+                    Math.round(Number(rv.originalPrice) || 0),
+                  ),
+                  stock: Math.max(0, Math.round(Number(rv.stock) || 0)),
+                  weightGrams: Math.max(
+                    10,
+                    Math.round(Number(rv.weightGrams) || 150),
+                  ),
+                };
+              });
+            const minOrderQty = Math.min(
+              1000,
+              Math.max(1, Math.round(Number(raw.minOrderQty) || 1)),
+            );
+            const rawMax = Math.min(
+              10000,
+              Math.max(0, Math.round(Number(raw.maxOrderQty) || 0)),
+            );
+            const maxOrderQty =
+              rawMax > 0 && rawMax < minOrderQty ? minOrderQty : rawMax;
+            const prices = variants.map((v) => v.price);
+            const id =
+              slugify(String(raw.id || cleanSlug)).slice(0, 128) || cleanSlug;
+            return {
+              id,
+              title,
+              slug: cleanSlug,
+              category: categories[0],
+              categories,
+              description: String(raw.description || '').slice(0, 2000),
+              notesTop: String(raw.notesTop || '').slice(0, 200),
+              notesMiddle: String(raw.notesMiddle || '').slice(0, 200),
+              notesBase: String(raw.notesBase || '').slice(0, 200),
+              imageUrl: gallery[0],
+              images: gallery,
+              variantTier1Name: String(raw.variantTier1Name || 'Ukuran').slice(
+                0,
+                40,
+              ),
+              variantTier2Name: String(raw.variantTier2Name || '').slice(0, 40),
+              minOrderQty,
+              maxOrderQty,
+              variants,
+              minPrice: Math.min(...prices),
+              maxPrice: Math.max(...prices),
+              totalStock: variants.reduce((s, v) => s + v.stock, 0),
+              soldCount: Math.max(0, Math.round(Number(raw.soldCount) || 0)),
+              featured: true,
+              active: true,
+            };
+          })
+          .filter((p) => p.title.length > 0);
+        if (parsed.length === 0) {
+          throw new Error('Tidak ada produk valid di dalam file JSON.');
+        }
+        setImportPreview(parsed);
+        return;
+      }
+
+      // CSV import
+      const rows = parseCsvRows(text);
+      if (rows.length < 2) {
+        throw new Error('File CSV kosong atau hanya berisi header.');
+      }
+      const header = rows[0].map((h) => h.trim().toLowerCase());
+      const col = (name: string) => header.indexOf(name);
+      const idxTitle = col('title');
+      if (idxTitle < 0) {
+        throw new Error('Kolom "title" wajib ada pada header CSV.');
+      }
+
+      const grouped = new Map<string, Product>();
+      rows.slice(1).forEach((cells, rIdx) => {
+        const get = (name: string) => {
+          const i = col(name);
+          return i >= 0 ? (cells[i] || '').trim() : '';
+        };
+        const title = get('title').slice(0, 120);
+        if (!title) return;
+        const cleanSlug =
+          slugify(get('slug') || title).slice(0, 140) || `produk-${rIdx + 1}`;
+        const docId =
+          slugify(get('product_id') || cleanSlug).slice(0, 128) || cleanSlug;
+
+        const t1 = (get('variant_tier1') || get('variant_label') || '30 ml').slice(
+          0,
+          40,
+        );
+        const t2 = get('variant_tier2').slice(0, 40);
+        const variant: ProductVariant = {
+          id: get('variant_id') || `v-${rIdx + 1}`,
+          label: t2 ? `${t1} / ${t2}` : t1,
+          tier1Value: t1,
+          tier2Value: t2,
+          sku: get('variant_sku').slice(0, 40),
+          price: Math.max(0, Math.round(Number(get('variant_price')) || 0)),
+          originalPrice: Math.max(
+            0,
+            Math.round(Number(get('variant_original_price')) || 0),
+          ),
+          stock: Math.max(0, Math.round(Number(get('variant_stock')) || 0)),
+          weightGrams: Math.max(
+            10,
+            Math.round(Number(get('variant_weight_grams')) || 150),
+          ),
+        };
+
+        const existing = grouped.get(docId);
+        if (existing) {
+          if (existing.variants.length < 30) {
+            existing.variants.push(variant);
+          }
+          const prices = existing.variants.map((v) => v.price);
+          existing.minPrice = Math.min(...prices);
+          existing.maxPrice = Math.max(...prices);
+          existing.totalStock = existing.variants.reduce(
+            (s, v) => s + v.stock,
+            0,
+          );
+          return;
+        }
+
+        const rawCats = get('categories')
+          .split('|')
+          .map((c) => c.trim())
+          .filter(Boolean);
+        const categories = (
+          rawCats.length > 0 ? rawCats : [CATEGORIES[1]]
+        ).slice(0, 10);
+        const rawImgs = get('image_urls')
+          .split('|')
+          .map((u) => u.trim())
+          .filter(Boolean);
+        const gallery = (
+          rawImgs.length > 0 ? rawImgs : [STUDIO_IMAGE_PRESETS[0].url]
+        )
+          .map((u) => u.slice(0, 250000))
+          .slice(0, 6);
+        const minOrderQty = Math.min(
+          1000,
+          Math.max(1, Math.round(Number(get('min_order_qty')) || 1)),
+        );
+        const rawMax = Math.min(
+          10000,
+          Math.max(0, Math.round(Number(get('max_order_qty')) || 0)),
+        );
+        const maxOrderQty =
+          rawMax > 0 && rawMax < minOrderQty ? minOrderQty : rawMax;
+
+        grouped.set(docId, {
+          id: docId,
+          title,
+          slug: cleanSlug,
+          category: categories[0],
+          categories,
+          description: get('description').slice(0, 2000),
+          notesTop: get('notes_top').slice(0, 200),
+          notesMiddle: get('notes_middle').slice(0, 200),
+          notesBase: get('notes_base').slice(0, 200),
+          imageUrl: gallery[0],
+          images: gallery,
+          variantTier1Name: (get('tier1_name') || 'Ukuran').slice(0, 40),
+          variantTier2Name: get('tier2_name').slice(0, 40),
+          minOrderQty,
+          maxOrderQty,
+          variants: [variant],
+          minPrice: variant.price,
+          maxPrice: variant.price,
+          totalStock: variant.stock,
+          soldCount: Math.max(0, Math.round(Number(get('sold_count')) || 0)),
+          featured: true,
+          active: true,
+        });
+      });
+
+      const parsed = Array.from(grouped.values());
+      if (parsed.length === 0) {
+        throw new Error('Tidak ada baris produk yang valid dalam file CSV.');
+      }
+      setImportPreview(parsed);
+    } catch (err) {
+      setImportPreview([]);
+      setImportError(
+        err instanceof Error ? err.message : 'Gagal membaca file import.',
+      );
+    }
+  };
+
+  const handleConfirmImport = async () => {
+    if (importPreview.length === 0) return;
+    setImportingProducts(true);
+    try {
+      const existingById = new Map(products.map((p) => [p.id, p]));
+      for (let i = 0; i < importPreview.length; i += 250) {
+        const chunk = importPreview.slice(i, i + 250);
+        const batch = writeBatch(db);
+        for (const item of chunk) {
+          const existing = existingById.get(item.id);
+          batch.set(
+            doc(db, 'products', item.id),
+            {
+              title: item.title,
+              slug: item.slug,
+              category: item.category,
+              categories: item.categories || [item.category],
+              description: item.description,
+              notesTop: item.notesTop,
+              notesMiddle: item.notesMiddle,
+              notesBase: item.notesBase,
+              imageUrl: item.imageUrl,
+              images: item.images || [item.imageUrl],
+              variantTier1Name: item.variantTier1Name || 'Ukuran',
+              variantTier2Name: item.variantTier2Name || '',
+              minOrderQty: Math.max(1, item.minOrderQty || 1),
+              maxOrderQty: Math.max(0, item.maxOrderQty || 0),
+              variants: item.variants,
+              minPrice: item.minPrice,
+              maxPrice: item.maxPrice,
+              totalStock: item.totalStock,
+              soldCount: existing ? existing.soldCount : item.soldCount,
+              featured: true,
+              active: true,
+              createdAt: existing?.createdAt || serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            },
+            { merge: Boolean(existing) },
+          );
+        }
+        await batch.commit();
+      }
+      setShowImportModal(false);
+      setImportPreview([]);
+      setImportSourceName('');
+      notify(`${importPreview.length} produk berhasil diimport ke Firebase.`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'products/import');
+    } finally {
+      setImportingProducts(false);
     }
   };
 
@@ -728,6 +1490,13 @@ export function AdminDashboard({
       storeAvatarUrl: sAvatarUrl.trim().slice(0, 200000),
       badgeLabel: sBadgeLabel.trim().slice(0, 30),
       badgeColor: sBadgeColor.trim().slice(0, 20) || '#d0011b',
+      promoLabel: sPromoLabel.trim().slice(0, 40),
+      storeRating: Math.min(
+        5,
+        Math.max(0, Number(Number(sStoreRating || 5).toFixed(1))),
+      ),
+      shippingEstimate: sShippingEstimate.trim().slice(0, 30),
+      locationLabel: sLocationLabel.trim().slice(0, 40),
       reviews: cleanReviews,
       publicVouchers: cleanVouchers,
       updatedAt: serverTimestamp(),
@@ -977,22 +1746,50 @@ export function AdminDashboard({
         <div className="mt-6">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
             <p className="text-sm text-slate-600">
-              Kelola katalog parfum, varian ukuran ml, harga, stok, dan berat
-              pengiriman.
+              Kelola katalog parfum, variasi bertingkat, kode SKU, harga coret per varian, stok, dan import/export produk.
             </p>
-            <div className="flex flex-wrap gap-2.5">
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={handleExportJson}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:border-slate-900 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Export JSON</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:border-slate-900 cursor-pointer"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                <span>Export CSV</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setImportPreview([]);
+                  setImportError('');
+                  setImportSourceName('');
+                  setShowImportModal(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:border-slate-900 cursor-pointer"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>Import Produk</span>
+              </button>
               <button
                 type="button"
                 onClick={handleSeedStarterProducts}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-800 hover:border-slate-900 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-800 hover:border-slate-900 cursor-pointer"
               >
                 <Upload className="w-3.5 h-3.5" />
-                <span>Simpan Katalog Awal ke Firebase</span>
+                <span>Reset Katalog Awal</span>
               </button>
               <button
                 type="button"
                 onClick={openAddProduct}
-                className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Tambah Produk</span>
@@ -1008,7 +1805,7 @@ export function AdminDashboard({
                   <th className="py-3 px-4 font-semibold">Kategori</th>
                   <th className="py-3 px-4 font-semibold">Harga</th>
                   <th className="py-3 px-4 font-semibold">Stok Total</th>
-                  <th className="py-3 px-4 font-semibold">Status</th>
+                  <th className="py-3 px-4 font-semibold">Batas Beli</th>
                   <th className="py-3 px-4 font-semibold text-right">Aksi</th>
                 </tr>
               </thead>
@@ -1019,7 +1816,12 @@ export function AdminDashboard({
                       <div className="flex items-center gap-3">
                         <div className="w-12 aspect-[4/3] rounded-md overflow-hidden border border-slate-200 bg-slate-50 shrink-0">
                           <ImageWithFallback
-                            src={product.imageUrl}
+                            src={
+                              Array.isArray(product.images) &&
+                              product.images.length > 0
+                                ? product.images[0]
+                                : product.imageUrl
+                            }
                             alt={product.title}
                             className="w-full h-full object-cover"
                           />
@@ -1029,7 +1831,12 @@ export function AdminDashboard({
                             {product.title}
                           </p>
                           <p className="text-xs text-slate-500">
-                            {product.variants.length} varian · Terjual{' '}
+                            {product.variants.length} varian ·{' '}
+                            {Array.isArray(product.images) &&
+                            product.images.length > 1
+                              ? `${product.images.length} foto · `
+                              : ''}
+                            Terjual{' '}
                             <span className="tabular-nums">
                               {product.soldCount}
                             </span>
@@ -1052,16 +1859,11 @@ export function AdminDashboard({
                     <td className="py-3 px-4 tabular-nums text-slate-700">
                       {product.totalStock}
                     </td>
-                    <td className="py-3 px-4 text-xs">
-                      <span
-                        className={
-                          product.active
-                            ? 'text-emerald-700 font-semibold'
-                            : 'text-slate-400 font-medium'
-                        }
-                      >
-                        {product.active ? 'Aktif' : 'Draft'}
-                      </span>
+                    <td className="py-3 px-4 text-xs text-slate-600 tabular-nums">
+                      Min {Math.max(1, product.minOrderQty || 1)} ·{' '}
+                      {product.maxOrderQty && product.maxOrderQty > 0
+                        ? `Maks ${product.maxOrderQty}`
+                        : 'Tanpa Maks'}
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
                       <button
@@ -1530,7 +2332,7 @@ export function AdminDashboard({
             <div className="pt-3 border-t border-slate-200 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-xs font-semibold text-slate-900">
-                  Label Toko (Pengganti Mall | ORI)
+                  Tampilan Kartu Marketplace &amp; Badge Toko
                 </p>
                 {sBadgeLabel.trim() && (
                   <span
@@ -1544,7 +2346,7 @@ export function AdminDashboard({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Tulisan Label
+                    Badge Kartu (Pengganti Mall | ORI)
                   </label>
                   <input
                     type="text"
@@ -1557,7 +2359,7 @@ export function AdminDashboard({
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Warna Label
+                    Warna Badge Kartu
                   </label>
                   <div className="flex items-center gap-2">
                     <input
@@ -1588,6 +2390,65 @@ export function AdminDashboard({
                       ),
                     )}
                   </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Label Promo Oranye (Semua Produk)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={40}
+                    value={sPromoLabel}
+                    onChange={(e) => setSPromoLabel(e.target.value)}
+                    placeholder="Opsional (mis. Promo Terbatas)"
+                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Rating Toko (0 - 5.0)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={5}
+                    step="0.1"
+                    value={sStoreRating}
+                    onChange={(e) => setSStoreRating(e.target.value)}
+                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 tabular-nums"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Estimasi Pengiriman
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={30}
+                    value={sShippingEstimate}
+                    onChange={(e) => setSShippingEstimate(e.target.value)}
+                    placeholder="1-3 Hari"
+                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Lokasi Pengiriman Kartu
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={40}
+                    value={sLocationLabel}
+                    onChange={(e) => setSLocationLabel(e.target.value)}
+                    placeholder="Kartasura, Solo"
+                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200"
+                  />
                 </div>
               </div>
             </div>
@@ -1913,11 +2774,20 @@ export function AdminDashboard({
           <form
             onSubmit={handleSaveProduct}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-white rounded-2xl border border-slate-200 p-6 space-y-4"
+            className="w-full max-w-3xl max-h-[92vh] overflow-y-auto bg-white rounded-2xl border border-slate-200 p-6 space-y-5"
           >
-            <h2 className="font-display text-xl font-semibold text-slate-900">
-              {editingProduct ? 'Edit Produk' : 'Tambah Produk Baru'}
-            </h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-xl font-semibold text-slate-900">
+                {editingProduct ? 'Edit Produk' : 'Tambah Produk Baru'}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowProductForm(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-800 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
 
             <div className="space-y-4">
               <div>
@@ -1935,6 +2805,7 @@ export function AdminDashboard({
                   className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200"
                 />
               </div>
+
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1.5">
                   Kategori Produk (bisa pilih lebih dari satu)
@@ -1969,38 +2840,86 @@ export function AdminDashboard({
               </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">
-                URL Gambar Produk (atau pilih preset studio)
-              </label>
-              <input
-                type="text"
-                required
-                value={pImageUrl}
-                onChange={(e) => setPImageUrl(e.target.value)}
-                className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200"
-              />
-              <div className="flex flex-wrap gap-1.5 mt-2">
-                {STUDIO_IMAGE_PRESETS.map((preset) => (
-                  <button
-                    key={preset.label}
-                    type="button"
-                    onClick={() => setPImageUrl(preset.url)}
-                    className={`px-2.5 py-1 rounded text-[11px] font-medium border cursor-pointer ${
-                      pImageUrl === preset.url
-                        ? 'border-slate-900 bg-slate-900 text-white'
-                        : 'border-slate-200 text-slate-600'
+            {/* Multi-Foto Produk Upload */}
+            <div className="pt-3 border-t border-slate-200 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-800">
+                    Foto Produk (Maksimal 6 Foto)
+                  </label>
+                  <p className="text-[11px] text-slate-500">
+                    Foto pertama menjadi sampul utama di katalog. Unggah satu atau beberapa gambar sekaligus.
+                  </p>
+                </div>
+                <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer">
+                  <ImagePlus className="w-3.5 h-3.5" />
+                  <span>Unggah Foto ({pImages.length}/6)</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    onChange={handleProductImagesUpload}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
+                {pImages.map((imgUrl, idx) => (
+                  <div
+                    key={`${idx}-${imgUrl.slice(0, 24)}`}
+                    className={`relative group rounded-lg overflow-hidden border bg-slate-50 aspect-square ${
+                      idx === 0 ? 'border-slate-900 ring-1 ring-slate-900' : 'border-slate-200'
                     }`}
                   >
-                    {preset.label}
-                  </button>
+                    <ImageWithFallback
+                      src={imgUrl}
+                      alt={`Foto ${idx + 1}`}
+                      className="w-full h-full object-cover"
+                    />
+                    {idx === 0 && (
+                      <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-slate-900/85 text-white text-[9px] font-semibold">
+                        Utama
+                      </span>
+                    )}
+                    <div className="absolute inset-x-0 bottom-0 p-1 bg-slate-900/75 flex items-center justify-between gap-1 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                      {idx > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPImages((prev) => {
+                              const picked = prev[idx];
+                              return [picked, ...prev.filter((_, i) => i !== idx)];
+                            })
+                          }
+                          className="text-[9px] font-semibold text-white hover:underline px-1 cursor-pointer"
+                        >
+                          Utama
+                        </button>
+                      ) : (
+                        <span />
+                      )}
+                      {pImages.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPImages((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          aria-label="Hapus foto"
+                          className="text-white hover:text-red-300 p-0.5 cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 ))}
               </div>
             </div>
 
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">
-                Deskripsi
+                Deskripsi Produk
               </label>
               <textarea
                 rows={3}
@@ -2046,218 +2965,317 @@ export function AdminDashboard({
               </div>
             </div>
 
-            <div className="pt-3 border-t border-slate-200 space-y-3">
-              <p className="text-xs font-semibold text-slate-800">
-                Tampilan Kartu Marketplace
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Badge Kartu (mis. Mall | ORI)
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={30}
-                    value={pBadgeText}
-                    onChange={(e) => setPBadgeText(e.target.value)}
-                    placeholder="Kosongkan untuk sembunyikan"
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Label Promo Oranye
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={40}
-                    value={pPromoLabel}
-                    onChange={(e) => setPPromoLabel(e.target.value)}
-                    placeholder="Opsional (mis. Promo Terbatas)"
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Harga Coret Sebelum Diskon (Rp)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={pOriginalPrice}
-                    onChange={(e) => setPOriginalPrice(e.target.value)}
-                    placeholder="0"
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 tabular-nums"
-                  />
-                </div>
+            {/* Pengaturan Minimal & Maksimal Pembelian */}
+            <div className="pt-3 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Minimal Jumlah Pembelian
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={1000}
+                  value={pMinOrderQty}
+                  onChange={(e) => setPMinOrderQty(e.target.value)}
+                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 tabular-nums"
+                />
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Rating (0 - 5.0)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={5}
-                    step="0.1"
-                    value={pRating}
-                    onChange={(e) => setPRating(e.target.value)}
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 tabular-nums"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Estimasi Kirim
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={30}
-                    value={pShippingEstimate}
-                    onChange={(e) => setPShippingEstimate(e.target.value)}
-                    placeholder="1-3 Hari"
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Lokasi Pengiriman
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={40}
-                    value={pLocationLabel}
-                    onChange={(e) => setPLocationLabel(e.target.value)}
-                    placeholder="Kartasura, Solo"
-                    className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200"
-                  />
-                </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Maksimal Jumlah Pembelian (0 = sesuai stok)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={10000}
+                  value={pMaxOrderQty}
+                  onChange={(e) => setPMaxOrderQty(e.target.value)}
+                  className="w-full px-3 py-2 text-sm rounded-lg border border-slate-200 tabular-nums"
+                />
               </div>
             </div>
 
-            <div className="pt-2 border-t border-slate-200">
-              <div className="flex items-center justify-between mb-2">
-                <p className="text-xs font-semibold text-slate-800">
-                  Varian Produk (Ukuran, Harga, Stok, Berat gram)
-                </p>
+            {/* Variasi Bertingkat + SKU + Harga Coret per Varian */}
+            <div className="pt-3 border-t border-slate-200 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <Layers className="w-4 h-4 text-slate-700" />
+                  <p className="text-xs font-semibold text-slate-800">
+                    Variasi Bertingkat, Kode SKU &amp; Harga Coret per Varian
+                  </p>
+                </div>
                 <button
                   type="button"
+                  disabled={pVariants.length >= 30}
                   onClick={() =>
                     setPVariants((prev) => [
                       ...prev,
                       {
                         id: `v-${Date.now()}`,
                         label: '50 ml',
+                        tier1Value: '50 ml',
+                        tier2Value: pTier2Name.trim() ? 'Original' : '',
+                        sku: '',
                         price: 65000,
+                        originalPrice: 0,
                         stock: 20,
                         weightGrams: 220,
                       },
                     ])
                   }
-                  className="text-xs font-semibold text-slate-900 hover:underline cursor-pointer"
+                  className="text-xs font-semibold text-slate-900 hover:underline disabled:opacity-40 cursor-pointer"
                 >
-                  + Tambah Varian
+                  + Tambah Baris Varian
                 </button>
               </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                    Nama Variasi Tingkat 1 (mis. Ukuran / Paket)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={40}
+                    value={pTier1Name}
+                    onChange={(e) => setPTier1Name(e.target.value)}
+                    placeholder="Ukuran"
+                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white mb-2"
+                  />
+                  <input
+                    type="text"
+                    value={pTier1OptionsText}
+                    onChange={(e) => setPTier1OptionsText(e.target.value)}
+                    placeholder="Opsi dipisah koma: 10 ml, 30 ml, 50 ml"
+                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-700 mb-1">
+                    Nama Variasi Tingkat 2 (Opsional, mis. Kualitas)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={40}
+                    value={pTier2Name}
+                    onChange={(e) => setPTier2Name(e.target.value)}
+                    placeholder="Kosongkan jika hanya 1 tingkat"
+                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white mb-2"
+                  />
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={pTier2OptionsText}
+                      onChange={(e) => setPTier2OptionsText(e.target.value)}
+                      placeholder="Opsi tingkat 2: Original, Premium"
+                      className="flex-1 px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 bg-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleGenerateTieredVariants}
+                      className="px-2.5 py-1.5 rounded-lg bg-slate-900 text-white text-[11px] font-semibold hover:bg-slate-800 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      Terapkan
+                    </button>
+                  </div>
+                </div>
+              </div>
+
               <div className="space-y-2">
                 {pVariants.map((variant, idx) => (
                   <div
                     key={variant.id}
-                    className="grid grid-cols-12 gap-2 items-center"
+                    className="p-2.5 rounded-xl border border-slate-200 bg-white grid grid-cols-2 sm:grid-cols-12 gap-2 items-end"
                   >
-                    <input
-                      type="text"
-                      value={variant.label}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setPVariants((prev) =>
-                          prev.map((v, i) =>
-                            i === idx ? { ...v, label: val } : v,
-                          ),
-                        );
-                      }}
-                      placeholder="30 ml"
-                      className="col-span-4 px-2.5 py-1.5 text-xs rounded-lg border border-slate-200"
-                    />
-                    <input
-                      type="number"
-                      min={0}
-                      value={variant.price}
-                      onChange={(e) => {
-                        const val = Number(e.target.value);
-                        setPVariants((prev) =>
-                          prev.map((v, i) =>
-                            i === idx ? { ...v, price: val } : v,
-                          ),
-                        );
-                      }}
-                      placeholder="Harga"
-                      className="col-span-3 px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 tabular-nums"
-                    />
-                    <input
-                      type="number"
-                      min={0}
-                      value={variant.stock}
-                      onChange={(e) => {
-                        const val = Number(e.target.value);
-                        setPVariants((prev) =>
-                          prev.map((v, i) =>
-                            i === idx ? { ...v, stock: val } : v,
-                          ),
-                        );
-                      }}
-                      placeholder="Stok"
-                      className="col-span-2 px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 tabular-nums"
-                    />
-                    <input
-                      type="number"
-                      min={10}
-                      value={variant.weightGrams}
-                      onChange={(e) => {
-                        const val = Number(e.target.value);
-                        setPVariants((prev) =>
-                          prev.map((v, i) =>
-                            i === idx ? { ...v, weightGrams: val } : v,
-                          ),
-                        );
-                      }}
-                      placeholder="Gram"
-                      className="col-span-2 px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 tabular-nums"
-                    />
-                    <button
-                      type="button"
-                      disabled={pVariants.length <= 1}
-                      onClick={() =>
-                        setPVariants((prev) => prev.filter((_, i) => i !== idx))
+                    <div className="sm:col-span-2">
+                      <label className="block text-[10px] font-medium text-slate-500 mb-0.5">
+                        {pTier1Name.trim() || 'Tingkat 1'}
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={variant.tier1Value ?? variant.label}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setPVariants((prev) =>
+                            prev.map((v, i) =>
+                              i === idx
+                                ? {
+                                    ...v,
+                                    tier1Value: val,
+                                    label: v.tier2Value
+                                      ? `${val} / ${v.tier2Value}`
+                                      : val,
+                                  }
+                                : v,
+                            ),
+                          );
+                        }}
+                        placeholder="30 ml"
+                        className="w-full px-2 py-1.5 text-xs rounded-lg border border-slate-200"
+                      />
+                    </div>
+
+                    {(pTier2Name.trim() !== '' || Boolean(variant.tier2Value)) && (
+                      <div className="sm:col-span-2">
+                        <label className="block text-[10px] font-medium text-slate-500 mb-0.5">
+                          {pTier2Name.trim() || 'Tingkat 2'}
+                        </label>
+                        <input
+                          type="text"
+                          value={variant.tier2Value || ''}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setPVariants((prev) =>
+                              prev.map((v, i) =>
+                                i === idx
+                                  ? {
+                                      ...v,
+                                      tier2Value: val,
+                                      label: val
+                                        ? `${v.tier1Value || v.label} / ${val}`
+                                        : v.tier1Value || v.label,
+                                    }
+                                  : v,
+                              ),
+                            );
+                          }}
+                          placeholder="Premium"
+                          className="w-full px-2 py-1.5 text-xs rounded-lg border border-slate-200"
+                        />
+                      </div>
+                    )}
+
+                    <div
+                      className={
+                        pTier2Name.trim() !== '' || Boolean(variant.tier2Value)
+                          ? 'sm:col-span-2'
+                          : 'sm:col-span-3'
                       }
-                      className="col-span-1 text-slate-400 hover:text-red-600 disabled:opacity-30 cursor-pointer"
                     >
-                      <Trash2 className="w-4 h-4 mx-auto" />
-                    </button>
+                      <label className="block text-[10px] font-medium text-slate-500 mb-0.5">
+                        Kode SKU
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={40}
+                        value={variant.sku || ''}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setPVariants((prev) =>
+                            prev.map((v, i) =>
+                              i === idx ? { ...v, sku: val } : v,
+                            ),
+                          );
+                        }}
+                        placeholder="PS-SKU-01"
+                        className="w-full px-2 py-1.5 text-xs rounded-lg border border-slate-200 uppercase"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2">
+                      <label className="block text-[10px] font-medium text-slate-500 mb-0.5">
+                        Harga Jual (Rp)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={variant.price}
+                        onChange={(e) => {
+                          const val = Number(e.target.value);
+                          setPVariants((prev) =>
+                            prev.map((v, i) =>
+                              i === idx ? { ...v, price: val } : v,
+                            ),
+                          );
+                        }}
+                        className="w-full px-2 py-1.5 text-xs rounded-lg border border-slate-200 tabular-nums"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-2">
+                      <label className="block text-[10px] font-medium text-slate-500 mb-0.5">
+                        Harga Coret (Rp)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={variant.originalPrice ?? 0}
+                        onChange={(e) => {
+                          const val = Number(e.target.value);
+                          setPVariants((prev) =>
+                            prev.map((v, i) =>
+                              i === idx ? { ...v, originalPrice: val } : v,
+                            ),
+                          );
+                        }}
+                        className="w-full px-2 py-1.5 text-xs rounded-lg border border-slate-200 tabular-nums"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-1">
+                      <label className="block text-[10px] font-medium text-slate-500 mb-0.5">
+                        Stok
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={variant.stock}
+                        onChange={(e) => {
+                          const val = Number(e.target.value);
+                          setPVariants((prev) =>
+                            prev.map((v, i) =>
+                              i === idx ? { ...v, stock: val } : v,
+                            ),
+                          );
+                        }}
+                        className="w-full px-2 py-1.5 text-xs rounded-lg border border-slate-200 tabular-nums"
+                      />
+                    </div>
+
+                    <div
+                      className={
+                        pTier2Name.trim() !== '' || Boolean(variant.tier2Value)
+                          ? 'sm:col-span-1 flex items-center justify-between gap-1'
+                          : 'sm:col-span-2 flex items-center gap-1.5'
+                      }
+                    >
+                      <div className="flex-1 min-w-0">
+                        <label className="block text-[10px] font-medium text-slate-500 mb-0.5">
+                          Gram
+                        </label>
+                        <input
+                          type="number"
+                          min={10}
+                          value={variant.weightGrams}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            setPVariants((prev) =>
+                              prev.map((v, i) =>
+                                i === idx ? { ...v, weightGrams: val } : v,
+                              ),
+                            );
+                          }}
+                          className="w-full px-1.5 py-1.5 text-xs rounded-lg border border-slate-200 tabular-nums"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        disabled={pVariants.length <= 1}
+                        onClick={() =>
+                          setPVariants((prev) =>
+                            prev.filter((_, i) => i !== idx),
+                          )
+                        }
+                        aria-label="Hapus varian"
+                        className="mt-4 text-slate-400 hover:text-red-600 disabled:opacity-30 cursor-pointer shrink-0"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
-            </div>
-
-            <div className="flex items-center gap-6 pt-2">
-              <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={pFeatured}
-                  onChange={(e) => setPFeatured(e.target.checked)}
-                  className="accent-slate-900"
-                />
-                <span>Tampilkan sebagai Unggulan</span>
-              </label>
-              <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={pActive}
-                  onChange={(e) => setPActive(e.target.checked)}
-                  className="accent-slate-900"
-                />
-                <span>Produk Aktif di Katalog</span>
-              </label>
             </div>
 
             <div className="flex justify-end gap-3 pt-4 border-t border-slate-100">
@@ -2277,6 +3295,128 @@ export function AdminDashboard({
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {showImportModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setShowImportModal(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-white rounded-2xl border border-slate-200 p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-xl font-semibold text-slate-900">
+                  Import Produk Lengkap (JSON / CSV)
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Mendukung import multi-varian bertingkat, kode SKU, harga coret per varian, multi-kategori, dan batas qty.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowImportModal(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-800 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-4 rounded-xl bg-slate-50 border border-dashed border-slate-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="text-xs text-slate-600 space-y-1">
+                <p className="font-semibold text-slate-900">
+                  {importSourceName || 'Pilih file .json atau .csv hasil export'}
+                </p>
+                <p>
+                  File JSON menyimpan seluruh foto terupload. Untuk CSV, pisahkan multi-kategori menggunakan tanda <code className="bg-white px-1 rounded">|</code>.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleDownloadCsvTemplate}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:border-slate-900 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Template CSV</span>
+                </button>
+                <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Pilih File</span>
+                  <input
+                    type="file"
+                    accept=".json,.csv,application/json,text/csv"
+                    onChange={handleImportFileChange}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+            </div>
+
+            {importError && (
+              <p className="text-xs text-red-600 bg-red-50 border border-red-200 rounded-lg p-3">
+                {importError}
+              </p>
+            )}
+
+            {importPreview.length > 0 && (
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-slate-800">
+                  Pratinjau Import ({importPreview.length} produk siap disimpan — otomatis aktif di toko)
+                </p>
+                <div className="max-h-64 overflow-y-auto border border-slate-200 rounded-xl divide-y divide-slate-100">
+                  {importPreview.map((item) => (
+                    <div
+                      key={item.id}
+                      className="p-3 flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-semibold text-slate-900 truncate">
+                          {item.title}
+                        </p>
+                        <p className="text-slate-500">
+                          {(item.categories || [item.category]).join(', ')} ·{' '}
+                          {item.variants.length} varian · Min{' '}
+                          {item.minOrderQty || 1}
+                          {item.variants[0]?.sku
+                            ? ` · SKU ${item.variants[0].sku}`
+                            : ''}
+                        </p>
+                      </div>
+                      <span className="font-semibold text-slate-900 tabular-nums shrink-0">
+                        {formatIdr(item.minPrice)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-3 pt-3 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setShowImportModal(false)}
+                className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer"
+              >
+                Tutup
+              </button>
+              <button
+                type="button"
+                disabled={importingProducts || importPreview.length === 0}
+                onClick={handleConfirmImport}
+                className="px-5 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+              >
+                {importingProducts
+                  ? 'Mengimport...'
+                  : `Import ${importPreview.length} Produk`}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

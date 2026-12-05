@@ -147,6 +147,13 @@ export function CartDrawer({
                 (p) => p.id === item.productId,
               );
               const variants = matchedProduct?.variants || [];
+              const minQty = Math.max(1, matchedProduct?.minOrderQty || 1);
+              const maxQty =
+                matchedProduct?.maxOrderQty && matchedProduct.maxOrderQty > 0
+                  ? Math.min(item.stock, matchedProduct.maxOrderQty)
+                  : item.stock;
+              const hasItemDiscount =
+                item.originalPrice && item.originalPrice > item.price;
 
               return (
                 <div
@@ -184,7 +191,7 @@ export function CartDrawer({
                       </button>
                     </div>
 
-                    <div className="mt-1.5">
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2">
                       {matchedProduct && variants.length > 1 ? (
                         <div className="relative inline-flex items-center">
                           <select
@@ -221,21 +228,37 @@ export function CartDrawer({
                           {item.variantLabel}
                         </span>
                       )}
+                      {item.sku && (
+                        <span className="text-[10px] text-slate-400 tabular-nums">
+                          SKU: {item.sku}
+                        </span>
+                      )}
                     </div>
 
                     <div className="mt-2 flex items-center justify-between gap-2">
-                      <span className="text-[#ee4d2d] text-sm sm:text-base font-bold tabular-nums">
-                        {formatCompactIdr(item.price)}
-                      </span>
+                      <div className="flex items-baseline gap-1.5 flex-wrap">
+                        <span className="text-[#ee4d2d] text-sm sm:text-base font-bold tabular-nums">
+                          {formatCompactIdr(item.price)}
+                        </span>
+                        {hasItemDiscount && (
+                          <span className="text-[11px] text-slate-400 line-through tabular-nums">
+                            {formatCompactIdr(Number(item.originalPrice))}
+                          </span>
+                        )}
+                      </div>
 
                       <div className="inline-flex items-center border border-slate-200 rounded overflow-hidden">
                         <button
                           type="button"
+                          disabled={item.quantity <= minQty}
                           onClick={() =>
-                            onUpdateQty(item.key, Math.max(1, item.quantity - 1))
+                            onUpdateQty(
+                              item.key,
+                              Math.max(minQty, item.quantity - 1),
+                            )
                           }
                           aria-label="Kurangi"
-                          className="w-7 h-6 inline-flex items-center justify-center text-slate-600 hover:bg-slate-50 cursor-pointer"
+                          className="w-7 h-6 inline-flex items-center justify-center text-slate-600 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
                         >
                           <Minus className="w-3 h-3" />
                         </button>
@@ -244,14 +267,15 @@ export function CartDrawer({
                         </span>
                         <button
                           type="button"
+                          disabled={item.quantity >= maxQty}
                           onClick={() =>
                             onUpdateQty(
                               item.key,
-                              Math.min(item.stock, item.quantity + 1),
+                              Math.min(maxQty, item.quantity + 1),
                             )
                           }
                           aria-label="Tambah"
-                          className="w-7 h-6 inline-flex items-center justify-center text-slate-600 hover:bg-slate-50 cursor-pointer"
+                          className="w-7 h-6 inline-flex items-center justify-center text-slate-600 hover:bg-slate-50 disabled:opacity-40 cursor-pointer"
                         >
                           <Plus className="w-3 h-3" />
                         </button>
