@@ -1,16 +1,36 @@
-import { initializeApp } from 'firebase/app';
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.1.0/firebase-app.js';
 import {
   getAuth,
   GoogleAuthProvider,
   signInWithPopup,
   signOut,
-} from 'firebase/auth';
+  onAuthStateChanged,
+} from 'https://www.gstatic.com/firebasejs/13.1.0/firebase-auth.js';
 import {
   getFirestore,
+  collection,
   doc,
+  getDoc,
   getDocFromServer,
-} from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
+  setDoc,
+  deleteDoc,
+  onSnapshot,
+  query,
+  where,
+  orderBy,
+  serverTimestamp,
+  writeBatch,
+} from 'https://www.gstatic.com/firebasejs/13.1.0/firebase-firestore.js';
+
+const firebaseConfig = {
+  projectId: 'shop-parfum-sarjana',
+  appId: '1:535649543833:web:62b0a4b3bc377471f8fa08',
+  apiKey: 'AIzaSyDOov5MbJAK6M27in1XJiA95ZaxHIy25ZI',
+  authDomain: 'shop-parfum-sarjana.firebaseapp.com',
+  firestoreDatabaseId: 'ai-studio-parfumsarjanagit-4806284d-cfc4-429e-8108-4b2fd08f18ae',
+  storageBucket: 'shop-parfum-sarjana.firebasestorage.app',
+  messagingSenderId: '535649543833',
+};
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -24,33 +44,10 @@ export const OperationType = {
   LIST: 'list',
   GET: 'get',
   WRITE: 'write',
-} as const;
+};
 
-export type OperationTypeValue = (typeof OperationType)[keyof typeof OperationType];
-
-export interface FirestoreErrorInfo {
-  error: string;
-  operationType: OperationTypeValue;
-  path: string | null;
-  authInfo: {
-    userId?: string | null;
-    email?: string | null;
-    emailVerified?: boolean | null;
-    isAnonymous?: boolean | null;
-    tenantId?: string | null;
-    providerInfo?: {
-      providerId?: string | null;
-      email?: string | null;
-    }[];
-  };
-}
-
-export function handleFirestoreError(
-  error: unknown,
-  operationType: OperationTypeValue,
-  path: string | null,
-): never {
-  const errInfo: FirestoreErrorInfo = {
+export function handleFirestoreError(error, operationType, path) {
+  const errInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
       userId: auth.currentUser?.uid,
@@ -71,25 +68,37 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-export async function testConnection(): Promise<boolean> {
+export async function testConnection() {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
     return true;
   } catch (error) {
-    if (
-      error instanceof Error &&
-      error.message.includes('the client is offline')
-    ) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
       console.error('Please check your Firebase configuration.');
     }
     return false;
   }
 }
 
-export async function signInWithGoogle() {
+export function signInWithGoogle() {
   return signInWithPopup(auth, googleProvider);
 }
 
-export async function signOutAccount() {
+export function signOutAccount() {
   return signOut(auth);
 }
+
+export {
+  collection,
+  doc,
+  getDoc,
+  setDoc,
+  deleteDoc,
+  onSnapshot,
+  query,
+  where,
+  orderBy,
+  serverTimestamp,
+  writeBatch,
+  onAuthStateChanged,
+};

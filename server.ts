@@ -8,7 +8,6 @@ const __dirname = path.dirname(__filename);
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
-const IS_PROD = process.env.NODE_ENV === 'production';
 
 app.use(express.json({ limit: '1mb' }));
 
@@ -769,15 +768,12 @@ app.use((req: Request, res: Response, next: NextFunction) => {
     pathname === '/package.json' ||
     pathname === '/package-lock.json' ||
     pathname === '/tsconfig.json' ||
-    pathname === '/vite.config.ts' ||
     pathname === '/eslint.config.mjs' ||
     pathname === '/metadata.json' ||
     pathname === '/firebase-blueprint.json' ||
     pathname === '/firebase-applet-config.json' ||
     pathname === '/firestore.rules' ||
     pathname === '/DRAFT_firestore.rules' ||
-    pathname === '/security_spec.md' ||
-    pathname === '/firestore.rules.test.ts' ||
     pathname.endsWith('.bsdesign')
   ) {
     return res.status(404).send('Not found');
@@ -786,50 +782,37 @@ app.use((req: Request, res: Response, next: NextFunction) => {
 });
 
 app.use((req: Request, res: Response, next: NextFunction) => {
-  if (req.originalUrl === '/shop') {
-    return res.redirect(301, '/shop/');
+  const qs = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : '';
+  if (req.path === '/shop') {
+    return res.redirect(301, `/shop/${qs}`);
   }
-  if (req.originalUrl === '/shop/admin') {
-    return res.redirect(301, '/shop/admin/');
+  if (req.path === '/shop/admin') {
+    return res.redirect(301, `/shop/admin/${qs}`);
+  }
+  if (req.path === '/shop/checkout') {
+    return res.redirect(301, `/shop/checkout/${qs}`);
+  }
+  if (req.path === '/shop/cek-pesanan') {
+    return res.redirect(301, `/shop/cek-pesanan/${qs}`);
   }
   next();
 });
 
 async function startServer() {
-  if (IS_PROD) {
-    const distShop = path.join(__dirname, 'dist', 'shop');
-    app.use('/shop', express.static(distShop));
-    app.use('/shop/admin', (_req: Request, res: Response) => {
-      res.sendFile(path.join(distShop, 'admin', 'index.html'));
-    });
-    app.use('/shop', (_req: Request, res: Response) => {
-      res.sendFile(path.join(distShop, 'index.html'));
-    });
-  } else {
-    const fs = await import('fs/promises');
-    const { createServer } = await import('vite');
-    const vite = await createServer({
-      server: { middlewareMode: true },
-      appType: 'mpa',
-    });
-    app.get(
-      /^\/shop\/(checkout|cek-pesanan)\/?$/,
-      async (req: Request, res: Response, next: NextFunction) => {
-        try {
-          const htmlPath = path.join(__dirname, 'shop', 'index.html');
-          const template = await fs.readFile(htmlPath, 'utf-8');
-          const transformed = await vite.transformIndexHtml(
-            req.originalUrl,
-            template,
-          );
-          res.status(200).set({ 'Content-Type': 'text/html' }).end(transformed);
-        } catch (err) {
-          next(err);
-        }
-      },
-    );
-    app.use(vite.middlewares);
-  }
+  const shopDir = path.join(__dirname, 'shop');
+  app.use('/shop', express.static(shopDir));
+  app.get('/shop/admin/', (_req: Request, res: Response) => {
+    res.sendFile(path.join(shopDir, 'admin', 'index.html'));
+  });
+  app.get('/shop/checkout/', (_req: Request, res: Response) => {
+    res.sendFile(path.join(shopDir, 'checkout', 'index.html'));
+  });
+  app.get('/shop/cek-pesanan/', (_req: Request, res: Response) => {
+    res.sendFile(path.join(shopDir, 'cek-pesanan', 'index.html'));
+  });
+  app.get('/shop/', (_req: Request, res: Response) => {
+    res.sendFile(path.join(shopDir, 'index.html'));
+  });
 
   app.use(
     express.static(__dirname, {

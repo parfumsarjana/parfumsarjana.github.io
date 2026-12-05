@@ -19,9 +19,108 @@
       href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
+    <link rel="stylesheet" href="./styles.css" />
   </head>
-  <body class="bg-white text-slate-900 antialiased">
-    <div id="root"></div>
-    <script type="module" src="/main.tsx"></script>
+  <body>
+    <header class="store-header" id="store-navbar">
+      <div class="container store-header-inner">
+        <div class="search-box">
+          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <input
+            id="store-search-input"
+            type="search"
+            placeholder="Cari parfum, aroma, varian..."
+            aria-label="Cari parfum, aroma, varian"
+          />
+          <button
+            id="store-search-clear"
+            type="button"
+            class="search-clear hidden"
+            aria-label="Hapus pencarian"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+          </button>
+        </div>
+
+        <button
+          id="open-cart-btn"
+          type="button"
+          class="cart-btn"
+          aria-label="Keranjang Belanja"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></svg>
+          <span id="navbar-cart-badge" class="cart-badge tabular-nums hidden">0</span>
+        </button>
+      </div>
+    </header>
+
+    <div class="store-subbar" id="store-subbar">
+      <div class="container store-subbar-inner">
+        <button id="open-category-btn" type="button" class="btn btn-dark">
+          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>
+          <span id="selected-category-label" class="truncate">Kategori</span>
+          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="opacity:.8"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+
+        <a href="./cek-pesanan/" class="btn btn-soft">
+          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l2-1.14"/><path d="m7.5 4.27 9 5.15"/><polyline points="3.29 7 12 12 20.71 7"/><line x1="12" x2="12" y1="22" y2="12"/><circle cx="18.5" cy="15.5" r="2.5"/><path d="M20.27 17.27 22 19"/></svg>
+          <span>Cek Pesanan</span>
+        </a>
+      </div>
+    </div>
+
+    <main style="flex:1">
+      <section id="katalog" class="container catalog-section">
+        <div id="catalog-container"></div>
+      </section>
+
+      <section id="tentang" class="about-section">
+        <div class="container">
+          <h2>Belanja Praktis Seperti Marketplace Favoritmu</h2>
+          <div class="about-grid">
+            <div>
+              <p class="about-kicker tabular-nums">01. Pilih Varian &amp; Jumlah</p>
+              <h3>Ukuran Fleksibel Mulai 10 ml</h3>
+              <p class="desc">
+                Coba varian travel 10 ml sebelum membeli botol 50 ml, atau langsung pilih Discovery Set untuk eksplorasi aroma.
+              </p>
+            </div>
+            <div>
+              <p class="about-kicker tabular-nums">02. Cek Ongkir &amp; Pickup Cabang</p>
+              <h3>Kirim Ekspedisi atau Ambil Gratis</h3>
+              <p class="desc">
+                Tarif JNE, J&amp;T, SiCepat, dan AnterAja dihitung berdasarkan kode pos tujuan, atau ambil gratis di cabang UMS &amp; UNS.
+              </p>
+            </div>
+            <div>
+              <p class="about-kicker tabular-nums">03. QRIS, Transfer Bank &amp; COD</p>
+              <h3>Pembayaran Lengkap &amp; Lacak Resi</h3>
+              <p class="desc">
+                Checkout tanpa perlu buat akun pembeli, lalu pantau status pengemasan hingga nomor resi lewat menu Cek Pesanan.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div>
+          <p style="margin:0;font-weight:600;color:var(--ink)">Parfum Sarjana</p>
+          <p style="margin:4px 0 0">Cabang UMS (Jl. Gatak 1 Kartasura) · Cabang UNS (Jl. Kartika Jebres)</p>
+        </div>
+        <div class="footer-links">
+          <a href="../">Halaman Utama</a>
+          <a href="./cek-pesanan/">Cek Pesanan</a>
+        </div>
+      </div>
+    </footer>
+
+    <div id="category-modal" class="overlay hidden" role="dialog" aria-modal="true" aria-label="Pilih Kategori Parfum"></div>
+    <div id="product-detail-modal" class="overlay center hidden" role="dialog" aria-modal="true" aria-label="Detail Produk"></div>
+    <div id="cart-drawer-modal" class="overlay hidden" role="dialog" aria-modal="true" aria-label="Keranjang Saya" style="padding:0;align-items:stretch"></div>
+
+    <script type="module" src="./store.js"></script>
   </body>
 </html>

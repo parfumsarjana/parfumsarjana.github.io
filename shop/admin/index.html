@@ -8,15 +8,21 @@
       name="description"
       content="Panel admin toko Parfum Sarjana untuk mengelola katalog parfum, stok varian, pesanan pelanggan, dan pengaturan pengiriman."
     />
+    <meta property="og:title" content="Admin Panel — Parfum Sarjana" />
+    <meta
+      property="og:description"
+      content="Panel admin toko Parfum Sarjana untuk mengelola katalog parfum, stok varian, pesanan pelanggan, dan pengaturan pengiriman."
+    />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
+    <link rel="stylesheet" href="../styles.css" />
   </head>
-  <body class="bg-white text-slate-900 antialiased">
-    <div id="root"></div>
-    <script type="module" src="/admin/main.tsx"></script>
+  <body>
+    <main id="admin-root" class="container" style="padding-top:32px;padding-bottom:48px;flex:1"></main>
+    <script type="module" src="../admin.js"></script>
   </body>
 </html>
