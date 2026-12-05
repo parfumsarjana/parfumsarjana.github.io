@@ -1,0 +1,250 @@
+{
+  "entities": {
+    "Product": {
+      "title": "Product",
+      "description": "Fragrance product listed in the Parfum Sarjana marketplace",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 140, "pattern": "^[a-z0-9-]+$" },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "categories": { "type": "array" },
+        "description": { "type": "string", "maxLength": 2000 },
+        "notesTop": { "type": "string", "maxLength": 200 },
+        "notesMiddle": { "type": "string", "maxLength": 200 },
+        "notesBase": { "type": "string", "maxLength": 200 },
+        "imageUrl": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "variants": { "type": "array" },
+        "minPrice": { "type": "number" },
+        "maxPrice": { "type": "number" },
+        "totalStock": { "type": "number" },
+        "soldCount": { "type": "number" },
+        "featured": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "badgeText": { "type": "string", "maxLength": 30 },
+        "originalPrice": { "type": "number" },
+        "promoLabel": { "type": "string", "maxLength": 40 },
+        "rating": { "type": "number" },
+        "shippingEstimate": { "type": "string", "maxLength": 30 },
+        "locationLabel": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title",
+        "slug",
+        "category",
+        "description",
+        "notesTop",
+        "notesMiddle",
+        "notesBase",
+        "imageUrl",
+        "variants",
+        "minPrice",
+        "maxPrice",
+        "totalStock",
+        "soldCount",
+        "featured",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Full customer order including PII and payment/shipping details",
+      "type": "object",
+      "properties": {
+        "orderCode": { "type": "string", "minLength": 6, "maxLength": 64, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "customerName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "customerWhatsapp": { "type": "string", "minLength": 8, "maxLength": 24 },
+        "address": { "type": "string", "minLength": 5, "maxLength": 400 },
+        "areaName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "postalCode": { "type": "string", "minLength": 5, "maxLength": 10 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "items": { "type": "array" },
+        "totalWeightGrams": { "type": "number" },
+        "subtotal": { "type": "number" },
+        "shippingCost": { "type": "number" },
+        "discount": { "type": "number" },
+        "total": { "type": "number" },
+        "promoCode": { "type": "string", "maxLength": 40 },
+        "shippingCourier": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "shippingService": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["qris", "bank_transfer", "cod", "gateway"]
+        },
+        "paymentStatus": {
+          "type": "string",
+          "enum": ["unpaid", "paid", "cod_pending", "refunded"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending_payment", "packed", "shipped", "completed", "cancelled"]
+        },
+        "trackingNumber": { "type": "string", "maxLength": 64 },
+        "adminNote": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "orderCode",
+        "customerName",
+        "customerWhatsapp",
+        "address",
+        "areaName",
+        "postalCode",
+        "notes",
+        "items",
+        "totalWeightGrams",
+        "subtotal",
+        "shippingCost",
+        "discount",
+        "total",
+        "promoCode",
+        "shippingCourier",
+        "shippingService",
+        "paymentMethod",
+        "paymentStatus",
+        "status",
+        "trackingNumber",
+        "adminNote",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OrderTracking": {
+      "title": "OrderTracking",
+      "description": "Public non-PII tracking projection for guest order lookup",
+      "type": "object",
+      "properties": {
+        "orderCode": { "type": "string", "minLength": 6, "maxLength": 64, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "whatsappLast4": { "type": "string", "minLength": 4, "maxLength": 4 },
+        "recipientInitial": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "cityLabel": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "itemCount": { "type": "number" },
+        "subtotal": { "type": "number" },
+        "shippingCost": { "type": "number" },
+        "discount": { "type": "number" },
+        "total": { "type": "number" },
+        "shippingCourier": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "shippingService": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["qris", "bank_transfer", "cod", "gateway"]
+        },
+        "paymentStatus": {
+          "type": "string",
+          "enum": ["unpaid", "paid", "cod_pending", "refunded"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending_payment", "packed", "shipped", "completed", "cancelled"]
+        },
+        "trackingNumber": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "orderCode",
+        "whatsappLast4",
+        "recipientInitial",
+        "cityLabel",
+        "itemCount",
+        "subtotal",
+        "shippingCost",
+        "discount",
+        "total",
+        "shippingCourier",
+        "shippingService",
+        "paymentMethod",
+        "paymentStatus",
+        "status",
+        "trackingNumber",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StoreSettings": {
+      "title": "StoreSettings",
+      "description": "Public storefront configuration for shipping origin, pickup locations, and bank details",
+      "type": "object",
+      "properties": {
+        "storeName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "originPostalCode": { "type": "string", "minLength": 5, "maxLength": 10 },
+        "originLabel": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "whatsappAdmin": { "type": "string", "minLength": 8, "maxLength": 24 },
+        "bankAccounts": { "type": "array" },
+        "qrisLabel": { "type": "string", "maxLength": 120 },
+        "codNote": { "type": "string", "maxLength": 300 },
+        "publicVouchers": { "type": "array" },
+        "storeAvatarUrl": { "type": "string", "maxLength": 200000 },
+        "badgeLabel": { "type": "string", "maxLength": 30 },
+        "badgeColor": { "type": "string", "maxLength": 20 },
+        "reviews": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "storeName",
+        "originPostalCode",
+        "originLabel",
+        "whatsappAdmin",
+        "bankAccounts",
+        "qrisLabel",
+        "codNote",
+        "updatedAt"
+      ]
+    },
+    "Promo": {
+      "title": "Promo",
+      "description": "Discount voucher code configured by store admin",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 2, "maxLength": 40, "pattern": "^[A-Z0-9_-]+$" },
+        "type": { "type": "string", "enum": ["fixed", "percent", "shipping"] },
+        "value": { "type": "number" },
+        "minSpend": { "type": "number" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "type", "value", "minSpend", "active", "updatedAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Registered store administrator UID record",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Catalog of fragrances and discovery sets"
+    },
+    "/orders/{orderCode}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Full customer orders containing PII (admin-readable only)"
+    },
+    "/orderTracking/{orderCode}": {
+      "schema": { "$ref": "#/entities/OrderTracking" },
+      "description": "Public non-PII order status summary keyed by order code"
+    },
+    "/storeSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/StoreSettings" },
+      "description": "Store shipping origin, bank transfer details, and WhatsApp contact"
+    },
+    "/promos/{promoCode}": {
+      "schema": { "$ref": "#/entities/Promo" },
+      "description": "Active discount voucher codes"
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Additional authorized admin accounts"
+    }
+  }
+}

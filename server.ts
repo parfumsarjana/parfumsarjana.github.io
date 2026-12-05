@@ -1,0 +1,825 @@
+import express, { type Request, type Response, type NextFunction } from 'express';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const app = express();
+const PORT = Number(process.env.PORT) || 3000;
+const HOST = '0.0.0.0';
+const IS_PROD = process.env.NODE_ENV === 'production';
+
+app.use(express.json({ limit: '1mb' }));
+
+interface AreaOption {
+  id: string;
+  name: string;
+  postal_code: number;
+  province: string;
+  city: string;
+  district: string;
+}
+
+const FALLBACK_AREAS: AreaOption[] = [
+  {
+    id: 'IDNP10IDNC378IDND4518',
+    name: 'Kartasura, Sukoharjo, Jawa Tengah. 57169',
+    postal_code: 57169,
+    province: 'Jawa Tengah',
+    city: 'Sukoharjo',
+    district: 'Kartasura',
+  },
+  {
+    id: 'IDNP10IDNC380IDND4540',
+    name: 'Jebres, Surakarta (Solo), Jawa Tengah. 57126',
+    postal_code: 57126,
+    province: 'Jawa Tengah',
+    city: 'Surakarta (Solo)',
+    district: 'Jebres',
+  },
+  {
+    id: 'IDNP10IDNC380IDND4539',
+    name: 'Laweyan, Surakarta (Solo), Jawa Tengah. 57141',
+    postal_code: 57141,
+    province: 'Jawa Tengah',
+    city: 'Surakarta (Solo)',
+    district: 'Laweyan',
+  },
+  {
+    id: 'IDNP10IDNC380IDND4538',
+    name: 'Banjarsari, Surakarta (Solo), Jawa Tengah. 57131',
+    postal_code: 57131,
+    province: 'Jawa Tengah',
+    city: 'Surakarta (Solo)',
+    district: 'Banjarsari',
+  },
+  {
+    id: 'IDNP34IDNC419IDND5010',
+    name: 'Depok, Sleman, DI Yogyakarta. 55281',
+    postal_code: 55281,
+    province: 'DI Yogyakarta',
+    city: 'Sleman',
+    district: 'Depok',
+  },
+  {
+    id: 'IDNP10IDNC373IDND4450',
+    name: 'Tembalang, Semarang, Jawa Tengah. 50275',
+    postal_code: 50275,
+    province: 'Jawa Tengah',
+    city: 'Semarang',
+    district: 'Tembalang',
+  },
+  {
+    id: 'IDNP6IDNC151IDND1821',
+    name: 'Kebayoran Baru, Jakarta Selatan, DKI Jakarta. 12110',
+    postal_code: 12110,
+    province: 'DKI Jakarta',
+    city: 'Jakarta Selatan',
+    district: 'Kebayoran Baru',
+  },
+  {
+    id: 'IDNP6IDNC152IDND1831',
+    name: 'Beji, Depok, Jawa Barat. 16424',
+    postal_code: 16424,
+    province: 'Jawa Barat',
+    city: 'Depok',
+    district: 'Beji',
+  },
+  {
+    id: 'IDNP9IDNC23IDND291',
+    name: 'Coblong, Bandung, Jawa Barat. 40132',
+    postal_code: 40132,
+    province: 'Jawa Barat',
+    city: 'Bandung',
+    district: 'Coblong',
+  },
+  {
+    id: 'IDNP11IDNC444IDND5280',
+    name: 'Gubeng, Surabaya, Jawa Timur. 60281',
+    postal_code: 60281,
+    province: 'Jawa Timur',
+    city: 'Surabaya',
+    district: 'Gubeng',
+  },
+  {
+    id: 'IDNP11IDNC256IDND3110',
+    name: 'Lowokwaru, Malang, Jawa Timur. 65141',
+    postal_code: 65141,
+    province: 'Jawa Timur',
+    city: 'Malang',
+    district: 'Lowokwaru',
+  },
+  {
+    id: 'IDNP1IDNC278IDND3390',
+    name: 'Medan Baru, Medan, Sumatera Utara. 20153',
+    postal_code: 20153,
+    province: 'Sumatera Utara',
+    city: 'Medan',
+    district: 'Medan Baru',
+  },
+  {
+    id: 'IDNP27IDNC254IDND3080',
+    name: 'Tamalanrea, Makassar, Sulawesi Selatan. 90245',
+    postal_code: 90245,
+    province: 'Sulawesi Selatan',
+    city: 'Makassar',
+    district: 'Tamalanrea',
+  },
+];
+
+interface CourierRate {
+  id: string;
+  courierCode: string;
+  courierName: string;
+  serviceCode?: string;
+  serviceName: string;
+  description: string;
+  duration: string;
+  price: number;
+  type: 'pickup' | 'courier';
+}
+
+const PICKUP_RATES: CourierRate[] = [
+  {
+    id: 'pickup_ums',
+    courierCode: 'pickup',
+    courierName: 'Ambil di Toko',
+    serviceCode: 'pickup',
+    serviceName: 'Cabang UMS Kartasura',
+    description: 'Jl. Gatak 1 belakang Kampus 1 UMS',
+    duration: 'Siap dalam 1-2 jam',
+    price: 0,
+    type: 'pickup',
+  },
+  {
+    id: 'pickup_uns',
+    courierCode: 'pickup',
+    courierName: 'Ambil di Toko',
+    serviceCode: 'pickup',
+    serviceName: 'Cabang UNS Jebres',
+    description: 'Jl. Kartika belakang Kampus UNS',
+    duration: 'Siap dalam 1-2 jam',
+    price: 0,
+    type: 'pickup',
+  },
+];
+
+let lastBiteshipError = '';
+
+function getBiteshipConfig() {
+  const rawKey = (process.env.BITESHIP_API_KEY || '').trim();
+  const authHeader = rawKey
+    ? rawKey.toLowerCase().startsWith('bearer ')
+      ? rawKey
+      : `Bearer ${rawKey}`
+    : '';
+  const rawToken = rawKey.replace(/^bearer\s+/i, '');
+  const envMode: 'test' | 'live' | 'custom' | 'none' = !rawToken
+    ? 'none'
+    : rawToken.startsWith('biteship_test.')
+      ? 'test'
+      : rawToken.startsWith('biteship_live.')
+        ? 'live'
+        : 'custom';
+  return { rawKey: rawToken, authHeader, envMode };
+}
+
+function computeEstimatorZoneMultiplier(postalCode: string): { label: string; factor: number; extraDay: number } {
+  if (/^57/.test(postalCode)) {
+    return { label: 'Solo Raya', factor: 1, extraDay: 0 };
+  }
+  if (/^(5|6|4|1)/.test(postalCode)) {
+    return { label: 'Pulau Jawa', factor: 1.6, extraDay: 1 };
+  }
+  return { label: 'Luar Pulau Jawa', factor: 3.1, extraDay: 3 };
+}
+
+app.get('/api/health', (_req: Request, res: Response) => {
+  const biteship = getBiteshipConfig();
+  res.json({
+    ok: true,
+    shippingMode: biteship.authHeader ? 'biteship' : 'estimator',
+    biteshipEnv: biteship.envMode,
+    lastBiteshipError: lastBiteshipError || null,
+    paymentGatewayConfigured: Boolean(process.env.PAYMENT_GATEWAY_SERVER_KEY),
+    paymentProvider: process.env.PAYMENT_GATEWAY_PROVIDER || 'midtrans',
+  });
+});
+
+app.get('/api/shipping/areas', async (req: Request, res: Response) => {
+  const rawQuery = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+  const biteship = getBiteshipConfig();
+  if (rawQuery.length < 2 || rawQuery.length > 80) {
+    return res.json({ mode: biteship.authHeader ? 'biteship' : 'estimator', areas: [] });
+  }
+
+  if (biteship.authHeader) {
+    try {
+      const url = `https://api.biteship.com/v1/maps/areas?countries=ID&input=${encodeURIComponent(rawQuery)}&type=single`;
+      const upstream = await fetch(url, {
+        headers: {
+          Authorization: biteship.authHeader,
+          'Content-Type': 'application/json',
+        },
+      });
+      if (upstream.ok) {
+        lastBiteshipError = '';
+        const data = (await upstream.json()) as {
+          areas?: Array<{
+            id: string;
+            name: string;
+            postal_code: number;
+            administrative_division_level_1_name?: string;
+            administrative_division_level_2_name?: string;
+            administrative_division_level_3_name?: string;
+          }>;
+        };
+        const areas: AreaOption[] = (data.areas || []).slice(0, 10).map((a) => ({
+          id: String(a.id),
+          name: String(a.name),
+          postal_code: Number(a.postal_code) || 0,
+          province: String(a.administrative_division_level_1_name || ''),
+          city: String(a.administrative_division_level_2_name || ''),
+          district: String(a.administrative_division_level_3_name || ''),
+        }));
+        return res.json({ mode: 'biteship', areas });
+      }
+      const errText = await upstream.text().catch(() => '');
+      lastBiteshipError = `Areas HTTP ${upstream.status}: ${errText.slice(0, 200)}`;
+      console.warn(`Biteship areas HTTP ${upstream.status}:`, errText.slice(0, 240));
+    } catch (err) {
+      lastBiteshipError = err instanceof Error ? err.message : 'Network error';
+      console.warn('Biteship area lookup error, falling back to estimator:', err);
+    }
+  }
+
+  const lower = rawQuery.toLowerCase();
+  const matched = FALLBACK_AREAS.filter(
+    (a) =>
+      a.name.toLowerCase().includes(lower) ||
+      String(a.postal_code).includes(lower) ||
+      a.city.toLowerCase().includes(lower) ||
+      a.district.toLowerCase().includes(lower),
+  );
+  return res.json({
+    mode: 'estimator',
+    areas: matched.length > 0 ? matched : FALLBACK_AREAS.slice(0, 6),
+  });
+});
+
+app.post('/api/shipping/rates', async (req: Request, res: Response) => {
+  const body = (req.body || {}) as {
+    originPostalCode?: string | number;
+    destinationPostalCode?: string | number;
+    destinationAreaId?: string;
+    weightGrams?: number;
+    subtotal?: number;
+  };
+
+  const originPostal = String(body.originPostalCode || '57169').replace(/\D/g, '').slice(0, 5) || '57169';
+  const destPostal = String(body.destinationPostalCode || '').replace(/\D/g, '').slice(0, 5);
+  const weightGrams = Math.max(100, Math.min(50000, Math.round(Number(body.weightGrams) || 250)));
+  const subtotal = Math.max(0, Math.min(100000000, Math.round(Number(body.subtotal) || 0)));
+  const biteship = getBiteshipConfig();
+
+  if (!/^\d{5}$/.test(destPostal)) {
+    return res.json({
+      mode: biteship.authHeader ? 'biteship' : 'estimator',
+      rates: PICKUP_RATES,
+    });
+  }
+
+  if (biteship.authHeader) {
+    try {
+      const payload: Record<string, unknown> = {
+        origin_postal_code: Number(originPostal),
+        destination_postal_code: Number(destPostal),
+        couriers: 'jne,jnt,sicepat,anteraja,pos',
+        items: [
+          {
+            name: 'Parfum Sarjana',
+            description: 'Fragrance Order',
+            value: subtotal || 50000,
+            weight: weightGrams,
+            quantity: 1,
+          },
+        ],
+      };
+      if (typeof body.destinationAreaId === 'string' && /^[a-zA-Z0-9_-]{4,80}$/.test(body.destinationAreaId)) {
+        payload.destination_area_id = body.destinationAreaId;
+      }
+
+      const upstream = await fetch('https://api.biteship.com/v1/rates/couriers', {
+        method: 'POST',
+        headers: {
+          Authorization: biteship.authHeader,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+      });
+
+      if (upstream.ok) {
+        lastBiteshipError = '';
+        const data = (await upstream.json()) as {
+          pricing?: Array<{
+            courier_code?: string;
+            courier_name?: string;
+            courier_service_code?: string;
+            courier_service_name?: string;
+            description?: string;
+            duration?: string;
+            price?: number;
+          }>;
+        };
+        const courierRates: CourierRate[] = (data.pricing || []).map((p, idx) => ({
+          id: `${p.courier_code || 'courier'}_${p.courier_service_code || idx}_${idx}`,
+          courierCode: String(p.courier_code || 'courier'),
+          courierName: String(p.courier_name || 'Ekspedisi'),
+          serviceCode: String(p.courier_service_code || 'reg'),
+          serviceName: String(p.courier_service_name || 'Reguler'),
+          description: String(p.description || 'Pengiriman standar'),
+          duration: String(p.duration || '2-4 hari'),
+          price: Math.max(0, Math.round(Number(p.price) || 0)),
+          type: 'courier',
+        }));
+
+        return res.json({
+          mode: 'biteship',
+          rates: [...PICKUP_RATES, ...courierRates],
+        });
+      }
+      const errText = await upstream.text().catch(() => '');
+      lastBiteshipError = `Rates HTTP ${upstream.status}: ${errText.slice(0, 200)}`;
+      console.warn(`Biteship rates HTTP ${upstream.status}:`, errText.slice(0, 240));
+    } catch (err) {
+      lastBiteshipError = err instanceof Error ? err.message : 'Network error';
+      console.warn('Biteship rates lookup error, falling back to estimator:', err);
+    }
+  }
+
+  const kg = Math.max(1, Math.ceil(weightGrams / 1000));
+  const zone = computeEstimatorZoneMultiplier(destPostal);
+  const estimatedCouriers: CourierRate[] = [
+    {
+      id: 'jne_reg',
+      courierCode: 'jne',
+      courierName: 'JNE',
+      serviceCode: 'reg',
+      serviceName: 'REG (Reguler)',
+      description: `Estimasi tarif ${zone.label} (${kg} kg)`,
+      duration: `${1 + zone.extraDay}-${3 + zone.extraDay} hari`,
+      price: Math.round(9000 * zone.factor * kg),
+      type: 'courier',
+    },
+    {
+      id: 'jnt_ez',
+      courierCode: 'jnt',
+      courierName: 'J&T Express',
+      serviceCode: 'ez',
+      serviceName: 'EZ (Reguler)',
+      description: `Estimasi tarif ${zone.label} (${kg} kg)`,
+      duration: `${1 + zone.extraDay}-${3 + zone.extraDay} hari`,
+      price: Math.round(9500 * zone.factor * kg),
+      type: 'courier',
+    },
+    {
+      id: 'sicepat_reg',
+      courierCode: 'sicepat',
+      courierName: 'SiCepat',
+      serviceCode: 'reg',
+      serviceName: 'REG (Cepat & Hemat)',
+      description: `Estimasi tarif ${zone.label} (${kg} kg)`,
+      duration: `${1 + zone.extraDay}-${2 + zone.extraDay} hari`,
+      price: Math.round(8500 * zone.factor * kg),
+      type: 'courier',
+    },
+    {
+      id: 'anteraja_reg',
+      courierCode: 'anteraja',
+      courierName: 'AnterAja',
+      serviceCode: 'reg',
+      serviceName: 'Reguler',
+      description: `Estimasi tarif ${zone.label} (${kg} kg)`,
+      duration: `${2 + zone.extraDay}-${4 + zone.extraDay} hari`,
+      price: Math.round(8000 * zone.factor * kg),
+      type: 'courier',
+    },
+  ];
+
+  return res.json({
+    mode: 'estimator',
+    rates: [...PICKUP_RATES, ...estimatedCouriers],
+  });
+});
+
+function mapCourierCompany(rawCourier: string): string {
+  const lower = rawCourier.trim().toLowerCase();
+  if (lower.includes('j&t') || lower.includes('jnt')) return 'jnt';
+  if (lower.includes('sicepat')) return 'sicepat';
+  if (lower.includes('anteraja')) return 'anteraja';
+  if (lower.includes('pos')) return 'pos';
+  if (lower.includes('jne')) return 'jne';
+  return lower.replace(/[^a-z0-9]/g, '') || 'jne';
+}
+
+function mapCourierType(rawService: string, explicitCode?: string): string {
+  if (explicitCode && /^[a-z0-9_-]{2,24}$/i.test(explicitCode)) {
+    return explicitCode.toLowerCase();
+  }
+  const lower = rawService.trim().toLowerCase();
+  if (lower.includes('ez')) return 'ez';
+  if (lower.includes('yes')) return 'yes';
+  if (lower.includes('oke')) return 'oke';
+  if (lower.includes('sameday') || lower.includes('same day')) return 'same_day';
+  if (lower.includes('instant')) return 'instant';
+  if (lower.includes('best')) return 'best';
+  return 'reg';
+}
+
+app.post('/api/shipping/orders', async (req: Request, res: Response) => {
+  const biteship = getBiteshipConfig();
+  if (!biteship.authHeader) {
+    return res.status(400).json({
+      ok: false,
+      error: 'BITESHIP_API_KEY belum terpasang di server environment.',
+    });
+  }
+
+  const body = (req.body || {}) as {
+    orderCode?: string;
+    originContactName?: string;
+    originContactPhone?: string;
+    originAddress?: string;
+    originPostalCode?: string | number;
+    destinationContactName?: string;
+    destinationContactPhone?: string;
+    destinationAddress?: string;
+    destinationPostalCode?: string | number;
+    destinationNote?: string;
+    courierCompany?: string;
+    courierType?: string;
+    courierName?: string;
+    serviceName?: string;
+    codAmount?: number;
+    items?: Array<{
+      name?: string;
+      title?: string;
+      description?: string;
+      variantLabel?: string;
+      value?: number;
+      price?: number;
+      quantity?: number;
+      weight?: number;
+      weightGrams?: number;
+    }>;
+  };
+
+  const originPostal = Number(String(body.originPostalCode || '57169').replace(/\D/g, '').slice(0, 5)) || 57169;
+  const destPostal = Number(String(body.destinationPostalCode || '').replace(/\D/g, '').slice(0, 5));
+  if (!destPostal || String(destPostal).length !== 5) {
+    return res.status(400).json({
+      ok: false,
+      error: 'Kode pos tujuan (5 digit) wajib diisi untuk membuat order Biteship.',
+    });
+  }
+
+  const courierCompany = body.courierCompany
+    ? mapCourierCompany(body.courierCompany)
+    : mapCourierCompany(body.courierName || 'jne');
+  const courierType = mapCourierType(body.serviceName || 'reg', body.courierType);
+
+  const items = Array.isArray(body.items) && body.items.length > 0
+    ? body.items.slice(0, 20).map((it) => ({
+        name: String(it.name || it.title || 'Parfum Sarjana').slice(0, 100),
+        description: String(it.description || it.variantLabel || 'Parfum').slice(0, 160),
+        category: 'fashion',
+        value: Math.max(1000, Math.round(Number(it.value ?? it.price) || 50000)),
+        quantity: Math.max(1, Math.round(Number(it.quantity) || 1)),
+        weight: Math.max(50, Math.round(Number(it.weight ?? it.weightGrams) || 150)),
+      }))
+    : [
+        {
+          name: 'Parfum Sarjana',
+          description: 'Pesanan Parfum',
+          category: 'fashion',
+          value: 50000,
+          quantity: 1,
+          weight: 200,
+        },
+      ];
+
+  const originPhone = String(body.originContactPhone || '085156860437').replace(/\D/g, '') || '085156860437';
+  const destPhone = String(body.destinationContactPhone || '').replace(/\D/g, '');
+  if (destPhone.length < 8) {
+    return res.status(400).json({
+      ok: false,
+      error: 'Nomor telepon penerima tidak valid.',
+    });
+  }
+
+  const payload: Record<string, unknown> = {
+    shipper_contact_name: String(body.originContactName || 'Parfum Sarjana').slice(0, 80),
+    shipper_contact_phone: originPhone.slice(0, 20),
+    shipper_organization: 'Parfum Sarjana',
+    origin_contact_name: String(body.originContactName || 'Parfum Sarjana').slice(0, 80),
+    origin_contact_phone: originPhone.slice(0, 20),
+    origin_address: String(body.originAddress || 'Jl. Gatak 1, Pabelan, Kartasura, Sukoharjo').slice(0, 250),
+    origin_postal_code: originPostal,
+    destination_contact_name: String(body.destinationContactName || 'Pelanggan').slice(0, 80),
+    destination_contact_phone: destPhone.slice(0, 20),
+    destination_address: String(body.destinationAddress || 'Alamat Penerima').slice(0, 300),
+    destination_postal_code: destPostal,
+    destination_note: String(body.destinationNote || '').slice(0, 200),
+    courier_company: courierCompany,
+    courier_type: courierType,
+    delivery_type: 'now',
+    order_note: body.orderCode ? `Order ${body.orderCode}` : undefined,
+    reference_id: body.orderCode || undefined,
+    items,
+  };
+
+  if (body.codAmount && Number(body.codAmount) > 0) {
+    payload.destination_cash_on_delivery = Math.round(Number(body.codAmount));
+    payload.destination_cash_on_delivery_type = '7_days';
+  }
+
+  try {
+    const upstream = await fetch('https://api.biteship.com/v1/orders', {
+      method: 'POST',
+      headers: {
+        Authorization: biteship.authHeader,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
+
+    const data = (await upstream.json().catch(() => ({}))) as {
+      success?: boolean;
+      id?: string;
+      status?: string;
+      error?: string;
+      message?: string;
+      courier?: {
+        company?: string;
+        type?: string;
+        waybill_id?: string;
+        tracking_id?: string;
+        link?: string;
+      };
+    };
+
+    if (!upstream.ok || !data.id) {
+      console.warn(`Biteship create order failed (${upstream.status}):`, JSON.stringify(data).slice(0, 300));
+      return res.status(upstream.status >= 400 ? upstream.status : 502).json({
+        ok: false,
+        error: data.error || data.message || `Biteship mengembalikan status ${upstream.status}`,
+      });
+    }
+
+    return res.json({
+      ok: true,
+      envMode: biteship.envMode,
+      biteshipOrderId: data.id,
+      status: data.status || 'confirmed',
+      waybillId: data.courier?.waybill_id || '',
+      trackingUrl: data.courier?.link || '',
+    });
+  } catch (err) {
+    console.warn('Biteship create order network error:', err);
+    return res.status(502).json({
+      ok: false,
+      error: 'Gagal menghubungi server Biteship.',
+    });
+  }
+});
+
+app.get('/api/shipping/orders/:id', async (req: Request, res: Response) => {
+  const biteship = getBiteshipConfig();
+  if (!biteship.authHeader) {
+    return res.status(400).json({ ok: false, error: 'BITESHIP_API_KEY belum terpasang.' });
+  }
+  const orderId = String(req.params.id || '').trim();
+  if (!/^[a-zA-Z0-9_-]{4,80}$/.test(orderId)) {
+    return res.status(400).json({ ok: false, error: 'ID order Biteship tidak valid.' });
+  }
+
+  try {
+    const upstream = await fetch(`https://api.biteship.com/v1/orders/${encodeURIComponent(orderId)}`, {
+      headers: {
+        Authorization: biteship.authHeader,
+        'Content-Type': 'application/json',
+      },
+    });
+    const data = (await upstream.json().catch(() => ({}))) as {
+      id?: string;
+      status?: string;
+      error?: string;
+      message?: string;
+      courier?: {
+        waybill_id?: string;
+        link?: string;
+      };
+    };
+    if (!upstream.ok) {
+      return res.status(upstream.status).json({
+        ok: false,
+        error: data.error || data.message || `HTTP ${upstream.status}`,
+      });
+    }
+    return res.json({
+      ok: true,
+      biteshipOrderId: data.id || orderId,
+      status: data.status || '',
+      waybillId: data.courier?.waybill_id || '',
+      trackingUrl: data.courier?.link || '',
+    });
+  } catch {
+    return res.status(502).json({ ok: false, error: 'Gagal menghubungi server Biteship.' });
+  }
+});
+
+app.post('/api/shipping/orders/:id/cancel', async (req: Request, res: Response) => {
+  const biteship = getBiteshipConfig();
+  if (!biteship.authHeader) {
+    return res.status(400).json({ ok: false, error: 'BITESHIP_API_KEY belum terpasang.' });
+  }
+  const orderId = String(req.params.id || '').trim();
+  if (!/^[a-zA-Z0-9_-]{4,80}$/.test(orderId)) {
+    return res.status(400).json({ ok: false, error: 'ID order Biteship tidak valid.' });
+  }
+
+  const body = (req.body || {}) as { reasonCode?: string; reason?: string };
+
+  try {
+    const upstream = await fetch(
+      `https://api.biteship.com/v1/orders/${encodeURIComponent(orderId)}/cancel`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: biteship.authHeader,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          cancellation_reason_code: body.reasonCode || 'change_courier',
+          cancellation_reason: body.reason || 'Dibatalkan oleh admin toko',
+        }),
+      },
+    );
+    const data = (await upstream.json().catch(() => ({}))) as {
+      id?: string;
+      status?: string;
+      error?: string;
+      message?: string;
+    };
+    if (!upstream.ok) {
+      console.warn(`Biteship cancel HTTP ${upstream.status}:`, JSON.stringify(data).slice(0, 240));
+      return res.status(upstream.status).json({
+        ok: false,
+        error: data.error || data.message || `HTTP ${upstream.status}`,
+      });
+    }
+    return res.json({
+      ok: true,
+      biteshipOrderId: data.id || orderId,
+      status: data.status || 'cancelled',
+    });
+  } catch {
+    return res.status(502).json({ ok: false, error: 'Gagal menghubungi server Biteship.' });
+  }
+});
+
+app.post('/api/payments/create', async (req: Request, res: Response) => {
+  const body = (req.body || {}) as {
+    orderCode?: string;
+    method?: string;
+    amount?: number;
+    customerName?: string;
+    customerWhatsapp?: string;
+  };
+
+  const orderCode = typeof body.orderCode === 'string' ? body.orderCode.trim() : '';
+  const method = typeof body.method === 'string' ? body.method.trim() : '';
+  const amount = Math.round(Number(body.amount) || 0);
+
+  if (!/^[a-zA-Z0-9_-]{4,64}$/.test(orderCode) || amount <= 0) {
+    return res.status(400).json({ error: 'Data pesanan tidak valid.' });
+  }
+
+  const serverKey = process.env.PAYMENT_GATEWAY_SERVER_KEY;
+  const provider = (process.env.PAYMENT_GATEWAY_PROVIDER || 'midtrans').toLowerCase();
+
+  if (serverKey && method === 'gateway' && provider === 'midtrans') {
+    try {
+      const authHeader = Buffer.from(`${serverKey}:`).toString('base64');
+      const snapRes = await fetch('https://app.sandbox.midtrans.com/snap/v1/transactions', {
+        method: 'POST',
+        headers: {
+          Authorization: `Basic ${authHeader}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          transaction_details: {
+            order_id: orderCode,
+            gross_amount: amount,
+          },
+          customer_details: {
+            first_name: String(body.customerName || 'Pelanggan').slice(0, 60),
+            phone: String(body.customerWhatsapp || '').slice(0, 25),
+          },
+        }),
+      });
+      if (snapRes.ok) {
+        const snapData = (await snapRes.json()) as { token?: string; redirect_url?: string };
+        return res.json({
+          mode: 'gateway',
+          provider: 'midtrans',
+          orderCode,
+          snapToken: snapData.token || null,
+          redirectUrl: snapData.redirect_url || null,
+        });
+      }
+    } catch (err) {
+      console.warn('Payment gateway error, falling back to manual instructions:', err);
+    }
+  }
+
+  return res.json({
+    mode: 'manual',
+    provider: serverKey ? provider : 'direct',
+    orderCode,
+    amount,
+    method,
+    status: method === 'cod' ? 'cod_confirmed' : 'awaiting_payment',
+  });
+});
+
+app.use((req: Request, res: Response, next: NextFunction) => {
+  let pathname = req.path;
+  try {
+    pathname = decodeURIComponent(req.path);
+  } catch {
+    return res.status(400).send('Bad request');
+  }
+  if (
+    pathname.startsWith('/.') ||
+    pathname === '/server.ts' ||
+    pathname === '/server.js' ||
+    pathname === '/package.json' ||
+    pathname === '/package-lock.json' ||
+    pathname === '/tsconfig.json' ||
+    pathname === '/vite.config.ts' ||
+    pathname === '/eslint.config.mjs' ||
+    pathname === '/metadata.json' ||
+    pathname === '/firebase-blueprint.json' ||
+    pathname === '/firebase-applet-config.json' ||
+    pathname === '/firestore.rules' ||
+    pathname === '/DRAFT_firestore.rules' ||
+    pathname === '/security_spec.md' ||
+    pathname === '/firestore.rules.test.ts' ||
+    pathname.endsWith('.bsdesign')
+  ) {
+    return res.status(404).send('Not found');
+  }
+  next();
+});
+
+app.use((req: Request, res: Response, next: NextFunction) => {
+  if (req.originalUrl === '/shop') {
+    return res.redirect(301, '/shop/');
+  }
+  next();
+});
+
+async function startServer() {
+  if (IS_PROD) {
+    const distShop = path.join(__dirname, 'dist', 'shop');
+    app.use('/shop', express.static(distShop));
+    app.use('/shop', (_req: Request, res: Response) => {
+      res.sendFile(path.join(distShop, 'index.html'));
+    });
+  } else {
+    const { createServer } = await import('vite');
+    const vite = await createServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  }
+
+  app.use(
+    express.static(__dirname, {
+      extensions: ['html'],
+    }),
+  );
+
+  app.listen(PORT, HOST, () => {
+    console.log(`Server running at http://${HOST}:${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});
