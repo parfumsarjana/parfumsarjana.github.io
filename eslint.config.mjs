@@ -4,12 +4,12 @@ export default [
   {
     ignores: [
       'dist/**',
+      'shop/**',
       'node_modules/**',
       'absensi/**',
       'jejakdana/**',
       'pos-kasir/**',
       'assets/**',
-      'src/**',
       'server.ts',
       'vite.config.ts',
       'firestore.rules.test.ts',
