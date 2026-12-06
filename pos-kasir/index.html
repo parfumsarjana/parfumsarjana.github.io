@@ -458,6 +458,31 @@ dialog.closing::backdrop { animation: bdOut .15s ease-in forwards; }
   .seg button .lb { display: none; }
   .seg button { padding: 10px 13px; }
 }
+.num-fmt { font-variant-numeric: tabular-nums; }
+.nav-btn { position: relative; }
+.nav-bd { margin-left: auto; background: var(--bad); color: #fff; border-radius: 99px; min-width: 19px; height: 19px; padding: 0 6px; font-size: 11px; font-weight: 800; display: inline-grid; place-items: center; line-height: 1; font-variant-numeric: tabular-nums; }
+body.side-min header nav button.nav-btn .nav-bd { position: absolute; top: 4px; right: 6px; margin-left: 0; min-width: 17px; height: 17px; padding: 0 4px; font-size: 10px; }
+@media (max-width: 720px) {
+  header nav button .nav-bd { position: absolute; top: 4px; right: 12%; margin-left: 0; min-width: 17px; height: 17px; padding: 0 4px; font-size: 10px; border: 1.5px solid #000; }
+}
+.notif-push-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--soft); margin-bottom: 16px; }
+.notif-list { display: flex; flex-direction: column; gap: 10px; }
+.notif-card { border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; background: var(--panel); border-left: 3px solid var(--line); }
+.notif-card.st-pending { border-left-color: #d97706; background: #fffbeb; }
+.notif-card.st-approved, .notif-card.st-applied { border-left-color: #16a34a; }
+.notif-card.st-rejected { border-left-color: var(--bad); }
+.notif-card.unread { box-shadow: inset 0 0 0 1px rgba(250, 204, 21, .7); }
+.notif-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+.notif-title { font-weight: 800; font-size: 14px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.notif-st { font-size: 11px; font-weight: 800; letter-spacing: .03em; text-transform: uppercase; }
+.notif-st.pending { color: #b45309; }
+.notif-st.approved, .notif-st.applied { color: #15803d; }
+.notif-st.rejected { color: #b91c1c; }
+.notif-new { font-size: 10px; font-weight: 800; color: #000; background: var(--acc); padding: 2px 6px; border-radius: 4px; text-transform: uppercase; }
+.notif-meta { color: var(--mute); font-size: 12.5px; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.notif-summary { margin-top: 8px; font-size: 13.5px; line-height: 1.5; }
+.notif-items { margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--soft); border: 1px solid var(--line); font-size: 12.5px; display: grid; gap: 4px; font-variant-numeric: tabular-nums; }
+.notif-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 </style>
 </head>
 <body class="login-mode">
@@ -1080,10 +1105,81 @@ const _logicFallback = {
       const mName = x.member ? String(x.member.name || "").toLowerCase() : "", mPhone = x.member ? String(x.member.phone || "").toLowerCase() : "";
       return String(x.id || "").toLowerCase().includes(qs) || mName.includes(qs) || mPhone.includes(qs) || (Array.isArray(x.items) && x.items.some(i => String(i.name || "").toLowerCase().includes(qs)));
     });
+  },
+  formatThousandDots(val, { allowDecimal = false, allowNegative = false } = {}) {
+    if (val === null || val === undefined || val === "") return "";
+    if (typeof val === "number") {
+      if (!Number.isFinite(val)) return "";
+      const neg = allowNegative && val < 0, abs = Math.abs(val);
+      if (allowDecimal) {
+        const [intPart, decPart] = String(abs).split(".");
+        return (neg ? "-" : "") + intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ".") + (decPart ? "," + decPart : "");
+      }
+      return (neg ? "-" : "") + String(Math.round(abs)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+    }
+    const s = String(val).trim(); if (!s) return "";
+    const neg = allowNegative && s.startsWith("-"), body = s.startsWith("-") ? s.slice(1) : s;
+    if (allowDecimal) {
+      const ci = body.indexOf(","), hc = ci >= 0;
+      const ri = (hc ? body.slice(0, ci) : body).replace(/\D/g, ""), rd = hc ? body.slice(ci + 1).replace(/\D/g, "") : "";
+      const ni = ri ? ri.replace(/^0+(?=\d)/, "") : (hc ? "0" : "");
+      const gr = ni.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+      if (!gr && !hc) return neg ? "-" : "";
+      return (neg ? "-" : "") + gr + (hc ? "," + rd : "");
+    }
+    const d = body.replace(/\D/g, "");
+    if (!d) return neg ? "-" : "";
+    return (neg ? "-" : "") + d.replace(/^0+(?=\d)/, "").replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  },
+  parseFormattedNumber(val, { allowDecimal = false, allowNegative = false } = {}) {
+    if (val === null || val === undefined) return null;
+    if (typeof val === "number") return Number.isFinite(val) ? val : null;
+    const s = String(val).trim(); if (!s) return null;
+    const neg = allowNegative && s.startsWith("-"), body = s.startsWith("-") ? s.slice(1) : s;
+    if (allowDecimal) {
+      const cl = body.replace(/\./g, "").replace(",", ".").replace(/[^0-9.]/g, "");
+      if (!cl || cl === ".") return null;
+      const fd = cl.indexOf(".");
+      const nm = fd >= 0 ? cl.slice(0, fd + 1) + cl.slice(fd + 1).replace(/\./g, "") : cl;
+      const num = parseFloat((neg ? "-" : "") + nm);
+      return Number.isFinite(num) ? num : null;
+    }
+    const d = body.replace(/\D/g, "");
+    if (!d) return null;
+    const num = Number((neg ? "-" : "") + d);
+    return Number.isFinite(num) ? num : null;
+  },
+  APPROVAL_OPS: ["stok_masuk", "stok_keluar", "opname", "cash_masuk", "cash_keluar", "audit_cash"],
+  OP_LABELS: { stok_masuk: "Stok Masuk", stok_keluar: "Stok Keluar", opname: "Stok Opname", cash_masuk: "Cash Masuk", cash_keluar: "Cash Keluar", audit_cash: "Audit Cash" },
+  requiresAdminApproval(isAdmin, opKind) { return !isAdmin && _logicFallback.APPROVAL_OPS.includes(opKind); },
+  filterNotificationsForUser(notifs = [], { isAdmin = false, branchKey = "", allowedBranches = [], status = "all", kind = "all", q = "" } = {}) {
+    const qs = String(q || "").trim().toLowerCase(), bs = new Set((allowedBranches || []).filter(Boolean));
+    return (notifs || []).filter(n => {
+      if (!n || !_logicFallback.APPROVAL_OPS.includes(n.kind)) return false;
+      if (n.kind === "penjualan" || n.src === "penjualan" || n.cat === "penjualan") return false;
+      if (!isAdmin) {
+        if (branchKey) { if (n.bk !== branchKey) return false; }
+        else if (bs.size) { if (!bs.has(n.bk)) return false; }
+        else return false;
+        if (n.status === "pending") return false;
+      }
+      if (status && status !== "all") {
+        if (status === "changes") { if (!["approved", "rejected", "applied"].includes(n.status)) return false; }
+        else if (n.status !== status) return false;
+      }
+      if (kind && kind !== "all") {
+        if (kind === "stok") { if (!["stok_masuk", "stok_keluar", "opname"].includes(n.kind)) return false; }
+        else if (kind === "cash") { if (!["cash_masuk", "cash_keluar", "audit_cash"].includes(n.kind)) return false; }
+        else if (n.kind !== kind) return false;
+      }
+      if (!qs) return true;
+      const hay = [_logicFallback.OP_LABELS[n.kind] || n.kind, n.branch, n.bk, n.byName, n.by, n.actorName, n.summary, n.note, n.reviewNote].filter(Boolean).join(" ").toLowerCase();
+      return hay.includes(qs);
+    });
   }
 };
 const _logic = await import("./logic.js").catch(() => _logicFallback);
-const { DENOMS, roundPts, parsePtsInput, calcStaffPoints, calcStaffPointsFromDailyProd, calcDailyStaffPoints, validateKasirCheckout, sumDenomCounts, calcCashAudit, isBackdropOutsideClick, withTimeout, resolveInitialAuth, resolveLoginBranchSelection, staffDisplayName, calcStaffPerformance, getNavSubTabs, evalPromoBonus, calcPromo, bottleWeightOf, calcBibitMlFromWeight, parseImportDecimal, parseImportPrice, parseProductImportRows, calcStaffOwnSummary, filterStaffOwnSales } = { ..._logicFallback, ..._logic };
+const { DENOMS, roundPts, parsePtsInput, calcStaffPoints, calcStaffPointsFromDailyProd, calcDailyStaffPoints, validateKasirCheckout, sumDenomCounts, calcCashAudit, isBackdropOutsideClick, withTimeout, resolveInitialAuth, resolveLoginBranchSelection, staffDisplayName, calcStaffPerformance, getNavSubTabs, evalPromoBonus, calcPromo, bottleWeightOf, calcBibitMlFromWeight, parseImportDecimal, parseImportPrice, parseProductImportRows, calcStaffOwnSummary, filterStaffOwnSales, formatThousandDots, parseFormattedNumber, APPROVAL_OPS, OP_LABELS, requiresAdminApproval, filterNotificationsForUser } = { ..._logicFallback, ..._logic };
 
 const app = initializeApp(firebaseConfig), db = getFirestore(app), auth = getAuth(app);
 
@@ -1095,6 +1191,38 @@ const lsDel = k => { try { localStorage.removeItem(k); } catch (_) {} };
 const rp = n => "Rp " + Math.round(n || 0).toLocaleString("id-ID");
 const esc = s => String(s == null ? "" : s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const num = v => typeof v === "number" ? v : (+String(v == null ? "" : v).replace(/[^\d-]/g, "") || 0);
+const numVal = (v, opts) => { const n = parseFormattedNumber(v, opts); return n === null ? 0 : n; };
+const fmtInputVal = (v, opts) => (v === null || v === undefined || v === "") ? "" : formatThousandDots(v, opts);
+function applyDotFormatToInput(el, ev) {
+  const mode = el && el.dataset && el.dataset.fmtNum;
+  if (!mode) return;
+  const allowDecimal = mode === "dec", allowNegative = mode === "signed-int";
+  let raw = el.value;
+  let caret = el.selectionStart == null ? raw.length : el.selectionStart;
+  if (allowDecimal && ev && ev.inputType === "insertText" && ev.data === "." && caret > 0 && raw[caret - 1] === ".") {
+    raw = raw.slice(0, caret - 1) + "," + raw.slice(caret);
+  }
+  const sigRe = allowDecimal ? /[\d,]/ : allowNegative ? /[\d-]/ : /\d/;
+  let sigBefore = 0;
+  for (let i = 0; i < Math.min(caret, raw.length); i++) if (sigRe.test(raw[i])) sigBefore++;
+  const formatted = formatThousandDots(raw, { allowDecimal, allowNegative });
+  if (formatted !== el.value) {
+    el.value = formatted;
+    if (document.activeElement === el && el.setSelectionRange) {
+      let nextPos = formatted.length, seen = 0;
+      if (sigBefore === 0) nextPos = (allowNegative && formatted.startsWith("-")) ? 1 : 0;
+      else {
+        for (let i = 0; i < formatted.length; i++) {
+          if (sigRe.test(formatted[i])) {
+            seen++;
+            if (seen >= sigBefore) { nextPos = i + 1; break; }
+          }
+        }
+      }
+      try { el.setSelectionRange(nextPos, nextPos); } catch (_) {}
+    }
+  }
+}
 
 let toastTimeout;
 function toast(m) {
@@ -1187,7 +1315,8 @@ const S = {
   nameMap: {}, pSort: { k: "name", d: 1 }, reward: null,
   stk: { sub: "produk", pBr: "Semua", view: "hist", from: "", to: "", br: "Semua", prod: "", type: "", kat: "", logs: null, q: "", cat: "Semua", sel: new Set(), ft: "in" },
   cashMap: {}, cash: { from: "", to: "", br: "Semua", type: "", kat: "", q: "", logs: null, ft: "in" },
-  cashAudit: { bk: "", real: "", counts: {}, note: "" }
+  cashAudit: { bk: "", real: "", counts: {}, note: "" },
+  notif: { status: "all", kind: "all", q: "", reqMap: {}, logMap: {}, pushedIds: new Set(), seenAt: 0 }
 };
 const activeBranches = () => S.branches.filter(b => b.active !== false);
 const kasirBk = () => (S.me && S.me.bk) ? S.me.bk : (S.kasirBk && activeBranches().some(b => b.key === S.kasirBk) ? S.kasirBk : "");
@@ -1241,14 +1370,152 @@ function paginate(arr, key, size = PAGE) {
 }
 const PG_RENDER = {
   plist: () => renderPList(), hist: () => renderHist(),
-  rw: () => renderRwBody(), slog: () => renderStkBody(), sprod_stk: () => renderStkProdBody(), clog: () => renderCashBody(), op: () => renderOpBody(), sprod: () => renderProdTable(), sstaff: () => renderStaffAkunBody()
+  rw: () => renderRwBody(), slog: () => renderStkBody(), sprod_stk: () => renderStkProdBody(), clog: () => renderCashBody(), op: () => renderOpBody(), sprod: () => renderProdTable(), sstaff: () => renderStaffAkunBody(), notif: () => renderNotifList()
 };
 
 // ---------- DATA ----------
 let unsubscribers = [];
 let branchUnsubs = [];
+let notifUnsubs = [];
 function modalOpen() { return !!document.querySelector("dialog[open]"); }
 function isViewBusy() { const ae = document.activeElement; return modalOpen() || !!(ae && ae.closest("#view input, #view select, #view textarea")); }
+const notifSeenKey = () => S.me ? ("ps_notif_seen_" + S.me.username + "_" + (S.me.bk || (S.all ? "all" : "x"))) : "";
+function loadNotifSeen() {
+  const raw = lsGet(notifSeenKey());
+  if (raw !== null) { S.notif.seenAt = +raw || 0; return; }
+  S.notif.seenAt = Date.now() - 24 * 3600 * 1000;
+  lsSet(notifSeenKey(), String(S.notif.seenAt));
+}
+function markNotifsSeen(tsMs = Date.now()) {
+  if (!S.me) return;
+  S.notif.seenAt = Math.max(S.notif.seenAt || 0, tsMs);
+  lsSet(notifSeenKey(), String(S.notif.seenAt));
+  nav();
+  if (S.tab === "notifikasi" && !isViewBusy()) vNotifikasi();
+}
+const pushStatus = () => typeof Notification === "undefined" ? "unsupported" : Notification.permission;
+async function askPushPermission() {
+  if (typeof Notification === "undefined") return toast("Browser ini belum mendukung notifikasi push");
+  try {
+    const res = await Notification.requestPermission();
+    if (res === "granted") {
+      toast("Notifikasi realtime di HP / perangkat aktif");
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.ready.then(reg => reg.showNotification("Notifikasi POS Aktif", {
+          body: "Pembaruan stok & cash cabang akan muncul di sini secara realtime.",
+          icon: "./icons/icon-192.png",
+          badge: "./icons/icon-192.png",
+          tag: "ps-test-active"
+        })).catch(() => {});
+      }
+    } else if (res === "denied") {
+      toast("Izin notifikasi diblokir. Aktifkan lewat Pengaturan Browser / Situs.");
+    }
+  } catch (e) { toast("Gagal meminta izin notifikasi"); }
+  if (S.tab === "notifikasi") vNotifikasi();
+}
+function triggerRealtimePush(n) {
+  if (!n || S.notif.pushedIds.has(n.id)) return;
+  S.notif.pushedIds.add(n.id);
+  const label = OP_LABELS[n.kind] || n.kind;
+  const br = n.branch || brName(n.bk);
+  const title = n.status === "pending"
+    ? `Permintaan ${label} · ${br}`
+    : n.status === "rejected"
+    ? `${label} Ditolak · ${br}`
+    : `${label} ${n.status === "approved" ? "Disetujui" : "Diperbarui"} · ${br}`;
+  const body = [n.summary || "", n.byName ? "Oleh " + n.byName : "", n.reviewNote ? "Alasan: " + n.reviewNote : ""].filter(Boolean).join(" · ");
+  if (S.tab !== "notifikasi") toast(`${title}: ${n.summary || ""}`);
+  if (pushStatus() !== "granted") return;
+  const opts = { body, icon: "./icons/icon-192.png", badge: "./icons/icon-192.png", tag: "ps-notif-" + n.id, renotify: true, data: { id: n.id, bk: n.bk, tab: "notifikasi" } };
+  if ("serviceWorker" in navigator && navigator.serviceWorker.controller) {
+    navigator.serviceWorker.ready.then(reg => reg.showNotification(title, opts)).catch(() => { try { new Notification(title, opts); } catch (_) {} });
+  } else {
+    try { new Notification(title, opts); } catch (_) {}
+  }
+}
+function notifTargetBranches() {
+  if (!S.me) return [];
+  if (S.all) return S.branches.filter(b => b.active !== false);
+  if (S.me.bk) return S.branches.filter(b => b.key === S.me.bk);
+  const myBrs = new Set(S.me.branches || []);
+  return S.branches.filter(b => b.active !== false && myBrs.has(b.key));
+}
+function allRequestsList() {
+  return Object.values(S.notif.reqMap).flat().sort((a, b) => (b.ts || 0) - (a.ts || 0));
+}
+function pendingRequestsList() {
+  return allRequestsList().filter(r => r && r.status === "pending");
+}
+function allNotifsList() {
+  return Object.values(S.notif.logMap).flat().sort((a, b) => (b.ts || 0) - (a.ts || 0));
+}
+function getUserVisibleNotifs(opts = {}) {
+  const allowed = notifTargetBranches().map(b => b.key);
+  return filterNotificationsForUser(allNotifsList(), {
+    isAdmin: S.admin,
+    branchKey: S.me ? S.me.bk : "",
+    allowedBranches: allowed,
+    status: opts.status ?? "all",
+    kind: opts.kind ?? "all",
+    q: opts.q ?? ""
+  });
+}
+function notifBadgeCount() {
+  if (!S.me) return 0;
+  const seen = S.notif.seenAt || 0;
+  if (S.admin) {
+    const pend = pendingRequestsList().length;
+    const unreadLogs = getUserVisibleNotifs().filter(n => n.status !== "pending" && (n.ts || 0) > seen).length;
+    return pend + unreadLogs;
+  }
+  return getUserVisibleNotifs().filter(n => (n.ts || 0) > seen).length;
+}
+function subscribeBranchesNotifs() {
+  notifUnsubs.forEach(u => u()); notifUnsubs = [];
+  S.notif.reqMap = {}; S.notif.logMap = {};
+  if (!S.me) return;
+  loadNotifSeen();
+  const brs = notifTargetBranches();
+  brs.forEach(b => {
+    notifUnsubs.push(onSnapshot(query(collection(db, "branches", b.key, "requests"), orderBy("ts", "desc"), limit(100)), snap => {
+      S.notif.reqMap[b.key] = snap.docs.map(d => {
+        const dt = d.data();
+        return { ...dt, id: d.id, bk: dt.bk || b.key, ts: dt.ts && dt.ts.toMillis ? dt.ts.toMillis() : (+dt.ts || 0) };
+      });
+      nav();
+      if (S.tab === "notifikasi" && !isViewBusy()) vNotifikasi();
+    }, () => {}));
+
+    let hydrated = false;
+    notifUnsubs.push(onSnapshot(query(collection(db, "branches", b.key, "notifications"), orderBy("ts", "desc"), limit(150)), snap => {
+      const items = snap.docs.map(d => {
+        const dt = d.data();
+        return { ...dt, id: d.id, bk: dt.bk || b.key, ts: dt.ts && dt.ts.toMillis ? dt.ts.toMillis() : (+dt.ts || 0) };
+      });
+      S.notif.logMap[b.key] = items;
+      if (!hydrated) {
+        hydrated = true;
+        items.forEach(n => S.notif.pushedIds.add(n.id));
+      } else {
+        snap.docChanges().forEach(ch => {
+          if (ch.type !== "added" && ch.type !== "modified") return;
+          const dt = ch.doc.data();
+          const n = { ...dt, id: ch.doc.id, bk: dt.bk || b.key, ts: dt.ts && dt.ts.toMillis ? dt.ts.toMillis() : (+dt.ts || 0) };
+          if (!APPROVAL_OPS.includes(n.kind) || n.kind === "penjualan" || n.src === "penjualan") return;
+          if (S.admin) {
+            if (n.status === "pending") triggerRealtimePush(n);
+          } else {
+            const brOk = S.me.bk ? n.bk === S.me.bk : notifTargetBranches().some(x => x.key === n.bk);
+            if (brOk && n.status !== "pending") triggerRealtimePush(n);
+          }
+        });
+      }
+      nav();
+      if (S.tab === "notifikasi" && !isViewBusy()) vNotifikasi();
+    }, () => {}));
+  });
+}
 function subscribeBranchesCash() {
   branchUnsubs.forEach(u => u()); branchUnsubs = [];
   if (!S.me) return;
@@ -1260,10 +1527,12 @@ function subscribeBranchesCash() {
       else if (S.tab === "cash_audit") updCashAudit();
     }, () => {}));
   });
+  subscribeBranchesNotifs();
 }
 function subscribeData() {
   unsubscribers.forEach(u => u()); unsubscribers = [];
   branchUnsubs.forEach(u => u()); branchUnsubs = [];
+  notifUnsubs.forEach(u => u()); notifUnsubs = [];
   const waits = [];
   const busy = isViewBusy;
   const live = () => {
@@ -1453,6 +1722,7 @@ function allowedTabs() {
   if (can("pelanggan")) t.push(["pelanggan", "Customer"]);
   if (S.me) t.push(["stok", "Stok"]);
   if (S.me) t.push(["cash", "Cash"]);
+  if (S.me) t.push(["notifikasi", "Notifikasi"]);
   if (S.admin) t.push(["staff", "Staff"]);
   if (settingTabs().length) t.push(["pengaturan", "Pengaturan"]);
   return t;
@@ -1497,12 +1767,14 @@ function positionFloatingSub() {
 function nav() {
   if (!S.me) return;
   const tabs = allowedTabs();
+  const nCnt = notifBadgeCount();
   const P = {
     kasir: '<path d="M4 5h2l2.2 10.2a1.5 1.5 0 0 0 1.5 1.3h7.6a1.5 1.5 0 0 0 1.5-1.1L20 9H7"/><circle cx="10" cy="20" r="1"/><circle cx="17" cy="20" r="1"/>',
     laporan: '<path d="M5 20V10M12 20V4M19 20v-7"/>',
     pelanggan: '<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.4-3 2.6-4.8 5.5-4.8s5.1 1.8 5.5 4.8"/><path d="M16 5.6a3 3 0 0 1 0 5.8M17.5 14.4c1.8.5 3 2 3.2 4.6"/>',
     stok: '<path d="M12 3l8 4.2v9.6L12 21l-8-4.2V7.2z"/><path d="M4.2 7.4L12 11.6l7.8-4.2M12 11.6V21"/>',
     cash: '<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M7 9.5h.01M17 14.5h.01"/>',
+    notifikasi: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
     staff: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
     opname: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 11l2 2 4-4M9 17h6"/>',
     diskon: '<path d="M4 12.5V5a1 1 0 0 1 1-1h7.5l7.4 7.4a1.5 1.5 0 0 1 0 2.1l-6.4 6.4a1.5 1.5 0 0 1-2.1 0z"/><circle cx="8.5" cy="8.5" r="1.2"/>',
@@ -1513,10 +1785,11 @@ function nav() {
   $("#nav").innerHTML = tabs.map(([k, l]) => {
     const subs = subTabsFor(k);
     const active = S.tab === k || (k === "stok" && S.tab === "opname") || (k === "cash" && S.tab === "cash_audit");
-    if (!subs.length) return `<button class="nav-btn" data-tab="${k}" title="${l}" aria-current="${active}"><span class="ic" aria-hidden="true">${ic(k)}</span><span class="lb">${l}</span></button>`;
+    const bd = k === "notifikasi" && nCnt > 0 ? `<span class="nav-bd">${nCnt > 99 ? "99+" : nCnt}</span>` : "";
+    if (!subs.length) return `<button class="nav-btn" data-tab="${k}" title="${l}" aria-current="${active}"><span class="ic" aria-hidden="true">${ic(k)}</span><span class="lb">${l}</span>${bd}</button>`;
     const open = S.navOpen === k, curSub = curSubOf(k);
     return `<div class="nav-grp" data-navgrp="${k}">
-      <button class="nav-btn" data-tab="${k}" title="${l}" aria-current="${active}" aria-expanded="${open}"><span class="ic" aria-hidden="true">${ic(k)}</span><span class="lb">${l}</span>${chev}</button>
+      <button class="nav-btn" data-tab="${k}" title="${l}" aria-current="${active}" aria-expanded="${open}"><span class="ic" aria-hidden="true">${ic(k)}</span><span class="lb">${l}</span>${bd}${chev}</button>
       <div class="nav-sub" role="group" aria-label="Sub menu ${esc(l)}" ${open ? "" : "hidden"}>
         <div class="nav-sub-hd">${esc(l)}</div>
         ${subs.map(([sk, sl]) => `<button class="nav-subbtn" data-parent="${k}" data-subtab="${sk}" aria-current="${active && curSub === sk}">${esc(sl)}</button>`).join("")}
@@ -1526,7 +1799,7 @@ function nav() {
   requestAnimationFrame(() => { positionFloatingSub(); centerNav(); });
 }
 function view() {
-  const routers = { kasir: vKasir, pelanggan: vPelanggan, laporan: vLaporan, stok: vStok, opname: vOpname, cash: vCash, cash_audit: vCashAudit, staff: vStaff, pengaturan: vPengaturan };
+  const routers = { kasir: vKasir, pelanggan: vPelanggan, laporan: vLaporan, stok: vStok, opname: vOpname, cash: vCash, cash_audit: vCashAudit, notifikasi: vNotifikasi, staff: vStaff, pengaturan: vPengaturan };
   const ok = allowedTabs().map(x => x[0]);
   if (ok.includes("stok")) ok.push("opname");
   if (ok.includes("cash")) ok.push("cash_audit");
@@ -1538,6 +1811,11 @@ function view() {
   syncLayers();
 }
 function go(t, opts = {}) {
+  const prevTab = S.tab;
+  if (prevTab === "notifikasi" && t !== "notifikasi") {
+    const latest = allNotifsList().reduce((mx, n) => Math.max(mx, n.ts || 0), 0);
+    if (latest > (S.notif.seenAt || 0)) { S.notif.seenAt = latest; lsSet(notifSeenKey(), String(latest)); }
+  }
   if (t === "riwayat") { S.lapTab = "riwayat"; t = "laporan"; }
   if (t === "laporan") {
     if (!can("laporan") && can("riwayat")) S.lapTab = "riwayat";
@@ -1895,7 +2173,7 @@ function openPayment() {
     <div id="pay-info"></div>
     <div id="cash-input">
       <label>Uang Diterima (Rp)</label>
-      <input id="paid" type="number" min="0" value="${S.paid}" placeholder="Masukkan nominal">
+      <input id="paid" type="text" inputmode="numeric" data-fmt-num="int" class="num-fmt" value="${esc(fmtInputVal(S.paid))}" placeholder="Masukkan nominal">
       <div id="quick-cash" class="chips" style="margin-top:8px"></div>
     </div>
     <div class="row" style="margin:16px 0 0; background:var(--soft); padding:12px; border-radius:8px; border:1px solid var(--line)">
@@ -1927,7 +2205,7 @@ function renderPay() {
 }
 function updateChange(totalAmt) {
   const el = $("#chg"); if (!el) return;
-  const paid = S.method === "Tunai" ? (+S.paid || 0) : totalAmt;
+  const paid = S.method === "Tunai" ? numVal(S.paid) : totalAmt;
   if (paid >= totalAmt) { el.textContent = rp(paid - totalAmt); el.style.color = "inherit"; }
   else { el.textContent = "Kurang " + rp(totalAmt - paid); el.style.color = "var(--bad)"; }
 }
@@ -1994,9 +2272,9 @@ async function processCheckout() {
   const d = getCartData();
   const bk = kasirBk();
   if (!bk) return toast("Pilih cabang transaksi terlebih dahulu!");
-  const chk = validateKasirCheckout({ lines: d.lines, member: S.member, method: S.method, paid: S.paid, total: d.total });
+  const chk = validateKasirCheckout({ lines: d.lines, member: S.member, method: S.method, paid: numVal(S.paid), total: d.total });
   if (!chk.ok) return toast(chk.error);
-  const paid = S.method === "Tunai" ? (+S.paid || 0) : d.total;
+  const paid = S.method === "Tunai" ? numVal(S.paid) : d.total;
   $("#pay").disabled = true; $("#pay").textContent = "Memproses...";
   try {
     const now = Date.now(), branchName = brName(bk), day = dkey(now), by = S.me.username, byName = staffDisplayName(S.me, by);
@@ -2107,8 +2385,8 @@ const ES = { id: "", items: [], disc: 0, method: "Tunai", paid: 0, isNew: false 
 const esQty = (v, ml) => { const n = +v || 0; return ml ? Math.round(n * 10) / 10 : Math.round(n); };
 function esCalc() {
   const sub = ES.items.reduce((a, i) => a + Math.round(i.price * i.qty), 0);
-  const disc = Math.min(Math.max(Math.round(+ES.disc || 0), 0), sub), total = sub - disc;
-  const paid = ES.method === "Tunai" ? (+ES.paid || 0) : total;
+  const disc = Math.min(Math.max(Math.round(numVal(ES.disc)), 0), sub), total = sub - disc;
+  const paid = ES.method === "Tunai" ? numVal(ES.paid) : total;
   return { sub, disc, total, paid };
 }
 function esSum() {
@@ -2123,7 +2401,7 @@ function renderEs() {
     <div class="line">
       <b class="ln">${esc(i.name)}</b>
       <span class="qty"><input type="number" min="0" step="${i.u === "ml" ? "any" : "1"}" data-esq="${k}" value="${i.qty}" aria-label="Jumlah">${i.u === "ml" ? '<span style="font-size:12px; color:var(--mute)">ml</span>' : ""}<button data-esrm="${k}" style="color:var(--bad)" aria-label="Hapus item">✕</button></span>
-      <span class="lp"><input type="number" min="0" data-esp="${k}" value="${i.price}" style="width:120px; padding:6px 8px" aria-label="Harga satuan"></span>
+      <span class="lp"><input type="text" inputmode="numeric" data-fmt-num="int" class="num-fmt" data-esp="${k}" value="${esc(fmtInputVal(i.price))}" style="width:120px; padding:6px 8px" aria-label="Harga satuan"></span>
       <b class="ls" data-esls="${k}"></b>
     </div>`).join("") : `<div class="empty">Semua item dihapus. Tambahkan produk, atau tutup lalu pakai tombol Hapus untuk menghapus transaksi.</div>`;
   esSum();
@@ -2179,10 +2457,10 @@ function buildSaleModal(o) {
     <div id="es-items"></div>
     <div class="row" style="gap:8px; margin:10px 0 16px"><select id="es-prod" style="flex:1; min-width:0">${S.products.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select><button class="btn sm" data-esadd="1">+ Tambah</button></div>
     <div class="form-row">
-      <div class="form-group"><label>Diskon (Rp)</label><input id="es-disc" type="number" min="0" value="${ES.disc}"></div>
+      <div class="form-group"><label>Diskon (Rp)</label><input id="es-disc" type="text" inputmode="numeric" data-fmt-num="int" class="num-fmt" value="${esc(fmtInputVal(ES.disc))}"></div>
       <div class="form-group"><label>Metode pembayaran</label><select id="es-method">${methods.map(m => `<option value="${esc(m)}" ${m === ES.method ? "selected" : ""}>${esc(m)}</option>`).join("")}</select></div>
     </div>
-    <div class="form-group" id="es-paid-g"><label>Uang diterima (Rp)</label><input id="es-paid" type="number" min="0" value="${ES.paid}"></div>
+    <div class="form-group" id="es-paid-g"><label>Uang diterima (Rp)</label><input id="es-paid" type="text" inputmode="numeric" data-fmt-num="int" class="num-fmt" value="${esc(fmtInputVal(ES.paid))}"></div>
     <div style="background:var(--soft); border:1px solid var(--line); border-radius:8px; padding:10px 12px">
       <div class="row"><span>Subtotal</span><b id="es-sub"></b></div>
       <div class="row"><span>Diskon</span><b id="es-dv"></b></div>
@@ -2806,7 +3084,7 @@ function editMemberModal(id) {
   modal(`<h2>Edit Pelanggan</h2>
     <div class="form-group"><label>Nama Lengkap</label><input id="fm-name" value="${esc(m.name)}"></div>
     <div class="form-group"><label>No. WhatsApp${S.admin ? "" : " (tidak bisa diubah)"}</label><input id="fm-phone" value="${esc(m.phone || m.id)}" type="tel" ${S.admin ? "" : "disabled"}></div>
-    ${S.admin ? `<div class="form-group"><label>Poin (koreksi manual, khusus admin)</label><input id="fm-pts" type="number" min="0" step="1" value="${+m.points || 0}"></div>` : ""}
+    ${S.admin ? `<div class="form-group"><label>Poin (koreksi manual, khusus admin)</label><input id="fm-pts" type="text" inputmode="numeric" data-fmt-num="int" class="num-fmt" value="${esc(fmtInputVal(+m.points || 0))}"></div>` : ""}
     <div class="dlg-actions">
       ${can("pelanggan_kelola") ? `<button class="btn del" id="fm-del" data-mid="${esc(m.id)}">Hapus</button>` : ""}
       <button class="btn" data-close="1">Batal</button>
@@ -2820,7 +3098,7 @@ async function saveMember(id) {
   const btn = $("#fm-save"); if (btn) btn.disabled = true;
   try {
     const patch = { name, nameLower: name.toLowerCase() }, pe = $("#fm-pts");
-    if (pe && S.admin) patch.points = Math.max(0, Math.round(+pe.value || 0));
+    if (pe && S.admin) patch.points = Math.max(0, Math.round(numVal(pe.value)));
     if (S.admin && newPhone && newPhone !== id) {
       const ex = await fsGetDoc(getDoc("members", newPhone));
       if (ex.exists()) { if (btn) btn.disabled = false; return toast("No. WhatsApp sudah dipakai pelanggan lain (" + (ex.data().name || newPhone) + ")"); }
@@ -3255,7 +3533,7 @@ function openProductForm(id) {
     <div class="form-group"><label>SKU / Kode</label><input id="fp-sku" value="${esc(e.sku)}"></div>
     <div class="form-group"><label>Kategori</label><select id="fp-cat"><option value="">Tanpa Kategori</option>
       ${S.cats.map(c => `<option value="${esc(c.id)}" ${e.category === c.id ? "selected" : ""}>${esc(c.id)}</option>`).join("")}</select></div>
-    <div class="form-group"><label>Harga (Rp)</label><input type="number" id="fp-price" value="${esc(e.price)}"></div>
+    <div class="form-group"><label>Harga (Rp)</label><input type="text" inputmode="numeric" data-fmt-num="int" class="num-fmt" id="fp-price" value="${esc(fmtInputVal(e.price))}"></div>
     <div class="form-group"><label>Gambar Produk (opsional)</label>
       <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:8px">
         <div id="fp-img-prev"></div>
@@ -3276,8 +3554,8 @@ function openProductForm(id) {
   renderFpImgPrev();
 }
 async function saveProduct(id) {
-  const name = $("#fp-name").value.trim(), price = +$("#fp-price").value;
-  if (!name || $("#fp-price").value === "" || isNaN(price)) return toast("Data wajib diisi dengan benar.");
+  const name = $("#fp-name").value.trim(), priceRaw = parseFormattedNumber($("#fp-price").value), price = priceRaw === null ? NaN : priceRaw;
+  if (!name || priceRaw === null || isNaN(price)) return toast("Data wajib diisi dengan benar.");
   try {
     const gml = +$("#fp-gml").value || 0;
     if (gml < 0) return toast("Pengaturan bibit tidak boleh negatif.");
@@ -3321,6 +3599,26 @@ async function chunked(arr, fn) {
 }
 
 // Edit massal
+function meSync() {
+  const pmEl = $("#me-pm"), pvEl = $("#me-pv");
+  if (!pmEl || !pvEl) return;
+  const pm = pmEl.value, useDots = pm === "set" || pm === "add";
+  if (useDots) {
+    pvEl.dataset.fmtNum = "signed-int";
+    pvEl.classList.add("num-fmt");
+    pvEl.inputMode = "numeric";
+    const parsed = parseFormattedNumber(pvEl.value, { allowNegative: true });
+    if (parsed !== null) pvEl.value = formatThousandDots(parsed, { allowNegative: true });
+    pvEl.placeholder = pm === "add" ? "mis. 5.000 atau -5.000" : "mis. 50.000";
+  } else {
+    delete pvEl.dataset.fmtNum;
+    pvEl.classList.remove("num-fmt");
+    pvEl.inputMode = "decimal";
+    const parsed = parseFormattedNumber(pvEl.value, { allowNegative: true });
+    if (parsed !== null) pvEl.value = String(parsed);
+    pvEl.placeholder = "mis. 10 atau -5";
+  }
+}
 function openMassEdit() {
   const n = S.sel.size; if (!n) return toast("Pilih produk terlebih dahulu");
   modal(`<h2>Edit Massal (${n} produk)</h2>
@@ -3329,15 +3627,17 @@ function openMassEdit() {
       ${S.cats.map(c => `<option value="${esc(c.id)}">${esc(c.id)}</option>`).join("")}</select></div>
     <div class="form-row">
       <div class="form-group"><label>Harga</label><select id="me-pm"><option value="keep">(tidak diubah)</option><option value="set">Ubah menjadi (Rp)</option><option value="pct">Naik/turun (%)</option><option value="add">Naik/turun (Rp)</option></select></div>
-      <div class="form-group"><label>Nilai harga</label><input type="number" id="me-pv" placeholder="mis. 10 atau -5"></div>
+      <div class="form-group"><label>Nilai harga</label><input type="text" inputmode="numeric" id="me-pv" placeholder="mis. 10 atau -5"></div>
     </div>
     <div class="dlg-actions"><button class="btn" data-close="1">Batal</button><button class="btn pri" id="me-save">Terapkan</button></div>`);
+  meSync();
 }
 async function applyMassEdit() {
-  const cat = $("#me-cat").value, pm = $("#me-pm").value, pvS = $("#me-pv").value;
-  if (pm !== "keep" && pvS === "") return toast("Isi nilai harga");
+  const cat = $("#me-cat").value, pm = $("#me-pm").value, pvS = $("#me-pv").value.trim();
+  const pv = pm === "pct" ? (+pvS.replace(",", ".")) : parseFormattedNumber(pvS, { allowNegative: true });
+  if (pm !== "keep" && (pvS === "" || pv === null || isNaN(pv))) return toast("Isi nilai harga");
   if (cat === "__keep" && pm === "keep") return toast("Tidak ada perubahan yang dipilih");
-  const pv = +pvS, list = S.products.filter(p => S.sel.has(p.id));
+  const list = S.products.filter(p => S.sel.has(p.id));
   const btn = $("#me-save"); btn.disabled = true; btn.textContent = "Memproses...";
   try {
     await chunked(list, (b, p) => {
@@ -3972,7 +4272,7 @@ const pmCatSelectOpts = (selCat = "") => {
 function pmRow(it = {}, mode = "bundle") {
   const b = mode === "bundle";
   const opts = (mode === "disc" ? `<option value="__all__" ${it.id === "__all__" ? "selected" : ""}>Semua Produk</option>` : "") + pmProdSelectOpts(it.id);
-  return `<div class="row pm-row" style="gap:8px; margin-bottom:8px"><select class="pm-pid" style="flex:1; min-width:0">${opts}</select><input class="pm-q" type="number" min="${b ? 1 : 0}" step="any" inputmode="decimal" value="${b ? (it.qty || 1) : (it.value || "")}" style="width:${b ? 70 : 100}px"><button class="btn sm del" data-pbrm="1">✕</button></div>`;
+  return `<div class="row pm-row" style="gap:8px; margin-bottom:8px"><select class="pm-pid" style="flex:1; min-width:0">${opts}</select><input class="pm-q" type="text" inputmode="${b ? "numeric" : "decimal"}" value="${b ? (it.qty || 1) : (it.value || "")}" style="width:${b ? 70 : 108}px"><button class="btn sm del" data-pbrm="1">✕</button></div>`;
 }
 function pmGProdRow(pid = "") {
   return `<div class="row pm-gprow" style="gap:8px; margin-bottom:8px"><select class="pm-gpid" style="flex:1; min-width:0">${pmProdSelectOpts(pid)}</select><button class="btn sm del" data-gpbrm="1" aria-label="Hapus produk syarat">✕</button></div>`;
@@ -4202,8 +4502,43 @@ function pmSync(typeChanged = false) {
     pmSyncPaketTiers();
   }
   $("#pm-pl").textContent = t === "bundle" ? "Produk dalam paket (jumlah per paket)" : t === "persen_produk" ? "Produk & potongan persen (%) masing-masing" : "Produk & potongan nominal (Rp) per item, masing-masing";
-  rows.querySelectorAll(".pm-q").forEach(i => { i.placeholder = mode === "disc" ? (t === "persen_produk" ? "%" : "Rp") : ""; });
+  rows.querySelectorAll(".pm-q").forEach(i => {
+    i.placeholder = mode === "disc" ? (t === "persen_produk" ? "%" : "Rp") : "";
+    if (t === "nominal_produk") {
+      i.dataset.fmtNum = "int";
+      i.classList.add("num-fmt");
+      i.inputMode = "numeric";
+      const parsed = parseFormattedNumber(i.value);
+      if (parsed !== null) i.value = formatThousandDots(parsed);
+    } else {
+      delete i.dataset.fmtNum;
+      i.classList.remove("num-fmt");
+      i.inputMode = mode === "bundle" ? "numeric" : "decimal";
+      if (typeChanged) {
+        const parsed = parseFormattedNumber(i.value, { allowDecimal: mode !== "bundle" });
+        if (parsed !== null) i.value = String(parsed);
+      }
+    }
+  });
   $("#pm-vl").textContent = t === "persen" ? "Besar potongan (%)" : t === "bundle" ? "Harga paket (Rp)" : "Besar potongan (Rp)";
+  const pmVal = $("#pm-val");
+  if (pmVal) {
+    if (t === "persen") {
+      delete pmVal.dataset.fmtNum;
+      pmVal.classList.remove("num-fmt");
+      pmVal.inputMode = "decimal";
+      if (typeChanged) {
+        const parsed = parseFormattedNumber(pmVal.value);
+        if (parsed !== null) pmVal.value = String(parsed);
+      }
+    } else {
+      pmVal.dataset.fmtNum = "int";
+      pmVal.classList.add("num-fmt");
+      pmVal.inputMode = "numeric";
+      const parsed = parseFormattedNumber(pmVal.value);
+      if (parsed !== null) pmVal.value = formatThousandDots(parsed);
+    }
+  }
   const mw = $("#pm-multw"), mc = $("#pm-mult"), mh = $("#pm-multh");
   if (mw) {
     const showM = t === "nominal" || t === "nominal_produk" || t === "bundle" || isG || isP || isPT;
@@ -4254,8 +4589,8 @@ function openPromoForm(id, duplicate = false) {
       <div id="pm-ptiers-list">${ptTiersHtml}</div>
       <button class="btn sm" data-ptadd="1" style="margin-bottom:16px">+ Tambah Tingkatan</button>
     </div>
-    <div class="form-group" id="pm-valg"><label id="pm-vl"></label><input id="pm-val" type="number" min="0" value="${p.value || ""}"></div>
-    <div class="form-group" id="pm-minw"><label>Minimal belanja (Rp, opsional)</label><input id="pm-min" type="number" min="0" value="${p.min || ""}"></div>
+    <div class="form-group" id="pm-valg"><label id="pm-vl"></label><input id="pm-val" type="text" inputmode="decimal" value="${esc(String(p.value || ""))}"></div>
+    <div class="form-group" id="pm-minw"><label>Minimal belanja (Rp, opsional)</label><input id="pm-min" type="text" inputmode="numeric" data-fmt-num="int" class="num-fmt" value="${esc(fmtInputVal(p.min || ""))}"></div>
     <div id="pm-multw"><label class="chk" style="margin-bottom:4px"><input type="checkbox" id="pm-mult" data-isnew="${saveId ? "0" : "1"}" ${promoIsMultiple(p) ? "checked" : ""}> Berlaku kelipatan</label>
     <div id="pm-multh" style="font-size:12px; color:var(--mute); margin-bottom:12px"></div></div>
     <label class="chk" style="margin-bottom:4px"><input type="checkbox" id="pm-auto" ${p.auto ? "checked" : ""}> Terapkan otomatis (kasir tidak perlu memilih promo)</label>
@@ -4268,8 +4603,8 @@ function openPromoForm(id, duplicate = false) {
 }
 function savePromoForm(id) {
   const name = $("#pm-name").value.trim(), type = $("#pm-type").value, mode = pmMode(type), isG = type === "gratis_produk", isP = type === "paket_gratis", isPT = type === "paket_gratis_bertingkat";
-  let value = +$("#pm-val").value || 0;
-  const min = +$("#pm-min").value || 0, auto = $("#pm-auto").checked;
+  let value = type === "persen" ? (+String($("#pm-val").value).replace(",", ".") || 0) : numVal($("#pm-val").value);
+  const min = numVal($("#pm-min").value), auto = $("#pm-auto").checked;
   const mult = (type === "nominal" || type === "nominal_produk" || type === "bundle" || isG || isP || isPT) ? $("#pm-mult").checked : false;
   if (!name) return toast("Nama promo wajib diisi");
   if (!isG && !isP && !isPT && mode !== "disc" && value <= 0) return toast("Besar potongan / harga paket wajib diisi");
@@ -4338,7 +4673,8 @@ function savePromoForm(id) {
   } else if (mode) {
     const m = {}; let bad = false;
     document.querySelectorAll(".pm-row").forEach(r => {
-      const pid = r.querySelector(".pm-pid").value, raw = +r.querySelector(".pm-q").value || 0;
+      const pid = r.querySelector(".pm-pid").value, qRaw = r.querySelector(".pm-q").value;
+      const raw = type === "nominal_produk" ? numVal(qRaw) : (+String(qRaw).replace(",", ".") || 0);
       if (!pid) return;
       if (mode === "bundle") m[pid] = (m[pid] || 0) + Math.max(1, Math.round(raw || 1));
       else { if (raw <= 0 || (type === "persen_produk" && raw > 100)) bad = true; m[pid] = raw; }
@@ -4396,25 +4732,42 @@ async function saveLoy(next) {
   if (S.tab === "pelanggan" && S.cusTab === "poin") renderLoyBody();
 }
 const prodOpts = sel => S.products.map(p => `<option value="${esc(p.id)}" ${p.id === sel ? "selected" : ""}>${esc(p.name)}</option>`).join("");
-function lrSync() {
-  const t = $("#lr-type").value;
+function lrSync(typeChanged = false) {
+  const t = $("#lr-type").value, el = $("#lr-every");
   $("#lr-pw").style.display = t === "produk" ? "block" : "none";
   $("#lr-el").textContent = t === "produk" ? "Setiap pembelian (jumlah barang)" : "Setiap belanja (Rp)";
+  if (el) {
+    if (t === "nominal") {
+      el.dataset.fmtNum = "int";
+      el.classList.add("num-fmt");
+      el.inputMode = "numeric";
+      const parsed = parseFormattedNumber(el.value);
+      if (parsed !== null) el.value = formatThousandDots(parsed);
+    } else {
+      delete el.dataset.fmtNum;
+      el.classList.remove("num-fmt");
+      el.inputMode = "numeric";
+      if (typeChanged) {
+        const parsed = parseFormattedNumber(el.value);
+        if (parsed !== null) el.value = String(parsed);
+      }
+    }
+  }
 }
 function openRuleForm(id) {
   const r = (S.loy.rules || []).find(x => x.id === id) || { type: "nominal" };
   modal(`<h2>${id ? "Edit Aturan Poin" : "Aturan Poin Baru"}</h2>
     <div class="form-group"><label>Jenis aturan</label><select id="lr-type"><option value="nominal" ${r.type !== "produk" ? "selected" : ""}>Berdasarkan nominal belanja</option><option value="produk" ${r.type === "produk" ? "selected" : ""}>Berdasarkan barang tertentu</option></select></div>
     <div class="form-group" id="lr-pw" style="display:none"><label>Produk</label><select id="lr-pid">${prodOpts(r.pid)}</select></div>
-    <div class="form-group"><label id="lr-el"></label><input id="lr-every" type="number" min="1" value="${r.every || ""}"></div>
-    <div class="form-group"><label>Poin yang didapat</label><input id="lr-pts" type="number" min="1" value="${r.points || ""}"></div>
+    <div class="form-group"><label id="lr-el"></label><input id="lr-every" type="text" inputmode="numeric" value="${esc(String(r.every || ""))}"></div>
+    <div class="form-group"><label>Poin yang didapat</label><input id="lr-pts" type="text" inputmode="numeric" data-fmt-num="int" class="num-fmt" value="${esc(fmtInputVal(r.points || ""))}"></div>
     <label class="chk" style="margin-bottom:4px"><input type="checkbox" id="lr-mult" ${r.multiple !== false ? "checked" : ""}> Berlaku kelipatan</label>
     <div style="font-size:12px; color:var(--mute); margin-bottom:12px">Matikan jika poin cukup diberikan sekali saat syarat tercapai (belanja/pembelian di atas batas tidak menambah poin).</div>
     <div class="dlg-actions"><button class="btn" data-close="1">Batal</button><button class="btn pri" id="lr-save" data-rid="${esc(id || "")}">Simpan</button></div>`);
-  lrSync();
+  lrSync(false);
 }
 function saveRule(id) {
-  const type = $("#lr-type").value, every = +$("#lr-every").value, points = Math.round(+$("#lr-pts").value), pid = $("#lr-pid").value;
+  const type = $("#lr-type").value, every = type === "nominal" ? numVal($("#lr-every").value) : (+$("#lr-every").value || 0), points = Math.round(numVal($("#lr-pts").value)), pid = $("#lr-pid").value;
   if (!(every > 0) || !(points > 0)) return toast("Isi nominal/jumlah dan poin dengan benar");
   if (type === "produk" && !pid) return toast("Pilih produk");
   const nr = { id: id || "R" + Date.now().toString(36), type, every: type === "nominal" ? Math.round(every) : every, points, multiple: $("#lr-mult").checked, ...(type === "produk" ? { pid } : {}) };
@@ -4422,26 +4775,43 @@ function saveRule(id) {
   saveLoy({ ...S.loy, rules: id ? rules.map(x => x.id === id ? nr : x) : [...rules, nr] });
   $("#dlg").close();
 }
-function lwSync() {
-  const t = $("#lw-type").value;
+function lwSync(typeChanged = false) {
+  const t = $("#lw-type").value, el = $("#lw-value");
   $("#lw-val").style.display = t === "free" ? "none" : "block";
   $("#lw-free").style.display = t === "free" ? "block" : "none";
   $("#lw-vl").textContent = t === "persen" ? "Besar diskon (%)" : "Besar diskon (Rp)";
+  if (el) {
+    if (t === "nominal") {
+      el.dataset.fmtNum = "int";
+      el.classList.add("num-fmt");
+      el.inputMode = "numeric";
+      const parsed = parseFormattedNumber(el.value);
+      if (parsed !== null) el.value = formatThousandDots(parsed);
+    } else {
+      delete el.dataset.fmtNum;
+      el.classList.remove("num-fmt");
+      el.inputMode = "decimal";
+      if (typeChanged) {
+        const parsed = parseFormattedNumber(el.value);
+        if (parsed !== null) el.value = String(parsed);
+      }
+    }
+  }
 }
 function openRewardForm(id) {
   const r = (S.loy.rewards || []).find(x => x.id === id) || { type: "nominal", active: true };
   modal(`<h2>${id ? "Edit Hadiah" : "Hadiah Penukaran Baru"}</h2>
     <div class="form-group"><label>Nama hadiah</label><input id="lw-name" value="${esc(r.name || "")}" placeholder="mis. Diskon 20 ribu"></div>
-    <div class="form-group"><label>Poin yang dibutuhkan</label><input id="lw-cost" type="number" min="1" value="${r.cost || ""}"></div>
+    <div class="form-group"><label>Poin yang dibutuhkan</label><input id="lw-cost" type="text" inputmode="numeric" data-fmt-num="int" class="num-fmt" value="${esc(fmtInputVal(r.cost || ""))}"></div>
     <div class="form-group"><label>Jenis hadiah</label><select id="lw-type">${[["nominal", "Diskon nominal (Rp)"], ["persen", "Diskon persen (%)"], ["free", "Gratis barang"]].map(([k, l]) => `<option value="${k}" ${r.type === k ? "selected" : ""}>${l}</option>`).join("")}</select></div>
-    <div class="form-group" id="lw-val"><label id="lw-vl"></label><input id="lw-value" type="number" min="1" value="${r.type !== "free" ? (r.value || "") : ""}"></div>
+    <div class="form-group" id="lw-val"><label id="lw-vl"></label><input id="lw-value" type="text" inputmode="decimal" value="${r.type !== "free" ? esc(String(r.value || "")) : ""}"></div>
     <div id="lw-free" style="display:none"><div class="form-group"><label>Produk gratis</label><select id="lw-pid">${prodOpts(r.pid)}</select></div>
       <div class="form-group"><label>Jumlah</label><input id="lw-qty" type="number" min="1" step="any" value="${r.qty || 1}"></div></div>
     <div class="dlg-actions"><button class="btn" data-close="1">Batal</button><button class="btn pri" id="lw-save" data-wid="${esc(id || "")}">Simpan</button></div>`);
-  lwSync();
+  lwSync(false);
 }
 function saveReward(id) {
-  const name = $("#lw-name").value.trim(), cost = Math.round(+$("#lw-cost").value), type = $("#lw-type").value, value = +$("#lw-value").value, pid = $("#lw-pid").value, qty = +$("#lw-qty").value;
+  const name = $("#lw-name").value.trim(), cost = Math.round(numVal($("#lw-cost").value)), type = $("#lw-type").value, value = type === "nominal" ? numVal($("#lw-value").value) : (+String($("#lw-value").value).replace(",", ".") || 0), pid = $("#lw-pid").value, qty = +$("#lw-qty").value;
   if (!name || !(cost > 0)) return toast("Nama hadiah dan poin wajib diisi");
   if (type !== "free" && !(value > 0)) return toast("Isi besar diskon");
   if (type === "persen" && value > 100) return toast("Persen maksimal 100");
@@ -4535,7 +4905,7 @@ function rSetPoinStaff() {
     </div>
     <div class="hr"></div>
     <div class="form-row" style="align-items:flex-end; margin-bottom:12px">
-      <div class="form-group" style="margin:0"><label>Target Poin Bulanan</label><input id="sp-target" type="number" min="0" step="any" value="${tgt}" placeholder="mis. 100"></div>
+      <div class="form-group" style="margin:0"><label>Target Poin Bulanan</label><input id="sp-target" type="text" inputmode="numeric" data-fmt-num="int" class="num-fmt" value="${esc(fmtInputVal(tgt))}" placeholder="mis. 100"></div>
       <div style="flex:none"><button class="btn pri" id="sp-save-target">Simpan Target</button></div>
     </div>
     <div class="hr"></div>
@@ -4794,7 +5164,7 @@ const stkBrs = () => S.all ? S.branches.filter(b => b.active !== false) : S.bran
 const KAT = { penjualan: "Penjualan", penyesuaian: "Penyesuaian", opname: "Stok Opname" };
 const KATSTYLE = { penjualan: "background:#dbeafe; color:#1e40af", penyesuaian: "", opname: "background:#fef3c7; color:#92400e" };
 const katOf = x => x.cat || "penyesuaian";
-const SRC = { manual: "", massal: "massal", migrasi: "migrasi", impor: "impor" };
+const SRC = { manual: "", massal: "massal", migrasi: "migrasi", impor: "impor", approval: "disetujui", audit: "audit" };
 function stkInit() { if (!S.stk.from) { S.stk.from = dkey(Date.now() - 29 * 864e5); S.stk.to = dkey(Date.now()); } if (!S.all) { S.stk.br = S.me.bk; S.stk.pBr = S.me.bk; } }
 function stkProdFiltered() {
   const q = (S.stk.q || "").trim().toLowerCase(), cat = S.stk.cat || "Semua";
@@ -4943,30 +5313,53 @@ function openStockForm(type) {
   const brs = stkBrs(); if (!brs.length) return toast("Tidak ada cabang aktif");
   S.stk.ft = type; S.stk.fq = {};
   const defBk = (S.stk.br && S.stk.br !== "Semua" ? S.stk.br : "") || (S.stk.pBr && S.stk.pBr !== "Semua" ? S.stk.pBr : "") || S.me.bk || (brs[0] && brs[0].key) || "";
+  const appNote = S.admin ? "" : `<div style="font-size:12.5px; color:var(--warn); background:rgba(234,88,12,.08); border:1px solid rgba(234,88,12,.25); padding:8px 10px; border-radius:6px; margin-bottom:12px">Pengajuan stok oleh staff akan masuk ke antrean persetujuan Admin terlebih dahulu sebelum stok berubah.</div>`;
   modal(`<h2>Ubah Stok</h2>
+    ${appNote}
     <div class="seg" style="margin-bottom:14px"><button data-sft="in" aria-pressed="${type === "in"}">＋ Masuk</button><button data-sft="out" aria-pressed="${type === "out"}">－ Keluar</button></div>
     <div class="form-group"><label>Cabang</label><select id="sf-br" ${brs.length < 2 ? "disabled" : ""}>${brs.map(b => `<option value="${esc(b.key)}" ${b.key === defBk ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select></div>
     <div class="form-group"><label>Produk & jumlah <span id="sf-cnt" style="font-weight:400"></span></label><input type="search" id="sf-q" placeholder="Cari nama / SKU..." autocomplete="off">
       <div id="sf-list" class="wrap" style="max-height:42vh; overflow-y:auto; margin-top:6px"></div></div>
     <div class="form-group"><label>Catatan (opsional, berlaku untuk semua produk)</label><input id="sf-note" maxlength="120" placeholder="mis. Restock supplier / rusak"></div>
-    <div class="dlg-actions"><button class="btn" data-close="1">Batal</button><button class="btn pri" id="sf-go">Simpan</button></div>`, true);
+    <div class="dlg-actions"><button class="btn" data-close="1">Batal</button><button class="btn pri" id="sf-go">${S.admin ? "Simpan" : "Kirim Persetujuan Admin"}</button></div>`, true);
   fillSf();
 }
 function cntSf() { const n = Object.values(S.stk.fq).filter(v => v > 0).length; $("#sf-cnt").textContent = n ? `(${n} produk dipilih)` : ""; }
 function fillSf() {
   const q = ($("#sf-q").value || "").toLowerCase(), bk = $("#sf-br").value;
   const l = S.products.filter(p => !q || (p.name + " " + (p.sku || "")).toLowerCase().includes(q)).slice(0, 300);
-  $("#sf-list").innerHTML = l.length ? `<table><tbody>${l.map(p => `<tr><td><b>${esc(p.name)}</b><br><small style="color:var(--mute)">${p.sku ? esc(p.sku) + " · " : ""}stok ${stockOf(p, bk)}</small></td>
-    <td style="width:100px"><input type="number" min="1" step="1" inputmode="numeric" data-sfq="${esc(p.id)}" value="${S.stk.fq[p.id] || ""}" placeholder="Jumlah" style="padding:8px"></td></tr>`).join("")}</tbody></table>` : `<div class="empty">Produk tidak ditemukan.</div>`;
+  $("#sf-list").innerHTML = l.length ? `<table><tbody>${l.map(p => `<tr><td><b>${esc(p.name)}</b><br><small style="color:var(--mute)">${p.sku ? esc(p.sku) + " · " : ""}stok ${stockOf(p, bk)}${isBibit(p) ? " ml" : ""}</small></td>
+    <td style="width:116px"><input type="text" inputmode="numeric" data-fmt-num="int" class="num-fmt" data-sfq="${esc(p.id)}" value="${esc(fmtInputVal(S.stk.fq[p.id] || ""))}" placeholder="Jumlah" style="padding:8px"></td></tr>`).join("")}</tbody></table>` : `<div class="empty">Produk tidak ditemukan.</div>`;
   cntSf();
 }
 async function saveStockForm() {
-  const bk = $("#sf-br").value, note = $("#sf-note").value.trim();
-  const ents = Object.entries(S.stk.fq).filter(([, v]) => v > 0).map(([id, v]) => ({ p: S.products.find(x => x.id === id), bk, type: S.stk.ft, qty: v, note })).filter(e => e.p);
+  const bk = $("#sf-br").value, note = $("#sf-note").value.trim(), ft = S.stk.ft === "out" ? "out" : "in";
+  const kind = ft === "out" ? "stok_keluar" : "stok_masuk";
+  const ents = Object.entries(S.stk.fq).filter(([, v]) => v > 0).map(([id, v]) => ({ p: S.products.find(x => x.id === id), bk, type: ft, qty: v, note })).filter(e => e.p);
   if (!ents.length) return toast("Isi jumlah minimal satu produk");
   const btn = $("#sf-go"); btn.disabled = true;
-  try { await applyStock(ents); $("#dlg").close(); toast(ents.length + " produk diperbarui"); if (S.tab === "stok") { renderStkProdBody(); loadStock(); } }
-  catch (e) { toast("Gagal: " + errMsg(e)); btn.disabled = false; }
+  try {
+    const itemsPreview = ents.map(e => {
+      const bf = stockOf(e.p, bk), delta = ft === "in" ? e.qty : -e.qty;
+      return { pid: e.p.id, name: e.p.name, unit: isBibit(e.p) ? "ml" : "pcs", qty: e.qty, before: bf, after: r2(bf + delta), opType: ft };
+    });
+    const totalQty = r2(ents.reduce((a, e) => a + e.qty, 0));
+    const summary = `${ft === "in" ? "Stok masuk" : "Stok keluar"} ${ents.length} produk (${formatThousandDots(totalQty, { allowDecimal: true })})${note ? " · " + note : ""}`;
+    if (requiresAdminApproval(S.admin, kind)) {
+      await submitOpRequest({
+        bk, kind, note, summary, itemsPreview,
+        entries: ents.map(e => ({ pid: e.p.id, pname: e.p.name, sku: e.p.sku || "", opType: ft, qty: e.qty, unit: isBibit(e.p) ? "ml" : "pcs", note: e.note || "" }))
+      });
+      $("#dlg").close();
+      toast("Permintaan " + OP_LABELS[kind] + " dikirim untuk persetujuan Admin");
+    } else {
+      await applyStock(ents);
+      await logOpNotification({ bk, kind, event: "applied", status: "applied", summary, itemsPreview, note });
+      $("#dlg").close();
+      toast(ents.length + " produk diperbarui");
+      if (S.tab === "stok") { renderStkProdBody(); loadStock(); }
+    }
+  } catch (e) { toast("Gagal: " + errMsg(e)); btn.disabled = false; }
 }
 function openMigrate() {
   const n = S.products.filter(p => typeof p.stock === "number").length;
@@ -5017,29 +5410,31 @@ const OP = { bk: "", q: "", cat: "Semua", vals: {}, note: "" };
 const r2 = n => Math.round(n * 100) / 100;
 function opReal(p, bk = opBk()) {
   const raw = OP.vals[bk + "|" + p.id];
-  if (raw === undefined || raw === "" || isNaN(+raw)) return null;
-  if (isBibit(p)) return calcBibitMlFromWeight(raw, bottleWeightOf(p, bk), p.gPerMl);
-  return Math.round(+raw);
+  const parsed = parseFormattedNumber(raw, { allowDecimal: isBibit(p) });
+  if (parsed === null || parsed < 0) return null;
+  if (isBibit(p)) return calcBibitMlFromWeight(parsed, bottleWeightOf(p, bk), p.gPerMl);
+  return Math.round(parsed);
 }
 const opBk = () => (OP.bk && stkBrs().some(b => b.key === OP.bk) ? OP.bk : (stkBrs().find(b => b.key === S.me.bk) || stkBrs()[0] || {}).key);
 const opList = () => { const q = OP.q.trim().toLowerCase(); return S.products.filter(p => (OP.cat === "Semua" || (OP.cat === "Tanpa Kategori" ? !p.category : p.category === OP.cat)) && (!q || (p.name + " " + (p.sku || "")).toLowerCase().includes(q))); };
 function opDiff(p) { const v = opReal(p); return v === null ? null : r2(v - stockOf(p, opBk())); }
 function vOpname() {
   const brs = stkBrs(), bk = opBk();
+  const needApp = requiresAdminApproval(S.admin, "opname");
   $("#view").innerHTML = `
     <div class="panel">
       <button class="btn sm" data-tab="stok" style="margin-bottom:12px">← Kembali ke Stok</button>
       <h2>Stok Opname ${S.all ? "" : "— " + esc(S.me.branch)}</h2>
-      <p style="color:var(--mute); margin-top:-8px">Isi stok real hasil hitung. Untuk produk bibit, isi berat timbangan (gram): sistem otomatis mengurangi berat botol cabang ini dan mengubahnya ke ml. Selisih dihitung otomatis terhadap stok di sistem. Produk yang dikosongkan dilewati. Saat disimpan, stok di sistem diganti dengan stok real dan tercatat di Riwayat Stok.</p>
+      <p style="color:var(--mute); margin-top:-8px">Isi stok real hasil hitung. Untuk produk bibit, isi berat timbangan (gram): sistem otomatis mengurangi berat botol cabang ini dan mengubahnya ke ml. Selisih dihitung otomatis terhadap stok di sistem. Produk yang dikosongkan dilewati. ${needApp ? "Hasil opname oleh staff dikirim ke Admin untuk persetujuan sebelum stok di sistem diubah." : "Saat disimpan, stok di sistem diganti dengan stok real dan tercatat di Riwayat Stok."}</p>
       <div class="filterbox"><div class="form-row" style="flex-wrap:wrap">
         ${S.all && brs.length > 1 ? `<div class="form-group" style="margin:0"><label>Cabang</label><select id="op-br">${brs.map(b => `<option value="${esc(b.key)}" ${b.key === bk ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select></div>` : ""}
         <div class="form-group" style="margin:0"><label>Kategori</label><select id="op-cat">${["Semua", ...S.cats.map(c => c.id), "Tanpa Kategori"].map(c => `<option value="${esc(c)}" ${OP.cat === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></div>
         <div class="form-group" style="margin:0"><label>Cari produk</label><input type="search" id="op-q" placeholder="Nama / SKU..." value="${esc(OP.q)}"></div>
         <div class="form-group" style="margin:0"><label>Catatan (opsional)</label><input id="op-n" maxlength="120" placeholder="mis. Opname akhir bulan" value="${esc(OP.note)}"></div></div></div>
       <div id="op-sum" class="stats"></div>
-      <div class="wrap"><table><thead><tr><th>Produk</th><th class="n">Stok Sistem</th><th style="width:150px">Stok Real <small>(bibit: gram)</small></th><th class="n">Selisih</th></tr></thead><tbody id="op-body"></tbody></table></div>
+      <div class="wrap"><table><thead><tr><th>Produk</th><th class="n">Stok Sistem</th><th style="width:165px">Stok Real <small>(bibit: gram)</small></th><th class="n">Selisih</th></tr></thead><tbody id="op-body"></tbody></table></div>
       <div id="op-pager"></div>
-      <div style="display:flex; gap:10px; justify-content:flex-end; flex-wrap:wrap; margin-top:16px"><button class="btn" data-opclr="1">Kosongkan isian</button><button class="btn pri" id="op-save">Simpan Hasil Opname</button></div>
+      <div style="display:flex; gap:10px; justify-content:flex-end; flex-wrap:wrap; margin-top:16px"><button class="btn" data-opclr="1">Kosongkan isian</button><button class="btn pri" id="op-save">${needApp ? "Kirim Persetujuan Admin" : "Simpan Hasil Opname"}</button></div>
     </div>`;
   renderOpBody();
 }
@@ -5048,7 +5443,7 @@ function renderOpBody() {
   const { items, pager } = paginate(opList(), "op", 30), bk = opBk();
   const brObj = S.branches.find(b => b.key === bk) || { key: bk, name: bk };
   tb.innerHTML = items.length ? items.map(p => `<tr data-opr="${esc(p.id)}"><td><b>${esc(p.name)}</b><br><small style="color:var(--mute)">${esc(p.sku || "")}</small>${isBibit(p) ? `<br><small style="color:var(--mute)">${p.gPerMl} g/ml · botol ${esc(brShort(brObj))}: ${bottleWeightOf(p, bk)} g</small>` : ""}</td><td class="n os"></td>
-    <td><input type="number" step="${isBibit(p) ? "any" : "1"}" min="0" inputmode="decimal" data-opv="${esc(p.id)}" value="${esc(OP.vals[bk + "|" + p.id] ?? "")}" placeholder="${isBibit(p) ? "gram" : ""}" style="padding:8px">${isBibit(p) ? `<div class="oc" style="font-size:12px; color:var(--mute); margin-top:2px"></div>` : ""}</td><td class="n od"></td></tr>`).join("") : `<tr><td colspan="4" class="empty">Produk tidak ditemukan.</td></tr>`;
+    <td><input type="text" inputmode="${isBibit(p) ? "decimal" : "numeric"}" data-fmt-num="${isBibit(p) ? "dec" : "int"}" class="num-fmt" data-opv="${esc(p.id)}" value="${esc(fmtInputVal(OP.vals[bk + "|" + p.id] ?? "", { allowDecimal: isBibit(p) }))}" placeholder="${isBibit(p) ? "gram" : ""}" style="padding:8px">${isBibit(p) ? `<div class="oc" style="font-size:12px; color:var(--mute); margin-top:2px"></div>` : ""}</td><td class="n od"></td></tr>`).join("") : `<tr><td colspan="4" class="empty">Produk tidak ditemukan.</td></tr>`;
   $("#op-pager").innerHTML = pager; updOp();
 }
 function updOp() {
@@ -5070,9 +5465,35 @@ function saveOpname() {
   if (!ents.length) return toast("Isi stok real minimal satu produk");
   if (ents.some(x => isNaN(x.qty) || x.qty < 0)) return toast("Stok real tidak boleh negatif");
   const ch = ents.filter(x => x.qty !== stockOf(x.p, bk)).length;
-  customConfirm(`Terapkan opname ${brName(bk)} untuk ${ents.length} produk (${ch} berselisih)? Stok di sistem akan diganti dengan stok real.`, async () => {
-    try { await applyStock(ents, "opname"); ents.forEach(x => delete OP.vals[bk + "|" + x.p.id]); toast("Opname disimpan, stok disesuaikan"); renderOpBody(); }
-    catch (err) { toast("Gagal: " + errMsg(err)); }
+  const needApp = requiresAdminApproval(S.admin, "opname");
+  const msg = needApp
+    ? `Kirim hasil opname ${brName(bk)} untuk ${ents.length} produk (${ch} berselisih) ke Admin? Stok baru disesuaikan setelah disetujui Admin.`
+    : `Terapkan opname ${brName(bk)} untuk ${ents.length} produk (${ch} berselisih)? Stok di sistem akan diganti dengan stok real.`;
+  customConfirm(msg, async () => {
+    const btn = $("#op-save"); if (btn) btn.disabled = true;
+    try {
+      const itemsPreview = ents.map(e => {
+        const bf = stockOf(e.p, bk);
+        return { pid: e.p.id, name: e.p.name, unit: isBibit(e.p) ? "ml" : "pcs", qty: e.qty, before: bf, after: e.qty, diff: r2(e.qty - bf), opType: "set" };
+      });
+      const summary = `Opname ${ents.length} produk (${ch} berselisih)${note ? " · " + note : ""}`;
+      if (needApp) {
+        await submitOpRequest({
+          bk, kind: "opname", note, summary, itemsPreview,
+          entries: ents.map(e => ({ pid: e.p.id, pname: e.p.name, sku: e.p.sku || "", opType: "set", qty: e.qty, unit: isBibit(e.p) ? "ml" : "pcs", note: e.note || "" }))
+        });
+        ents.forEach(x => delete OP.vals[bk + "|" + x.p.id]);
+        toast("Hasil opname dikirim untuk persetujuan Admin");
+        renderOpBody();
+      } else {
+        await applyStock(ents, "opname");
+        await logOpNotification({ bk, kind: "opname", event: "applied", status: "applied", summary, itemsPreview, note });
+        ents.forEach(x => delete OP.vals[bk + "|" + x.p.id]);
+        toast("Opname disimpan, stok disesuaikan");
+        renderOpBody();
+      }
+    } catch (err) { toast("Gagal: " + errMsg(err)); }
+    if (btn) btn.disabled = false;
   });
 }
 
@@ -5174,13 +5595,15 @@ function openCashForm(type) {
   const brs = stkBrs(); if (!brs.length) return toast("Tidak ada cabang aktif");
   S.cash.ft = type;
   const defBk = (S.cash.br && S.cash.br !== "Semua" ? S.cash.br : "") || S.me.bk || (brs[0] && brs[0].key) || "";
+  const appNote = S.admin ? "" : `<div style="font-size:12.5px; color:var(--warn); background:rgba(234,88,12,.08); border:1px solid rgba(234,88,12,.25); padding:8px 10px; border-radius:6px; margin-bottom:12px">Perubahan cash oleh staff membutuhkan persetujuan Admin sebelum saldo cash cabang diperbarui.</div>`;
   modal(`<h2>Cash Masuk / Keluar</h2>
+    ${appNote}
     <div class="seg" style="margin-bottom:14px"><button data-cft="in" aria-pressed="${type === "in"}">＋ Cash Masuk</button><button data-cft="out" aria-pressed="${type === "out"}">－ Cash Keluar</button></div>
     <div class="form-group"><label>Cabang</label><select id="cf-br" ${brs.length < 2 ? "disabled" : ""}>${brs.map(b => `<option value="${esc(b.key)}" ${b.key === defBk ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select>
       <div id="cf-cur" style="font-size:12px; color:var(--mute); margin-top:4px"></div></div>
-    <div class="form-group"><label>Nominal (Rp)</label><input type="number" id="cf-amt" min="1" step="1" inputmode="numeric" placeholder="mis. 100000"></div>
+    <div class="form-group"><label>Nominal (Rp)</label><input type="text" id="cf-amt" inputmode="numeric" data-fmt-num="int" class="num-fmt" placeholder="mis. 100.000"></div>
     <div class="form-group"><label>Catatan</label><input id="cf-note" maxlength="120" placeholder="mis. Modal awal / Setor bank / Beli perlengkapan"></div>
-    <div class="dlg-actions"><button class="btn" data-close="1">Batal</button><button class="btn pri" id="cf-go">Simpan</button></div>`);
+    <div class="dlg-actions"><button class="btn" data-close="1">Batal</button><button class="btn pri" id="cf-go">${S.admin ? "Simpan" : "Kirim Persetujuan Admin"}</button></div>`);
   updCfCur();
 }
 function updCfCur() {
@@ -5188,21 +5611,33 @@ function updCfCur() {
   if (el && br) el.textContent = "Saldo cash saat ini: " + rp(cashOf(br.value));
 }
 async function saveCashForm() {
-  const bk = $("#cf-br").value, amt = Math.round(+$("#cf-amt").value || 0), note = $("#cf-note").value.trim(), ft = S.cash.ft;
+  const bk = $("#cf-br").value, amt = Math.round(numVal($("#cf-amt").value)), note = $("#cf-note").value.trim(), ft = S.cash.ft === "out" ? "out" : "in";
+  const kind = ft === "out" ? "cash_keluar" : "cash_masuk";
   if (!(amt > 0)) return toast("Nominal wajib lebih dari 0");
   const btn = $("#cf-go"); btn.disabled = true;
   try {
     const now = Date.now(), by = S.me.username, delta = ft === "in" ? amt : -amt;
-    const id = "CM" + now + "-" + Math.random().toString(36).slice(2, 5);
-    await runTransaction(db, async tx => {
-      const brRef = doc(db, "branches", bk);
-      const cs = await tx.get(brRef);
-      const before = cs.exists() && typeof cs.data().cash === "number" ? cs.data().cash : 0;
-      const after = before + delta;
-      tx.set(brRef, { cash: after, cashUpdatedAt: ts(now), cashUpdatedBy: by }, { merge: true });
-      tx.set(doc(db, "branches", bk, "cashLogs", id), { ts: ts(now), bk, branch: brName(bk), type: ft, amount: amt, before, after, by, note: note || (ft === "in" ? "Cash masuk" : "Cash keluar"), src: "manual", cat: "penyesuaian" });
-    });
-    $("#dlg").close(); toast("Cash diperbarui"); if (S.tab === "cash") loadCash();
+    const beforeCur = cashOf(bk), afterCur = beforeCur + delta;
+    const summary = `${ft === "in" ? "Cash masuk" : "Cash keluar"} ${rp(amt)}${note ? " · " + note : ""}`;
+    const itemsPreview = [{ name: "Cash " + brName(bk), unit: "Rp", amount: amt, before: beforeCur, after: afterCur, opType: ft }];
+    if (requiresAdminApproval(S.admin, kind)) {
+      await submitOpRequest({ bk, kind, note, summary, itemsPreview, amount: amt });
+      $("#dlg").close();
+      toast("Permintaan " + OP_LABELS[kind] + " dikirim untuk persetujuan Admin");
+    } else {
+      const id = "CM" + now + "-" + Math.random().toString(36).slice(2, 5);
+      let realBefore = beforeCur, realAfter = afterCur;
+      await runTransaction(db, async tx => {
+        const brRef = doc(db, "branches", bk);
+        const cs = await tx.get(brRef);
+        realBefore = cs.exists() && typeof cs.data().cash === "number" ? cs.data().cash : 0;
+        realAfter = realBefore + delta;
+        tx.set(brRef, { cash: realAfter, cashUpdatedAt: ts(now), cashUpdatedBy: by }, { merge: true });
+        tx.set(doc(db, "branches", bk, "cashLogs", id), { ts: ts(now), bk, branch: brName(bk), type: ft, amount: amt, before: realBefore, after: realAfter, by, note: note || (ft === "in" ? "Cash masuk" : "Cash keluar"), src: "manual", cat: "penyesuaian" });
+      });
+      await logOpNotification({ bk, kind, event: "applied", status: "applied", summary, itemsPreview: [{ name: "Cash " + brName(bk), unit: "Rp", amount: amt, before: realBefore, after: realAfter, opType: ft }], note });
+      $("#dlg").close(); toast("Cash diperbarui"); if (S.tab === "cash") loadCash();
+    }
   } catch (e) { toast("Gagal: " + errMsg(e)); btn.disabled = false; }
 }
 async function exportCash() {
@@ -5219,29 +5654,29 @@ async function exportCash() {
 // ==========================================
 const caBk = () => (S.cashAudit.bk && stkBrs().some(b => b.key === S.cashAudit.bk) ? S.cashAudit.bk : (stkBrs().find(b => b.key === S.me.bk) || stkBrs()[0] || {}).key);
 function vCashAudit() {
-  const brs = stkBrs(), bk = caBk();
+  const brs = stkBrs(), bk = caBk(), needApp = requiresAdminApproval(S.admin, "audit_cash");
   $("#view").innerHTML = `
     <div class="panel">
       <button class="btn sm" data-tab="cash" style="margin-bottom:12px">← Kembali ke Cash</button>
       <h2>Audit Cash ${S.all ? "" : "— " + esc(S.me.branch)}</h2>
-      <p style="color:var(--mute); margin-top:-8px">Isi total cash fisik hasil hitung (atau isi jumlah lembar/keping per pecahan uang). Selisih dihitung otomatis terhadap cash di sistem. Saat disimpan, cash cabang diganti dengan cash fisik dan tercatat di Riwayat Cash.</p>
+      <p style="color:var(--mute); margin-top:-8px">Isi total cash fisik hasil hitung (atau isi jumlah lembar/keping per pecahan uang). Selisih dihitung otomatis terhadap cash di sistem. ${needApp ? "Hasil audit cash oleh staff dikirim ke Admin untuk persetujuan terlebih dahulu." : "Saat disimpan, cash cabang diganti dengan cash fisik dan tercatat di Riwayat Cash."}</p>
       <div class="filterbox"><div class="form-row" style="flex-wrap:wrap">
         ${S.all && brs.length > 1 ? `<div class="form-group" style="margin:0"><label>Cabang</label><select id="ca-br">${brs.map(b => `<option value="${esc(b.key)}" ${b.key === bk ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select></div>` : ""}
-        <div class="form-group" style="margin:0"><label>Total Cash Fisik (Rp)</label><input type="number" id="ca-real" min="0" step="1" inputmode="numeric" placeholder="Masukkan total uang fisik" value="${esc(S.cashAudit.real)}"></div>
+        <div class="form-group" style="margin:0"><label>Total Cash Fisik (Rp)</label><input type="text" id="ca-real" inputmode="numeric" data-fmt-num="int" class="num-fmt" placeholder="Masukkan total uang fisik" value="${esc(fmtInputVal(S.cashAudit.real))}"></div>
         <div class="form-group" style="margin:0"><label>Catatan (opsional)</label><input id="ca-n" maxlength="120" placeholder="mis. Audit tutup shift" value="${esc(S.cashAudit.note)}"></div>
       </div></div>
       <div id="ca-sum" class="stats"></div>
       <h3 class="sec-t" style="margin-top:16px">Hitung Pecahan Uang (Opsional)</h3>
       <div class="wrap"><table><thead><tr><th>Pecahan</th><th style="width:140px">Jumlah (lbr/kpg)</th><th class="n">Subtotal</th></tr></thead><tbody>
-        ${DENOMS.map(d => `<tr><td><b>${rp(d)}</b></td><td><input type="number" min="0" step="1" inputmode="numeric" data-cad="${d}" value="${esc(S.cashAudit.counts[d] || "")}" placeholder="0" style="padding:8px"></td><td class="n" data-casub="${d}">${rp(d * (+S.cashAudit.counts[d] || 0))}</td></tr>`).join("")}
+        ${DENOMS.map(d => `<tr><td><b>${rp(d)}</b></td><td><input type="text" inputmode="numeric" data-fmt-num="int" class="num-fmt" data-cad="${d}" value="${esc(fmtInputVal(S.cashAudit.counts[d] || ""))}" placeholder="0" style="padding:8px"></td><td class="n" data-casub="${d}">${rp(d * (+S.cashAudit.counts[d] || 0))}</td></tr>`).join("")}
       </tbody></table></div>
-      <div style="display:flex; gap:10px; justify-content:flex-end; flex-wrap:wrap; margin-top:16px"><button class="btn" data-caclr="1">Kosongkan isian</button><button class="btn pri" id="ca-save">Simpan Hasil Audit</button></div>
+      <div style="display:flex; gap:10px; justify-content:flex-end; flex-wrap:wrap; margin-top:16px"><button class="btn" data-caclr="1">Kosongkan isian</button><button class="btn pri" id="ca-save">${needApp ? "Kirim Persetujuan Admin" : "Simpan Hasil Audit"}</button></div>
     </div>`;
   updCashAudit();
 }
 function updCashAudit() {
   const el = $("#ca-sum"); if (!el) return;
-  const bk = caBk(), res = calcCashAudit({ sysCash: cashOf(bk), realCash: S.cashAudit.real });
+  const bk = caBk(), res = calcCashAudit({ sysCash: cashOf(bk), realCash: parseFormattedNumber(S.cashAudit.real) });
   const diffTxt = res.diff === null ? "-" : (res.diff > 0 ? "+" : res.diff < 0 ? "−" : "") + rp(Math.abs(res.diff));
   const diffCol = res.diff === null ? "inherit" : res.diff > 0 ? "#166534" : res.diff < 0 ? "var(--bad)" : "inherit";
   el.innerHTML = `<div class="stat"><span>Cash Sistem</span><b>${rp(res.sys)}</b></div>
@@ -5251,26 +5686,326 @@ function updCashAudit() {
 }
 function saveCashAudit() {
   const bk = caBk();
-  const res = calcCashAudit({ sysCash: cashOf(bk), realCash: S.cashAudit.real });
+  const res = calcCashAudit({ sysCash: cashOf(bk), realCash: parseFormattedNumber(S.cashAudit.real) });
   if (res.real === null || res.real < 0) return toast("Isi total cash fisik dengan benar");
-  customConfirm(`Terapkan audit cash ${brName(bk)} (${rp(res.sys)} → ${rp(res.real)})? Saldo cash sistem akan disesuaikan.`, async () => {
+  const needApp = requiresAdminApproval(S.admin, "audit_cash");
+  const msg = needApp
+    ? `Kirim hasil audit cash ${brName(bk)} (${rp(res.sys)} → ${rp(res.real)}) ke Admin untuk disetujui? Saldo sistem baru disesuaikan setelah disetujui.`
+    : `Terapkan audit cash ${brName(bk)} (${rp(res.sys)} → ${rp(res.real)})? Saldo cash sistem akan disesuaikan.`;
+  customConfirm(msg, async () => {
     const btn = $("#ca-save"); if (btn) btn.disabled = true;
     try {
-      const now = Date.now(), by = S.me.username;
-      const note = [S.cashAudit.note.trim(), "Audit cash fisik: " + rp(res.real)].filter(Boolean).join(" · ");
-      const id = "CA" + now + "-" + Math.random().toString(36).slice(2, 5);
-      await runTransaction(db, async tx => {
-        const brRef = doc(db, "branches", bk);
-        const cs = await tx.get(brRef);
-        const before = cs.exists() && typeof cs.data().cash === "number" ? cs.data().cash : 0;
-        const delta = res.real - before;
-        tx.set(brRef, { cash: res.real, cashUpdatedAt: ts(now), cashUpdatedBy: by }, { merge: true });
-        tx.set(doc(db, "branches", bk, "cashLogs", id), { ts: ts(now), bk, branch: brName(bk), type: delta >= 0 ? "in" : "out", amount: Math.abs(delta), before, after: res.real, by, note, src: "audit", cat: "audit" });
-      });
-      S.cashAudit = { bk, real: "", counts: {}, note: "" };
-      toast("Audit cash disimpan"); go("cash");
+      const now = Date.now(), by = S.me.username, rawNote = S.cashAudit.note.trim();
+      const note = [rawNote, "Audit cash fisik: " + rp(res.real)].filter(Boolean).join(" · ");
+      const diffTxt = res.diff === 0 ? "Sesuai" : (res.diff > 0 ? "Lebih +" : "Kurang −") + rp(Math.abs(res.diff));
+      const summary = `Audit cash ${rp(res.sys)} → ${rp(res.real)} (${diffTxt})${rawNote ? " · " + rawNote : ""}`;
+      if (needApp) {
+        await submitOpRequest({
+          bk, kind: "audit_cash", note, summary,
+          sysCash: res.sys, realCash: res.real, counts: { ...S.cashAudit.counts },
+          itemsPreview: [{ name: "Audit Cash " + brName(bk), unit: "Rp", before: res.sys, after: res.real, diff: res.diff }]
+        });
+        S.cashAudit = { bk, real: "", counts: {}, note: "" };
+        toast("Hasil audit cash dikirim untuk persetujuan Admin"); go("cash");
+      } else {
+        const id = "CA" + now + "-" + Math.random().toString(36).slice(2, 5);
+        let realBefore = res.sys;
+        await runTransaction(db, async tx => {
+          const brRef = doc(db, "branches", bk);
+          const cs = await tx.get(brRef);
+          realBefore = cs.exists() && typeof cs.data().cash === "number" ? cs.data().cash : 0;
+          const delta = res.real - realBefore;
+          tx.set(brRef, { cash: res.real, cashUpdatedAt: ts(now), cashUpdatedBy: by }, { merge: true });
+          tx.set(doc(db, "branches", bk, "cashLogs", id), { ts: ts(now), bk, branch: brName(bk), type: delta >= 0 ? "in" : "out", amount: Math.abs(delta), before: realBefore, after: res.real, by, note, src: "audit", cat: "audit" });
+        });
+        await logOpNotification({
+          bk, kind: "audit_cash", event: "applied", status: "applied", summary, note,
+          itemsPreview: [{ name: "Audit Cash " + brName(bk), unit: "Rp", before: realBefore, after: res.real, diff: res.real - realBefore }]
+        });
+        S.cashAudit = { bk, real: "", counts: {}, note: "" };
+        toast("Audit cash disimpan"); go("cash");
+      }
     } catch (err) { toast("Gagal: " + errMsg(err)); if (btn) btn.disabled = false; }
   });
+}
+
+// ==========================================
+// APPROVAL & NOTIFIKASI (Stok & Cash non-penjualan)
+// ==========================================
+async function submitOpRequest({ bk, kind, note = "", summary = "", itemsPreview = [], entries = [], amount = 0, sysCash = 0, realCash = 0, counts = {} }) {
+  const now = Date.now(), by = S.me.username, byName = staffDisplayName(S.me, by);
+  const br = brName(bk);
+  const reqId = "RQ" + now + "-" + Math.random().toString(36).slice(2, 5);
+  const notifId = "NF" + now + "-" + Math.random().toString(36).slice(2, 5);
+  const batch = writeBatch(db);
+  batch.set(doc(db, "branches", bk, "requests", reqId), {
+    ts: ts(now), updatedAt: ts(now), status: "pending", bk, branch: br, kind, by, byName, note, summary, itemsPreview, entries, amount, sysCash, realCash, counts
+  });
+  batch.set(doc(db, "branches", bk, "notifications", notifId), {
+    ts: ts(now), bk, branch: br, kind, event: "request_created", status: "pending", reqId, by, byName, actorBy: by, actorName: byName, note, summary, itemsPreview
+  });
+  await batch.commit();
+  return reqId;
+}
+
+async function logOpNotification({ bk, kind, event = "applied", status = "applied", reqId = "", summary = "", itemsPreview = [], note = "", reviewNote = "", by = S.me.username, byName = staffDisplayName(S.me, S.me.username), actorBy = S.me.username, actorName = staffDisplayName(S.me, S.me.username) }) {
+  const now = Date.now(), nid = "NF" + now + "-" + Math.random().toString(36).slice(2, 5);
+  await setDoc(doc(db, "branches", bk, "notifications", nid), {
+    ts: ts(now), bk, branch: brName(bk), kind, event, status, reqId, by, byName, actorBy, actorName, summary, note, reviewNote, itemsPreview
+  });
+}
+
+async function approveOpRequest(bk, reqId) {
+  if (!S.admin) return toast("Hanya admin yang bisa menyetujui permintaan");
+  const by = S.me.username, byName = staffDisplayName(S.me, by);
+  const now = Date.now();
+  try {
+    await runTransaction(db, async tx => {
+      const reqRef = doc(db, "branches", bk, "requests", reqId);
+      const reqSnap = await tx.get(reqRef);
+      if (!reqSnap.exists()) throw new Error("Permintaan tidak ditemukan.");
+      const req = reqSnap.data();
+      if (req.status !== "pending") throw new Error("Permintaan ini sudah diproses sebelumnya.");
+
+      const isStock = ["stok_masuk", "stok_keluar", "opname"].includes(req.kind);
+      const brRef = doc(db, "branches", bk);
+      const brLabel = req.branch || brName(bk);
+      let livePreview = Array.isArray(req.itemsPreview) ? req.itemsPreview : [];
+
+      if (isStock) {
+        const ents = Array.isArray(req.entries) ? req.entries : [];
+        if (!ents.length) throw new Error("Daftar produk pada permintaan ini kosong.");
+        const pids = [...new Set(ents.map(e => e.pid).filter(Boolean))];
+        const prodSnaps = await Promise.all(pids.map(pid => tx.get(getDoc("products", pid))));
+        const prodMap = new Map();
+        prodSnaps.forEach((ps, idx) => {
+          if (ps.exists()) prodMap.set(pids[idx], ps.data());
+        });
+        const run = new Map();
+        const ops = [];
+        ents.forEach(e => {
+          const pd = prodMap.get(e.pid);
+          if (!pd) throw new Error("Produk " + (e.pname || e.pid) + " sudah dihapus.");
+          const curStock = typeof (pd.stockBy && pd.stockBy[bk]) === "number" ? pd.stockBy[bk] : 0;
+          const before = run.has(e.pid) ? run.get(e.pid) : curStock;
+          const delta = e.opType === "in" ? (+e.qty || 0) : e.opType === "out" ? -(+e.qty || 0) : r2((+e.qty || 0) - before);
+          if (!delta && req.kind !== "opname") return;
+          const after = r2(before + delta);
+          run.set(e.pid, after);
+          ops.push({ e, pd, before, after, delta });
+        });
+        const totalDeltaByPid = new Map();
+        ops.forEach(o => {
+          totalDeltaByPid.set(o.e.pid, r2((totalDeltaByPid.get(o.e.pid) || 0) + o.delta));
+        });
+        totalDeltaByPid.forEach((delta, pid) => {
+          if (delta) tx.update(getDoc("products", pid), { ["stockBy." + bk]: increment(delta) });
+        });
+        ops.forEach((o, j) => {
+          const logId = "SA" + now + "-" + j + "-" + Math.random().toString(36).slice(2, 5);
+          const logNote = [o.e.note || req.note || (req.kind === "opname" ? "Opname disetujui admin" : "Penyesuaian disetujui admin")].filter(Boolean).join(" · ");
+          tx.set(doc(db, "branches", bk, "stockLogs", logId), {
+            ts: ts(now), bk, branch: brLabel, pid: o.e.pid, pname: o.e.pname || o.pd.name || "", sku: o.e.sku || o.pd.sku || "",
+            type: o.delta > 0 ? "in" : "out", qty: Math.abs(o.delta), before: o.before, after: o.after,
+            by: req.by || by, approvedBy: by, note: logNote, src: req.kind === "opname" ? "opname" : "approval", cat: req.kind === "opname" ? "opname" : "penyesuaian", ref: reqId
+          });
+        });
+        livePreview = ops.map(o => ({ pid: o.e.pid, name: o.e.pname || o.pd.name || "", unit: o.e.unit || (o.pd.gPerMl > 0 ? "ml" : "pcs"), qty: o.e.qty, before: o.before, after: o.after, opType: o.e.opType }));
+      } else {
+        const brSnap = await tx.get(brRef);
+        const before = brSnap.exists() && typeof brSnap.data().cash === "number" ? brSnap.data().cash : 0;
+        let after = before, amount = 0, cType = "in";
+        if (req.kind === "audit_cash") {
+          after = Math.round(+req.realCash || 0);
+          const delta = after - before;
+          cType = delta >= 0 ? "in" : "out";
+          amount = Math.abs(delta);
+        } else {
+          amount = Math.round(+req.amount || 0);
+          cType = req.kind === "cash_keluar" ? "out" : "in";
+          after = cType === "in" ? before + amount : before - amount;
+        }
+        tx.set(brRef, { cash: after, cashUpdatedAt: ts(now), cashUpdatedBy: req.by || by }, { merge: true });
+        const logId = "CA" + now + "-" + Math.random().toString(36).slice(2, 5);
+        tx.set(doc(db, "branches", bk, "cashLogs", logId), {
+          ts: ts(now), bk, branch: brLabel, type: cType, amount, before, after,
+          by: req.by || by, approvedBy: by,
+          note: req.note || (req.kind === "audit_cash" ? "Audit cash disetujui admin" : cType === "in" ? "Cash masuk disetujui admin" : "Cash keluar disetujui admin"),
+          src: req.kind === "audit_cash" ? "audit" : "approval", cat: req.kind === "audit_cash" ? "audit" : "penyesuaian", ref: reqId
+        });
+        livePreview = [{ name: (req.kind === "audit_cash" ? "Audit Cash " : "Cash ") + brLabel, unit: "Rp", amount, before, after, opType: cType }];
+      }
+
+      tx.update(reqRef, { status: "approved", reviewedAt: ts(now), reviewedBy: by, reviewedByName: byName, reviewNote: "", updatedAt: ts(now) });
+      const notifId = "NF" + now + "-" + Math.random().toString(36).slice(2, 5);
+      tx.set(doc(db, "branches", bk, "notifications", notifId), {
+        ts: ts(now), bk, branch: brLabel, kind: req.kind, event: "approved", status: "approved", reqId,
+        by: req.by || "", byName: req.byName || req.by || "", actorBy: by, actorName: byName,
+        summary: req.summary || "", note: req.note || "", reviewNote: "", itemsPreview: livePreview
+      });
+    });
+    markNotifsSeen(now);
+    toast("Permintaan disetujui & diterapkan");
+    if (S.tab === "stok") { renderStkProdBody(); loadStock(); }
+    else if (S.tab === "cash") loadCash();
+    else view();
+  } catch (e) { toast("Gagal menyetujui: " + errMsg(e)); }
+}
+
+async function rejectOpRequest(bk, reqId, reason = "") {
+  if (!S.admin) return toast("Hanya admin yang bisa menolak permintaan");
+  const by = S.me.username, byName = staffDisplayName(S.me, by), now = Date.now(), cleanReason = String(reason || "").trim();
+  try {
+    await runTransaction(db, async tx => {
+      const reqRef = doc(db, "branches", bk, "requests", reqId);
+      const reqSnap = await tx.get(reqRef);
+      if (!reqSnap.exists()) throw new Error("Permintaan tidak ditemukan.");
+      const req = reqSnap.data();
+      if (req.status !== "pending") throw new Error("Permintaan ini sudah diproses sebelumnya.");
+      tx.update(reqRef, { status: "rejected", reviewedAt: ts(now), reviewedBy: by, reviewedByName: byName, reviewNote: cleanReason, updatedAt: ts(now) });
+      const notifId = "NF" + now + "-" + Math.random().toString(36).slice(2, 5);
+      tx.set(doc(db, "branches", bk, "notifications", notifId), {
+        ts: ts(now), bk, branch: req.branch || brName(bk), kind: req.kind, event: "rejected", status: "rejected", reqId,
+        by: req.by || "", byName: req.byName || req.by || "", actorBy: by, actorName: byName,
+        summary: req.summary || "", note: req.note || "", reviewNote: cleanReason, itemsPreview: Array.isArray(req.itemsPreview) ? req.itemsPreview : []
+      });
+    });
+    markNotifsSeen(now);
+    toast("Permintaan ditolak");
+    view();
+  } catch (e) { toast("Gagal menolak: " + errMsg(e)); }
+}
+
+function openRejectDlg(bk, reqId) {
+  const req = (S.notif.reqMap[bk] || []).find(r => r.id === reqId);
+  if (!req) return toast("Permintaan tidak ditemukan");
+  modal(`<h2>Tolak Permintaan</h2>
+    <p style="color:var(--mute); margin-top:-6px">${esc(OP_LABELS[req.kind] || req.kind)} · ${esc(req.branch || brName(bk))} · ${esc(req.byName || req.by)}</p>
+    <div style="background:var(--soft); border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin-bottom:14px; font-size:13.5px">${esc(req.summary || "")}</div>
+    <div class="form-group"><label>Alasan penolakan (opsional)</label><input id="rj-reason" maxlength="160" placeholder="mis. Jumlah fisik perlu dicek ulang"></div>
+    <div class="dlg-actions"><button class="btn" data-close="1">Batal</button><button class="btn del" id="rj-go" data-rjbk="${esc(bk)}" data-rjid="${esc(reqId)}">Tolak Permintaan</button></div>`);
+}
+
+function fmtNotifItems(items = []) {
+  if (!Array.isArray(items) || !items.length) return "";
+  const shown = items.slice(0, 6).map(it => {
+    const unit = it.unit || "";
+    if (unit === "Rp") return `<div>${esc(it.name || "")}: ${rp(it.before || 0)} → <b>${rp(it.after || 0)}</b></div>`;
+    const u = unit ? " " + esc(unit) : "";
+    return `<div>${esc(it.name || "")}: ${formatThousandDots(it.before || 0, { allowDecimal: unit === "ml" })}${u} → <b>${formatThousandDots(it.after || 0, { allowDecimal: unit === "ml" })}</b>${u}</div>`;
+  }).join("");
+  const extra = items.length > 6 ? `<div style="color:var(--mute)">+${items.length - 6} item lainnya</div>` : "";
+  return `<div class="notif-items">${shown}${extra}</div>`;
+}
+
+function renderNotifList() {
+  const box = $("#nf-list-wrap"), sumEl = $("#nf-sum");
+  if (!box) return;
+  const nf = S.notif, seen = nf.seenAt || 0;
+  const list = getUserVisibleNotifs({ status: nf.status, kind: nf.kind, q: nf.q });
+  const { items, pager } = paginate(list, "notif", 25);
+  if (sumEl) sumEl.textContent = `${list.length} pemberitahuan`;
+  const ST_MAP = {
+    pending: { label: "Menunggu", cls: "st-pending" },
+    approved: { label: "Disetujui", cls: "st-approved" },
+    applied: { label: "Oleh Admin", cls: "st-applied" },
+    rejected: { label: "Ditolak", cls: "st-rejected" }
+  };
+  box.innerHTML = items.length
+    ? `<div class="notif-list">${items.map(n => {
+        const st = ST_MAP[n.status] || { label: n.status, cls: "" };
+        const unread = (n.ts || 0) > seen;
+        const label = OP_LABELS[n.kind] || n.kind;
+        const who = n.status === "pending"
+          ? `Diajukan oleh ${esc(n.byName || n.by)}`
+          : n.status === "applied"
+          ? `Diubah oleh ${esc(n.actorName || n.byName || n.by || "Admin")}`
+          : `Diajukan oleh ${esc(n.byName || n.by)}${n.actorName ? ` · ${n.status === "rejected" ? "Ditolak" : "Disetujui"} oleh ${esc(n.actorName)}` : ""}`;
+        return `<div class="notif-card ${st.cls}${unread ? " unread" : ""}">
+          <div class="notif-top">
+            <div class="notif-title">${unread ? `<span class="notif-new" title="Belum dibaca"></span>` : ""}<span class="tag">${esc(label)}</span><b>${esc(n.branch || brName(n.bk))}</b><span class="notif-st ${st.cls}">${st.label}</span></div>
+            <span class="notif-meta">${fmtDT(n.ts)}</span>
+          </div>
+          <div class="notif-meta">${who}</div>
+          <div class="notif-summary">${esc(n.summary || "")}</div>
+          ${n.reviewNote ? `<div style="font-size:13px; color:var(--bad); margin-top:4px">Alasan: ${esc(n.reviewNote)}</div>` : ""}
+          ${fmtNotifItems(n.itemsPreview)}
+        </div>`;
+      }).join("")}</div>${pager}`
+    : `<div class="empty">Belum ada notifikasi perubahan stok atau cash pada filter ini.</div>`;
+}
+
+function vNotifikasi() {
+  const pend = S.admin ? pendingRequestsList() : [];
+  const ps = pushStatus();
+  const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) && !navigator.standalone;
+  const pushDesc = ps === "granted"
+    ? "Notifikasi realtime aktif. Pemberitahuan muncul ke perangkat saat ada permintaan atau perubahan stok/cash."
+    : ps === "denied"
+    ? "Izin notifikasi diblokir di browser. Buka Setelan Situs / Browser untuk mengizinkan notifikasi."
+    : ps === "unsupported"
+    ? (isIOS ? "Di iPhone, tekan tombol Bagikan → Tambah ke Layar Utama (Add to Home Screen) terlebih dahulu untuk mengaktifkan push notifikasi." : "Browser ini belum mendukung Web Notification.")
+    : (isIOS ? "Tambahkan aplikasi ke Layar Utama (Add to Home Screen) di Safari lalu ketuk Aktifkan agar notif muncul di HP." : "Aktifkan notifikasi perangkat agar pemberitahuan muncul realtime ke HP saat aplikasi terbuka atau berjalan di latar.");
+  const pushBadge = ps === "granted"
+    ? `<span class="notif-st st-approved">Push Aktif</span>`
+    : `<button class="btn sm pri" data-notifpush="1">Aktifkan Notif HP</button>`;
+  const unreadCnt = notifBadgeCount();
+  const stChips = [["all", "Semua"], ["approved", "Disetujui"], ["applied", "Oleh Admin"], ["rejected", "Ditolak"], ...(S.admin ? [["pending", "Permintaan Baru"]] : [])];
+
+  $("#view").innerHTML = `
+    <div class="panel" style="max-width:980px">
+      <div class="hd-row" style="margin-bottom:14px">
+        <div>
+          <h2 style="margin:0">${S.admin ? "Notifikasi & Persetujuan" : "Notifikasi Cabang — " + esc(S.me.branch)}</h2>
+          <div style="color:var(--mute); font-size:13px; margin-top:2px">${S.admin ? "Kelola permintaan stok & cash staff serta pantau seluruh perubahannya (selain penjualan)." : "Perubahan stok masuk/keluar, opname, cash masuk/keluar, dan audit cash (selain penjualan) di cabang ini."}</div>
+        </div>
+        ${unreadCnt > 0 ? `<button class="btn sm" data-notifseen="1">Tandai semua dibaca</button>` : ""}
+      </div>
+      <div class="notif-push-bar">
+        <div>
+          <b>Push Notifikasi Realtime Perangkat / HP</b>
+          <small>${esc(pushDesc)}</small>
+        </div>
+        ${ps === "unsupported" ? `<span class="notif-st st-pending">Tidak Didukung</span>` : pushBadge}
+      </div>
+      ${S.admin ? `
+        <h3 class="sec-t" style="margin-top:4px">Menunggu Persetujuan Admin (${pend.length})</h3>
+        ${pend.length ? `<div class="notif-list" style="margin-bottom:22px">${pend.map(r => `
+          <div class="notif-card st-pending">
+            <div class="notif-top">
+              <div class="notif-title"><span class="tag">${esc(OP_LABELS[r.kind] || r.kind)}</span><b>${esc(r.branch || brName(r.bk))}</b><span class="notif-st st-pending">Menunggu</span></div>
+              <span class="notif-meta">${fmtDT(r.ts)}</span>
+            </div>
+            <div class="notif-meta">Diajukan oleh <b>${esc(r.byName || r.by)}</b></div>
+            <div class="notif-summary">${esc(r.summary || "")}</div>
+            ${r.note ? `<div style="font-size:13px; color:var(--mute); margin-top:4px">Catatan: ${esc(r.note)}</div>` : ""}
+            ${fmtNotifItems(r.itemsPreview)}
+            <div class="notif-actions">
+              <button class="btn sm del" data-reqno="${esc(r.bk + "|" + r.id)}">Tolak</button>
+              <button class="btn sm pri" data-reqok="${esc(r.bk + "|" + r.id)}">Setujui</button>
+            </div>
+          </div>`).join("")}</div>` : `<div class="empty" style="margin-bottom:20px; padding:18px">Tidak ada permintaan yang menunggu persetujuan.</div>`}
+      ` : ""}
+      <h3 class="sec-t">Riwayat Pemberitahuan</h3>
+      <div class="chips" style="margin-top:0; margin-bottom:10px">${stChips.map(([k, l]) => `<button class="chip" data-nfst="${k}" aria-pressed="${S.notif.status === k}">${l}</button>`).join("")}</div>
+      <div class="form-row" style="margin-bottom:10px">
+        <div class="form-group" style="margin:0"><select id="nf-kind">
+          <option value="all" ${S.notif.kind === "all" ? "selected" : ""}>Semua Jenis</option>
+          <option value="stok" ${S.notif.kind === "stok" ? "selected" : ""}>Semua Stok (Masuk, Keluar, Opname)</option>
+          <option value="stok_masuk" ${S.notif.kind === "stok_masuk" ? "selected" : ""}>Stok Masuk</option>
+          <option value="stok_keluar" ${S.notif.kind === "stok_keluar" ? "selected" : ""}>Stok Keluar</option>
+          <option value="opname" ${S.notif.kind === "opname" ? "selected" : ""}>Stok Opname</option>
+          <option value="cash" ${S.notif.kind === "cash" ? "selected" : ""}>Semua Cash (Masuk, Keluar, Audit)</option>
+          <option value="cash_masuk" ${S.notif.kind === "cash_masuk" ? "selected" : ""}>Cash Masuk</option>
+          <option value="cash_keluar" ${S.notif.kind === "cash_keluar" ? "selected" : ""}>Cash Keluar</option>
+          <option value="audit_cash" ${S.notif.kind === "audit_cash" ? "selected" : ""}>Audit Cash</option>
+        </select></div>
+        <div class="form-group" style="margin:0"><input type="search" id="nf-q" placeholder="Cari cabang, produk, staff, atau catatan..." value="${esc(S.notif.q)}"></div>
+      </div>
+      <div id="nf-sum" style="color:var(--mute); font-size:13px; margin-bottom:10px"></div>
+      <div id="nf-list-wrap"></div>
+    </div>`;
+  renderNotifList();
 }
 
 // ==========================================
@@ -5395,7 +6130,7 @@ document.addEventListener("click", e => {
   else if (d.editsprule) openSpRuleForm(d.editsprule);
   else if (d.delsprule) customConfirm("Hapus aturan poin staff ini?", () => saveStaffPoin({ ...S.staffPoin, rules: (S.staffPoin.rules || []).filter(x => x.id !== d.delsprule) }));
   else if (t.id === "spr-save") saveSpRule(d.rid);
-  else if (t.id === "sp-save-target") saveStaffPoin({ ...S.staffPoin, target: parsePtsInput($("#sp-target").value) });
+  else if (t.id === "sp-save-target") saveStaffPoin({ ...S.staffPoin, target: numVal($("#sp-target").value) });
   else if (d.newreward) openRewardForm("");
   else if (d.editreward) openRewardForm(d.editreward);
   else if (d.delreward) customConfirm("Hapus hadiah penukaran ini?", () => saveLoy({ ...S.loy, rewards: (S.loy.rewards || []).filter(x => x.id !== d.delreward) }));
@@ -5444,6 +6179,23 @@ document.addEventListener("click", e => {
   else if (d.esday !== undefined) esSetDay(+d.esday);
   else if (d.aspick !== undefined) { S.asMember = S.asRes[+d.aspick]; S.asRes = []; asRenderMember(); }
   else if (d.asnomem) { S.asMember = null; asRenderMember(); }
+  else if (d.notifpush) askPushPermission();
+  else if (d.notifseen) markNotifsSeen();
+  else if (d.nfst) { S.notif.status = d.nfst; S.pg.notif = 1; vNotifikasi(); }
+  else if (d.reqok) {
+    const [bk, rid] = d.reqok.split("|");
+    t.disabled = true;
+    approveOpRequest(bk, rid).finally(() => { if (t.isConnected) t.disabled = false; });
+  }
+  else if (d.reqno) {
+    const [bk, rid] = d.reqno.split("|");
+    openRejectDlg(bk, rid);
+  }
+  else if (t.id === "rj-go") {
+    const bk = d.rjbk, rid = d.rjid, reason = $("#rj-reason") ? $("#rj-reason").value : "";
+    t.disabled = true;
+    rejectOpRequest(bk, rid, reason).then(() => { if ($("#dlg").open) $("#dlg").close(); }).finally(() => { if (t.isConnected) t.disabled = false; });
+  }
   else if (d.void) voidSale(d.void);
   else if (d.close) { const dl = t.closest("dialog"); if (dl) dl.close(); }
 
@@ -5453,7 +6205,7 @@ document.addEventListener("click", e => {
   else if (d.add) { S.cart[d.add] = (S.cart[d.add] || 0) + 1; renderCart(); }
   else if (d.dec) { if (S.cart[d.dec]) { S.cart[d.dec]--; if (S.cart[d.dec] <= 0) delete S.cart[d.dec]; } renderCart(); }
   else if (d.m) { S.method = d.m; renderPay(); }
-  else if (d.q) { S.paid = d.q; $("#paid").value = d.q; updateChange(getCartData().total); }
+  else if (d.q) { const fv = formatThousandDots(d.q); S.paid = fv; $("#paid").value = fv; updateChange(getCartData().total); }
   else if (t.id === "clr" || d.clr) { S.cart = {}; S.promo = null; S.reward = null; S.paid = ""; S.member = null; S.mres = []; renderCart(); renderMemberSelection(); }
   else if (t.id === "mkorder" || d.mk) openPayment();
   else if (t.id === "pay") processCheckout();
@@ -5552,23 +6304,24 @@ document.addEventListener("click", e => {
 
 document.addEventListener("input", e => {
   const el = e.target, id = el.id;
+  applyDotFormatToInput(el, e);
   if (el.dataset.sel) {
     el.checked ? S.sel.add(el.dataset.sel) : S.sel.delete(el.dataset.sel); updSelUI();
   } else if (id === "sel-all") {
     prodFiltered().forEach(p => el.checked ? S.sel.add(p.id) : S.sel.delete(p.id)); renderProdTable();
   }
   else if (el.dataset.esq !== undefined) { const i = ES.items[+el.dataset.esq]; if (i) { i.qty = esQty(el.value, i.u === "ml"); esSum(); } }
-  else if (el.dataset.esp !== undefined) { const i = ES.items[+el.dataset.esp]; if (i) { i.price = Math.max(0, +el.value || 0); esSum(); } }
+  else if (el.dataset.esp !== undefined) { const i = ES.items[+el.dataset.esp]; if (i) { i.price = Math.max(0, numVal(el.value)); esSum(); } }
   else if (id === "as-mq") asSearch(el.value);
-  else if (id === "es-disc") { ES.disc = +el.value || 0; esSum(); }
-  else if (id === "es-paid") { ES.paid = +el.value || 0; esSum(); }
+  else if (id === "es-disc") { ES.disc = numVal(el.value); esSum(); }
+  else if (id === "es-paid") { ES.paid = numVal(el.value); esSum(); }
   else if (id === "es-method") { ES.method = el.value; esSum(); }
   else if (id === "skp-q") { S.stk.q = el.value; S.pg.sprod_stk = 1; renderStkProdBody(); }
   else if (id === "sk-q" || id === "sk-prod") { S.stk.prod = el.value; S.pg.slog = 1; renderStkBody(); }
   else if (id === "sk-type") { S.stk.type = el.value; S.pg.slog = 1; renderStkBody(); }
   else if (id === "sk-kat") { S.stk.kat = el.value; S.pg.slog = 1; renderStkBody(); }
   else if (id === "cs-q") { S.cash.q = el.value; S.pg.clog = 1; renderCashBody(); }
-  else if (el.dataset.sfq) { S.stk.fq[el.dataset.sfq] = Math.round(+el.value) || 0; cntSf(); }
+  else if (el.dataset.sfq) { S.stk.fq[el.dataset.sfq] = Math.max(0, Math.round(numVal(el.value))); cntSf(); }
   else if (id === "sf-q" || id === "sf-br") fillSf();
   else if (el.dataset.opv) { OP.vals[opBk() + "|" + el.dataset.opv] = el.value; updOp(); }
   else if (id === "op-cat") { OP.cat = el.value; S.pg.op = 1; renderOpBody(); }
@@ -5577,15 +6330,17 @@ document.addEventListener("input", e => {
   else if (id === "ca-real") { S.cashAudit.real = el.value; updCashAudit(); }
   else if (id === "ca-n") S.cashAudit.note = el.value;
   else if (el.dataset.cad) {
-    const den = +el.dataset.cad, cnt = Math.max(0, Math.round(+el.value || 0));
-    if (el.value === "") delete S.cashAudit.counts[den]; else S.cashAudit.counts[den] = cnt;
+    const den = +el.dataset.cad, cnt = Math.max(0, Math.round(numVal(el.value)));
+    if (el.value.trim() === "") delete S.cashAudit.counts[den]; else S.cashAudit.counts[den] = cnt;
     const subEl = document.querySelector(`[data-casub="${den}"]`);
     if (subEl) subEl.textContent = rp(den * (cnt || 0));
     const tot = sumDenomCounts(S.cashAudit.counts);
-    S.cashAudit.real = Object.keys(S.cashAudit.counts).length ? String(tot) : "";
-    const rEl = $("#ca-real"); if (rEl) rEl.value = S.cashAudit.real;
+    const formattedTot = Object.keys(S.cashAudit.counts).length ? formatThousandDots(tot) : "";
+    S.cashAudit.real = formattedTot;
+    const rEl = $("#ca-real"); if (rEl) rEl.value = formattedTot;
     updCashAudit();
   }
+  else if (id === "nf-q") { S.notif.q = el.value; S.pg.notif = 1; renderNotifList(); }
   else if (id === "q") { S.q = el.value; renderGrid(); }
   else if (el.classList.contains("promo-sel")) { S.promo = el.value || null; renderCart(); renderPay(); }
   else if (el.classList.contains("reward-sel")) { S.reward = el.value || null; renderCart(); renderPay(); }
@@ -5656,10 +6411,12 @@ document.addEventListener("change", async e => {
     if (pw) pw.style.display = v === "product" ? "block" : "none";
     return;
   }
+  if (cid === "me-pm") { meSync(); return; }
+  if (cid === "nf-kind") { S.notif.kind = e.target.value; S.pg.notif = 1; renderNotifList(); return; }
   if (cid === "pm-mult") { e.target.dataset.touched = "1"; return; }
   if (cid === "es-br") { esFillBy(null); return; }
-  if (cid === "lr-type") { lrSync(); return; }
-  if (cid === "lw-type") { lwSync(); return; }
+  if (cid === "lr-type") { lrSync(true); return; }
+  if (cid === "lw-type") { lwSync(true); return; }
   if (cid === "spr-type") { spSync(); return; }
   if (cid === "sp-on") { saveStaffPoin({ ...S.staffPoin, on: e.target.checked }); return; }
   if (cid === "lo-on") { saveLoy({ ...S.loy, on: e.target.checked }); return; }
@@ -5794,6 +6551,8 @@ function showBranchPicker(me, list, fullOpt = null) {
 }
 async function doLogout() {
   unsubscribers.forEach(u => u());
+  branchUnsubs.forEach(u => u()); branchUnsubs = [];
+  notifUnsubs.forEach(u => u()); notifUnsubs = [];
   lsDel("ps_branch");
   await signOut(auth);
   location.reload();
@@ -5814,7 +6573,8 @@ async function startApp(me, br) {
     if (nm) S.nameMap[me.username] = nm;
     S.all = can("lengkap");
     S.fBranch = (S.all || isFull) ? "Semua" : br.name;
-    S.tab = homeTab();
+    const reqTab = new URLSearchParams(location.search).get("tab");
+    S.tab = reqTab === "notifikasi" && allowedTabs().some(x => x[0] === "notifikasi") ? "notifikasi" : homeTab();
 
     $("#who-name").textContent = nm; $("#who-name").title = nm;
     $("#who-br").textContent = S.me.branch; $("#who-br").title = S.me.branch;
@@ -5829,7 +6589,12 @@ async function startApp(me, br) {
   hideLoader();
 }
 
-if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
+  navigator.serviceWorker.addEventListener("message", ev => {
+    if (ev.data && ev.data.type === "OPEN_NOTIF" && S.me) go("notifikasi");
+  });
+}
 getRedirectResult(auth).catch(() => {});
 (async () => {
   try {

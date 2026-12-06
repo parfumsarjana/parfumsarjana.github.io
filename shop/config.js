@@ -1,5 +1,15 @@
 export const ADMIN_EMAIL = 'samdhiwani123@gmail.com';
 
+// Tempel URL Cloudflare Worker Anda di sini setelah deploy (tanpa "/" di akhir).
+// Contoh: 'https://parfum-sarjana-api.namaanda.workers.dev'
+export const WORKER_API_URL = '';
+
+export function getApiUrl(path) {
+  const cleanPath = String(path || '').startsWith('/') ? String(path) : `/${path}`;
+  const base = String(WORKER_API_URL || '').trim().replace(/\/+$/, '');
+  return base ? `${base}${cleanPath}` : cleanPath;
+}
+
 export const CART_STORAGE_KEY = 'ps_shop_cart_v1';
 export const ADDRESS_STORAGE_KEY = 'ps_shop_address_v1';
 export const VOUCHER_STORAGE_KEY = 'ps_shop_vouchers_v1';

@@ -6,6 +6,7 @@ import {
   STUDIO_IMAGE_PRESETS,
   esc,
   formatIdr,
+  getApiUrl,
   icon,
   normalizeImageUrl,
   renderBadgeHtml,
@@ -341,7 +342,7 @@ function startAdminListeners() {
 }
 
 function checkBackendHealth() {
-  fetch('/api/health')
+  fetch(getApiUrl('/api/health'))
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status))))
     .then((d) => {
       biteshipHealth = {
@@ -1179,7 +1180,7 @@ async function dispatchBiteship(order) {
   biteshipBusyOrder = order.orderCode;
   render();
   try {
-    const res = await fetch('/api/shipping/orders', {
+    const res = await fetch(getApiUrl('/api/shipping/orders'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1248,7 +1249,7 @@ async function syncBiteship(order, biteshipId) {
   biteshipBusyOrder = order.orderCode;
   render();
   try {
-    const res = await fetch(`/api/shipping/orders/${encodeURIComponent(biteshipId)}`);
+    const res = await fetch(getApiUrl(`/api/shipping/orders/${encodeURIComponent(biteshipId)}`));
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       showToast(`Gagal cek Biteship: ${data.error || 'Error'}`);
@@ -1292,7 +1293,7 @@ async function cancelBiteship(order, biteshipId) {
   biteshipBusyOrder = order.orderCode;
   render();
   try {
-    const res = await fetch(`/api/shipping/orders/${encodeURIComponent(biteshipId)}/cancel`, {
+    const res = await fetch(getApiUrl(`/api/shipping/orders/${encodeURIComponent(biteshipId)}/cancel`), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

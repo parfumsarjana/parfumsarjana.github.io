@@ -196,13 +196,30 @@ function computeEstimatorZoneMultiplier(postalCode: string): { label: string; fa
 
 app.get('/api/health', (_req: Request, res: Response) => {
   const biteship = getBiteshipConfig();
+  const serverKey = (process.env.PAYMENT_GATEWAY_SERVER_KEY || '').trim();
+  const explicitEnv = (process.env.MIDTRANS_ENV || '').trim().toLowerCase();
+  const midtransEnv =
+    explicitEnv === 'production' || explicitEnv === 'sandbox'
+      ? explicitEnv
+      : serverKey.startsWith('SB-')
+        ? 'sandbox'
+        : serverKey
+          ? 'production'
+          : 'sandbox';
+  const snapScriptUrl =
+    midtransEnv === 'production'
+      ? 'https://app.midtrans.com/snap/snap.js'
+      : 'https://app.sandbox.midtrans.com/snap/snap.js';
   res.json({
     ok: true,
     shippingMode: biteship.authHeader ? 'biteship' : 'estimator',
     biteshipEnv: biteship.envMode,
     lastBiteshipError: lastBiteshipError || null,
-    paymentGatewayConfigured: Boolean(process.env.PAYMENT_GATEWAY_SERVER_KEY),
+    paymentGatewayConfigured: Boolean(serverKey),
     paymentProvider: process.env.PAYMENT_GATEWAY_PROVIDER || 'midtrans',
+    midtransEnv,
+    midtransClientKey: (process.env.MIDTRANS_CLIENT_KEY || '').trim(),
+    snapScriptUrl,
   });
 });
 
@@ -705,13 +722,30 @@ app.post('/api/payments/create', async (req: Request, res: Response) => {
     return res.status(400).json({ error: 'Data pesanan tidak valid.' });
   }
 
-  const serverKey = process.env.PAYMENT_GATEWAY_SERVER_KEY;
+  const serverKey = (process.env.PAYMENT_GATEWAY_SERVER_KEY || '').trim();
   const provider = (process.env.PAYMENT_GATEWAY_PROVIDER || 'midtrans').toLowerCase();
+  const explicitEnv = (process.env.MIDTRANS_ENV || '').trim().toLowerCase();
+  const midtransEnv =
+    explicitEnv === 'production' || explicitEnv === 'sandbox'
+      ? explicitEnv
+      : serverKey.startsWith('SB-')
+        ? 'sandbox'
+        : serverKey
+          ? 'production'
+          : 'sandbox';
+  const midtransApiUrl =
+    midtransEnv === 'production'
+      ? 'https://app.midtrans.com/snap/v1/transactions'
+      : 'https://app.sandbox.midtrans.com/snap/v1/transactions';
+  const snapScriptUrl =
+    midtransEnv === 'production'
+      ? 'https://app.midtrans.com/snap/snap.js'
+      : 'https://app.sandbox.midtrans.com/snap/snap.js';
 
   if (serverKey && method === 'gateway' && provider === 'midtrans') {
     try {
       const authHeader = Buffer.from(`${serverKey}:`).toString('base64');
-      const snapRes = await fetch('https://app.sandbox.midtrans.com/snap/v1/transactions', {
+      const snapRes = await fetch(midtransApiUrl, {
         method: 'POST',
         headers: {
           Authorization: `Basic ${authHeader}`,
@@ -734,9 +768,12 @@ app.post('/api/payments/create', async (req: Request, res: Response) => {
         return res.json({
           mode: 'gateway',
           provider: 'midtrans',
+          midtransEnv,
           orderCode,
           snapToken: snapData.token || null,
           redirectUrl: snapData.redirect_url || null,
+          clientKey: (process.env.MIDTRANS_CLIENT_KEY || '').trim(),
+          snapScriptUrl,
         });
       }
     } catch (err) {
@@ -763,6 +800,7 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   }
   if (
     pathname.startsWith('/.') ||
+    pathname.startsWith('/cloudflare-worker') ||
     pathname === '/server.ts' ||
     pathname === '/server.js' ||
     pathname === '/package.json' ||

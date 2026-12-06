@@ -955,3 +955,123 @@ export function filterStaffOwnSales(sales = [], { username = "", dayStart = 0, d
   });
 }
 
+export function formatThousandDots(val, { allowDecimal = false, allowNegative = false } = {}) {
+  if (val === null || val === undefined || val === "") return "";
+  if (typeof val === "number") {
+    if (!Number.isFinite(val)) return "";
+    const neg = allowNegative && val < 0;
+    const abs = Math.abs(val);
+    if (allowDecimal) {
+      const [intPart, decPart] = String(abs).split(".");
+      const grouped = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+      return (neg ? "-" : "") + grouped + (decPart ? "," + decPart : "");
+    }
+    const grouped = String(Math.round(abs)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+    return (neg ? "-" : "") + grouped;
+  }
+  const s = String(val).trim();
+  if (!s) return "";
+  const neg = allowNegative && s.startsWith("-");
+  const body = s.startsWith("-") ? s.slice(1) : s;
+  if (allowDecimal) {
+    const commaIdx = body.indexOf(",");
+    const hasComma = commaIdx >= 0;
+    const rawInt = (hasComma ? body.slice(0, commaIdx) : body).replace(/\D/g, "");
+    const rawDec = hasComma ? body.slice(commaIdx + 1).replace(/\D/g, "") : "";
+    const normInt = rawInt ? rawInt.replace(/^0+(?=\d)/, "") : (hasComma ? "0" : "");
+    const grouped = normInt.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+    if (!grouped && !hasComma) return neg ? "-" : "";
+    return (neg ? "-" : "") + grouped + (hasComma ? "," + rawDec : "");
+  }
+  const digits = body.replace(/\D/g, "");
+  if (!digits) return neg ? "-" : "";
+  const normInt = digits.replace(/^0+(?=\d)/, "");
+  return (neg ? "-" : "") + normInt.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+}
+
+export function parseFormattedNumber(val, { allowDecimal = false, allowNegative = false } = {}) {
+  if (val === null || val === undefined) return null;
+  if (typeof val === "number") return Number.isFinite(val) ? val : null;
+  const s = String(val).trim();
+  if (!s) return null;
+  const neg = allowNegative && s.startsWith("-");
+  const body = s.startsWith("-") ? s.slice(1) : s;
+  if (allowDecimal) {
+    const cleaned = body.replace(/\./g, "").replace(",", ".").replace(/[^0-9.]/g, "");
+    if (!cleaned || cleaned === ".") return null;
+    const firstDot = cleaned.indexOf(".");
+    const normalized = firstDot >= 0
+      ? cleaned.slice(0, firstDot + 1) + cleaned.slice(firstDot + 1).replace(/\./g, "")
+      : cleaned;
+    const num = parseFloat((neg ? "-" : "") + normalized);
+    return Number.isFinite(num) ? num : null;
+  }
+  const digits = body.replace(/\D/g, "");
+  if (!digits) return null;
+  const num = Number((neg ? "-" : "") + digits);
+  return Number.isFinite(num) ? num : null;
+}
+
+export const APPROVAL_OPS = ["stok_masuk", "stok_keluar", "opname", "cash_masuk", "cash_keluar", "audit_cash"];
+export const OP_LABELS = {
+  stok_masuk: "Stok Masuk",
+  stok_keluar: "Stok Keluar",
+  opname: "Stok Opname",
+  cash_masuk: "Cash Masuk",
+  cash_keluar: "Cash Keluar",
+  audit_cash: "Audit Cash"
+};
+
+export function requiresAdminApproval(isAdmin, opKind) {
+  return !isAdmin && APPROVAL_OPS.includes(opKind);
+}
+
+export function filterNotificationsForUser(notifs = [], { isAdmin = false, branchKey = "", allowedBranches = [], status = "all", kind = "all", q = "" } = {}) {
+  const qs = String(q || "").trim().toLowerCase();
+  const branchSet = new Set((allowedBranches || []).filter(Boolean));
+  return (notifs || []).filter(n => {
+    if (!n || !APPROVAL_OPS.includes(n.kind)) return false;
+    if (n.kind === "penjualan" || n.src === "penjualan" || n.cat === "penjualan") return false;
+    if (!isAdmin) {
+      if (branchKey) {
+        if (n.bk !== branchKey) return false;
+      } else if (branchSet.size) {
+        if (!branchSet.has(n.bk)) return false;
+      } else {
+        return false;
+      }
+      if (n.status === "pending") return false;
+    }
+    if (status && status !== "all") {
+      if (status === "changes") {
+        if (!["approved", "rejected", "applied"].includes(n.status)) return false;
+      } else if (n.status !== status) {
+        return false;
+      }
+    }
+    if (kind && kind !== "all") {
+      if (kind === "stok") {
+        if (!["stok_masuk", "stok_keluar", "opname"].includes(n.kind)) return false;
+      } else if (kind === "cash") {
+        if (!["cash_masuk", "cash_keluar", "audit_cash"].includes(n.kind)) return false;
+      } else if (n.kind !== kind) {
+        return false;
+      }
+    }
+    if (!qs) return true;
+    const hay = [
+      OP_LABELS[n.kind] || n.kind,
+      n.branch,
+      n.bk,
+      n.byName,
+      n.by,
+      n.actorName,
+      n.summary,
+      n.note,
+      n.reviewNote
+    ].filter(Boolean).join(" ").toLowerCase();
+    return hay.includes(qs);
+  });
+}
+
+

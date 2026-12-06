@@ -10,6 +10,7 @@ export default [
       'pos-kasir/**',
       'assets/**',
       'public/**',
+      'cloudflare-worker/**',
       'server.ts',
     ],
   },

@@ -24,7 +24,11 @@ import {
   parseImportPrice,
   parseProductImportRows,
   calcStaffOwnSummary,
-  filterStaffOwnSales
+  filterStaffOwnSales,
+  formatThousandDots,
+  parseFormattedNumber,
+  requiresAdminApproval,
+  filterNotificationsForUser
 } from "./logic.js";
 
 test("calcStaffPoints calculates product and category rules accurately", () => {
@@ -870,4 +874,59 @@ test("filterStaffOwnSales restricts history to own transactions within today and
   const searchOtherStaff = filterStaffOwnSales(sales, { username: "putri", dayStart, dayEnd, q: "citra" });
   assert.equal(searchOtherStaff.length, 0);
 });
+
+test("formatThousandDots and parseFormattedNumber handle 3-digit dots cleanly", () => {
+  assert.equal(formatThousandDots("1000"), "1.000");
+  assert.equal(formatThousandDots("100000"), "100.000");
+  assert.equal(formatThousandDots(1250000), "1.250.000");
+  assert.equal(formatThousandDots("000500"), "500");
+  assert.equal(formatThousandDots("0"), "0");
+  assert.equal(formatThousandDots(""), "");
+  assert.equal(formatThousandDots("-25000", { allowNegative: true }), "-25.000");
+  assert.equal(formatThousandDots("1250,5", { allowDecimal: true }), "1.250,5");
+  assert.equal(formatThousandDots(1250.75, { allowDecimal: true }), "1.250,75");
+
+  assert.equal(parseFormattedNumber("1.000"), 1000);
+  assert.equal(parseFormattedNumber("100.000"), 100000);
+  assert.equal(parseFormattedNumber("1.250.000"), 1250000);
+  assert.equal(parseFormattedNumber(""), null);
+  assert.equal(parseFormattedNumber("-25.000", { allowNegative: true }), -25000);
+  assert.equal(parseFormattedNumber("1.250,5", { allowDecimal: true }), 1250.5);
+});
+
+test("requiresAdminApproval gates all 6 non-sales operations for staff only", () => {
+  const ops = ["stok_masuk", "stok_keluar", "opname", "cash_masuk", "cash_keluar", "audit_cash"];
+  for (const op of ops) {
+    assert.equal(requiresAdminApproval(false, op), true);
+    assert.equal(requiresAdminApproval(true, op), false);
+  }
+  assert.equal(requiresAdminApproval(false, "penjualan"), false);
+  assert.equal(requiresAdminApproval(true, "penjualan"), false);
+});
+
+test("filterNotificationsForUser excludes sales and scopes staff strictly to their branch", () => {
+  const notifs = [
+    { id: "n1", bk: "ums", branch: "UMS", kind: "stok_masuk", status: "pending", by: "andi", byName: "Andi", summary: "+10 Botol 30ml" },
+    { id: "n2", bk: "ums", branch: "UMS", kind: "stok_keluar", status: "approved", by: "andi", actorName: "Admin", summary: "-2 Bibit A" },
+    { id: "n3", bk: "uns", branch: "UNS", kind: "cash_masuk", status: "applied", by: "admin", actorName: "Admin", summary: "+Rp 100.000" },
+    { id: "n4", bk: "ums", branch: "UMS", kind: "penjualan", status: "applied", src: "penjualan", summary: "Penjualan INV-1" },
+    { id: "n5", bk: "ums", branch: "UMS", kind: "audit_cash", status: "rejected", by: "andi", actorName: "Admin", summary: "Audit Cash Ditolak", reviewNote: "Hitung ulang" }
+  ];
+
+  // Admin sees all non-sales pending requests and changes across branches
+  const adminAll = filterNotificationsForUser(notifs, { isAdmin: true });
+  assert.deepEqual(adminAll.map(n => n.id), ["n1", "n2", "n3", "n5"]);
+
+  const adminPending = filterNotificationsForUser(notifs, { isAdmin: true, status: "pending" });
+  assert.deepEqual(adminPending.map(n => n.id), ["n1"]);
+
+  // Staff at UMS only sees non-sales changes/decisions in UMS (never UNS, never pending, never penjualan)
+  const staffUms = filterNotificationsForUser(notifs, { isAdmin: false, branchKey: "ums" });
+  assert.deepEqual(staffUms.map(n => n.id), ["n2", "n5"]);
+
+  // Staff at UNS only sees UNS changes
+  const staffUns = filterNotificationsForUser(notifs, { isAdmin: false, branchKey: "uns" });
+  assert.deepEqual(staffUns.map(n => n.id), ["n3"]);
+});
+
 

@@ -130,6 +130,25 @@ service cloud.firestore {
         allow read, create: if isActive() && branchOk(bk);
         allow update, delete: if isAdmin();
       }
+
+      // Permintaan persetujuan admin untuk stok masuk/keluar, opname, cash masuk/keluar, audit cash
+      match /requests/{rid} {
+        allow read: if isActive() && branchOk(bk);
+        allow create: if isActive() && branchOk(bk)
+          && request.resource.data.status == 'pending'
+          && request.resource.data.kind in ['stok_masuk', 'stok_keluar', 'opname', 'cash_masuk', 'cash_keluar', 'audit_cash']
+          && request.resource.data.by == me().get('username', '');
+        allow update, delete: if isAdmin();
+      }
+
+      // Notifikasi permintaan & perubahan (non-penjualan) per cabang
+      match /notifications/{nid} {
+        allow read: if isActive() && branchOk(bk);
+        allow create: if isActive() && branchOk(bk)
+          && request.resource.data.kind in ['stok_masuk', 'stok_keluar', 'opname', 'cash_masuk', 'cash_keluar', 'audit_cash']
+          && (isAdmin() || request.resource.data.status == 'pending');
+        allow update, delete: if isAdmin();
+      }
     }
 
     // Selain yang diatur di atas: tolak

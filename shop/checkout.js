@@ -8,6 +8,7 @@ import {
   buildFallbackRates,
   esc,
   formatCompactIdr,
+  getApiUrl,
   getStoredJson,
   icon,
   renderImg,
@@ -61,6 +62,8 @@ let rates = buildFallbackRates(postalCode, 250);
 let ratesMode = 'estimator';
 let biteshipEnv = 'none';
 let gatewayConfigured = false;
+let midtransClientKey = '';
+let midtransSnapScriptUrl = 'https://app.sandbox.midtrans.com/snap/snap.js';
 let loadingRates = false;
 let selectedRateId = 'pickup_ums';
 let paymentMethod = 'qris';
@@ -127,7 +130,7 @@ async function refreshShippingRates() {
   render();
 
   try {
-    const res = await fetch('/api/shipping/rates', {
+    const res = await fetch(getApiUrl('/api/shipping/rates'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -599,7 +602,7 @@ function bindModalEvents() {
             String(a.postal_code).includes(lower),
         );
         try {
-          const res = await fetch(`/api/shipping/areas?q=${encodeURIComponent(q)}`);
+          const res = await fetch(getApiUrl(`/api/shipping/areas?q=${encodeURIComponent(q)}`));
           if (res.ok) {
             const data = await res.json();
             areaMode = data.mode || 'estimator';
@@ -829,8 +832,11 @@ async function submitOrder({
     await batch.commit();
 
     let gatewayRedirectUrl = null;
+    let snapToken = null;
+    let resolvedClientKey = midtransClientKey;
+    let resolvedSnapUrl = midtransSnapScriptUrl;
     try {
-      const payRes = await fetch('/api/payments/create', {
+      const payRes = await fetch(getApiUrl('/api/payments/create'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -844,16 +850,19 @@ async function submitOrder({
       if (payRes.ok) {
         const payData = await payRes.json();
         gatewayRedirectUrl = payData.redirectUrl || null;
+        snapToken = payData.snapToken || null;
+        if (payData.clientKey) resolvedClientKey = payData.clientKey;
+        if (payData.snapScriptUrl) resolvedSnapUrl = payData.snapScriptUrl;
       }
     } catch {
-      // Static GitHub Pages uses manual payment confirmation
+      // Static GitHub Pages uses manual payment confirmation when Worker URL not set
     }
 
     let biteshipOrderId = null;
     let biteshipError = null;
     if (biteshipEnv === 'test' && selectedRate.type === 'courier') {
       try {
-        const bRes = await fetch('/api/shipping/orders', {
+        const bRes = await fetch(getApiUrl('/api/shipping/orders'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -904,12 +913,64 @@ async function submitOrder({
       biteshipError,
     });
 
+    if (paymentMethod === 'gateway' && snapToken && resolvedClientKey) {
+      const opened = await openMidtransSnapPopup(snapToken, resolvedSnapUrl, resolvedClientKey);
+      if (opened) return;
+    }
+
     window.location.assign('../cek-pesanan/');
   } catch (err) {
     submitting = false;
     render();
     handleFirestoreError(err, OperationType.WRITE, `orders/${orderCode}`);
   }
+}
+
+function isAllowedSnapScriptUrl(url) {
+  return (
+    url === 'https://app.sandbox.midtrans.com/snap/snap.js' ||
+    url === 'https://app.midtrans.com/snap/snap.js'
+  );
+}
+
+function loadMidtransSnapScript(scriptUrl, clientKey) {
+  return new Promise((resolve) => {
+    if (window.snap && typeof window.snap.pay === 'function') {
+      resolve(true);
+      return;
+    }
+    const safeUrl = isAllowedSnapScriptUrl(scriptUrl)
+      ? scriptUrl
+      : 'https://app.sandbox.midtrans.com/snap/snap.js';
+    const existing = document.getElementById('midtrans-snap-script');
+    if (existing) {
+      existing.addEventListener('load', () => resolve(Boolean(window.snap)));
+      existing.addEventListener('error', () => resolve(false));
+      return;
+    }
+    const script = document.createElement('script');
+    script.id = 'midtrans-snap-script';
+    script.src = safeUrl;
+    script.setAttribute('data-client-key', clientKey);
+    script.onload = () => resolve(Boolean(window.snap));
+    script.onerror = () => resolve(false);
+    document.head.appendChild(script);
+  });
+}
+
+async function openMidtransSnapPopup(snapToken, scriptUrl, clientKey) {
+  const ready = await loadMidtransSnapScript(scriptUrl, clientKey);
+  if (!ready || !window.snap || typeof window.snap.pay !== 'function') {
+    return false;
+  }
+  const goTracking = () => window.location.assign('../cek-pesanan/');
+  window.snap.pay(snapToken, {
+    onSuccess: goTracking,
+    onPending: goTracking,
+    onError: goTracking,
+    onClose: goTracking,
+  });
+  return true;
 }
 
 // Init
@@ -925,11 +986,13 @@ onSnapshot(
   () => {},
 );
 
-fetch('/api/health')
+fetch(getApiUrl('/api/health'))
   .then((r) => r.json())
   .then((d) => {
     gatewayConfigured = Boolean(d.paymentGatewayConfigured);
     if (d.biteshipEnv) biteshipEnv = d.biteshipEnv;
+    if (d.midtransClientKey) midtransClientKey = String(d.midtransClientKey);
+    if (isAllowedSnapScriptUrl(d.snapScriptUrl)) midtransSnapScriptUrl = d.snapScriptUrl;
     render();
   })
   .catch(() => {});

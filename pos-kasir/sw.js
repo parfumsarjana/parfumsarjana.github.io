@@ -1,6 +1,6 @@
 // Service worker PARFUM SARJANA POS
 // Ubah VERSION setiap kali aset diperbarui agar cache lama dibuang.
-const VERSION = "ps-v17";
+const VERSION = "ps-v18";
 const SHELL = ["./", "./index.html", "./config.js", "./logic.js", "./manifest.json", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png"];
 
 self.addEventListener("install", e => {
@@ -42,3 +42,22 @@ self.addEventListener("fetch", e => {
     return hit || net;
   }));
 });
+
+self.addEventListener("notificationclick", e => {
+  e.notification.close();
+  const data = (e.notification && e.notification.data) || {};
+  const notifId = data.id || "";
+  const targetUrl = "./?tab=notifikasi";
+  e.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(list => {
+      for (const client of list) {
+        if (new URL(client.url).origin === location.origin) {
+          client.postMessage({ type: "OPEN_NOTIF", notifId });
+          if ("focus" in client) return client.focus();
+        }
+      }
+      if (self.clients.openWindow) return self.clients.openWindow(targetUrl);
+    })
+  );
+});
+
