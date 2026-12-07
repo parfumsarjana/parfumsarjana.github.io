@@ -1297,6 +1297,21 @@ async function handleImportFile(file) {
             ? [t1, t2]
             : [t1];
 
+      const parseCsvWholeNumber = (raw, fallback = 0) => {
+        const str = String(raw || '').trim().replace(/^rp\s*/i, '');
+        if (!str) return fallback;
+        if (/^\d{1,3}([.,]\d{3})+$/.test(str)) {
+          return Number(str.replace(/\D/g, '')) || fallback;
+        }
+        const decMatch = str.match(/^([\d.,]+)[.,](\d{1,2})$/);
+        if (decMatch) {
+          const intDigits = decMatch[1].replace(/\D/g, '');
+          return intDigits ? Number(intDigits) : fallback;
+        }
+        const digits = str.replace(/\D/g, '');
+        return digits ? Number(digits) : fallback;
+      };
+
       const variant = {
         id: get('variant_id') || (hasVariants ? `v-${rIdx + 1}` : 'v-single'),
         label: hasVariants ? resolvedVals.join(' / ').slice(0, 80) : 'Standar',
@@ -1304,17 +1319,28 @@ async function handleImportFile(file) {
         tier1Value: t1,
         tier2Value: t2,
         sku: get('variant_sku').slice(0, 40),
-        price: Math.max(0, Math.round(Number(get('variant_price')) || 0)),
-        originalPrice: Math.max(0, Math.round(Number(get('variant_original_price')) || 0)),
-        stock: Math.max(0, Math.round(Number(get('variant_stock')) || 0)),
-        weightGrams: Math.max(10, Math.round(Number(get('variant_weight_grams')) || 150)),
+        price: Math.max(0, Math.round(parseCsvWholeNumber(get('variant_price'), 0))),
+        originalPrice: Math.max(0, Math.round(parseCsvWholeNumber(get('variant_original_price'), 0))),
+        stock: Math.max(0, Math.round(parseCsvWholeNumber(get('variant_stock'), 0))),
+        weightGrams: Math.max(10, Math.round(parseCsvWholeNumber(get('variant_weight_grams'), 150))),
         _tierDescs: hasVariants ? rawTierDescs : [],
       };
+
+      const rowImgs = get('image_urls')
+        .split('|')
+        .map((u) => u.trim().slice(0, 250000))
+        .filter(Boolean);
 
       const existing = grouped.get(docId);
       if (existing) {
         if (existing.variants.length < 500) {
           existing.variants.push(variant);
+        }
+        for (const imgUrl of rowImgs) {
+          if (existing.images.length >= 6) break;
+          if (!existing.images.includes(imgUrl)) {
+            existing.images.push(imgUrl);
+          }
         }
         const prices = existing.variants.map((v) => v.price);
         existing.minPrice = Math.min(...prices);
@@ -1328,15 +1354,9 @@ async function handleImportFile(file) {
         .map((c) => c.trim())
         .filter(Boolean);
       const categories = (rawCats.length > 0 ? rawCats : [getActiveCategories()[0]]).slice(0, 10);
-      const rawImgs = get('image_urls')
-        .split('|')
-        .map((u) => u.trim())
-        .filter(Boolean);
-      const gallery = (rawImgs.length > 0 ? rawImgs : [STUDIO_IMAGE_PRESETS[0].url])
-        .map((u) => u.slice(0, 250000))
-        .slice(0, 6);
-      const minOrderQty = Math.min(1000, Math.max(1, Math.round(Number(get('min_order_qty')) || 1)));
-      const rawMax = Math.min(10000, Math.max(0, Math.round(Number(get('max_order_qty')) || 0)));
+      const gallery = (rowImgs.length > 0 ? rowImgs : [STUDIO_IMAGE_PRESETS[0].url]).slice(0, 6);
+      const minOrderQty = Math.min(1000, Math.max(1, Math.round(parseCsvWholeNumber(get('min_order_qty'), 1))));
+      const rawMax = Math.min(10000, Math.max(0, Math.round(parseCsvWholeNumber(get('max_order_qty'), 0))));
       const maxOrderQty = rawMax > 0 && rawMax < minOrderQty ? minOrderQty : rawMax;
       const tierNamesRaw = get('tier_names')
         .split('|')
@@ -1366,7 +1386,7 @@ async function handleImportFile(file) {
         minPrice: variant.price,
         maxPrice: variant.price,
         totalStock: variant.stock,
-        soldCount: Math.max(0, Math.round(Number(get('sold_count')) || 0)),
+        soldCount: Math.max(0, Math.round(parseCsvWholeNumber(get('sold_count'), 0))),
         featured: true,
         active: true,
       });
