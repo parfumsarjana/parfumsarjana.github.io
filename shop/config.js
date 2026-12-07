@@ -6,6 +6,17 @@ export const WORKER_API_URL = 'https://rough-sea-1e7b.samdhiwani123.workers.dev'
 
 export function getApiUrl(path) {
   const cleanPath = String(path || '').startsWith('/') ? String(path) : `/${path}`;
+  if (typeof window !== 'undefined') {
+    const host = String(window.location.hostname || '').toLowerCase();
+    if (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '0.0.0.0' ||
+      host.endsWith('.run.app')
+    ) {
+      return cleanPath;
+    }
+  }
   const base = String(WORKER_API_URL || '').trim().replace(/\/+$/, '');
   return base ? `${base}${cleanPath}` : cleanPath;
 }
@@ -310,7 +321,6 @@ export function buildFallbackRates(postalCode, weightGrams) {
       ? { label: 'Pulau Jawa', factor: 1.6, extraDay: 1 }
       : { label: 'Luar Pulau Jawa', factor: 3.1, extraDay: 3 };
   return [
-    ...pickup,
     {
       id: 'est_jnt_ez',
       courierCode: 'jnt',
@@ -320,17 +330,6 @@ export function buildFallbackRates(postalCode, weightGrams) {
       description: `Estimasi ongkir zona ${zone.label} (${weightKg} kg)`,
       duration: `${2 + zone.extraDay}-${3 + zone.extraDay} hari`,
       price: Math.round((8000 * zone.factor * weightKg) / 500) * 500,
-      type: 'courier',
-    },
-    {
-      id: 'est_jne_reg',
-      courierCode: 'jne',
-      courierName: 'JNE',
-      serviceCode: 'reg',
-      serviceName: 'Reguler (REG)',
-      description: `Estimasi ongkir zona ${zone.label} (${weightKg} kg)`,
-      duration: `${2 + zone.extraDay}-${4 + zone.extraDay} hari`,
-      price: Math.round((9000 * zone.factor * weightKg) / 500) * 500,
       type: 'courier',
     },
     {
@@ -344,6 +343,18 @@ export function buildFallbackRates(postalCode, weightGrams) {
       price: Math.round((8500 * zone.factor * weightKg) / 500) * 500,
       type: 'courier',
     },
+    {
+      id: 'est_jne_reg',
+      courierCode: 'jne',
+      courierName: 'JNE',
+      serviceCode: 'reg',
+      serviceName: 'Reguler (REG)',
+      description: `Estimasi ongkir zona ${zone.label} (${weightKg} kg)`,
+      duration: `${2 + zone.extraDay}-${4 + zone.extraDay} hari`,
+      price: Math.round((9000 * zone.factor * weightKg) / 500) * 500,
+      type: 'courier',
+    },
+    ...pickup,
   ];
 }
 
@@ -380,6 +391,40 @@ export function formatDisplayReviewCount(settings, fallbackCount = 0) {
     .trim()
     .slice(0, 30);
   return raw || String(Math.max(0, Number(fallbackCount) || 0));
+}
+
+export function getBestVoucherPrice(basePrice, publicVouchers = [], qty = 1) {
+  const unitPrice = Math.max(0, Math.round(Number(basePrice) || 0));
+  const count = Math.max(1, Math.round(Number(qty) || 1));
+  const totalCheck = unitPrice * count;
+  const vouchers = (Array.isArray(publicVouchers) ? publicVouchers : []).filter(
+    (v) => v && v.active && (v.type === 'fixed' || v.type === 'percent'),
+  );
+  let bestVoucher = null;
+  let bestTotalDiscount = 0;
+
+  for (const v of vouchers) {
+    const minSpend = Math.max(0, Math.round(Number(v.minSpend) || 0));
+    if (totalCheck < minSpend) continue;
+    const val = Math.max(0, Number(v.value) || 0);
+    const totalDisc =
+      v.type === 'percent'
+        ? Math.min(totalCheck, Math.round((totalCheck * val) / 100))
+        : Math.min(totalCheck, Math.round(val));
+    if (totalDisc > bestTotalDiscount) {
+      bestTotalDiscount = totalDisc;
+      bestVoucher = v;
+    }
+  }
+
+  const unitDiscount = Math.min(unitPrice, Math.round(bestTotalDiscount / count));
+  return {
+    basePrice: unitPrice,
+    finalPrice: Math.max(0, unitPrice - unitDiscount),
+    voucherDiscount: unitDiscount,
+    totalVoucherDiscount: bestTotalDiscount,
+    appliedVoucher: unitDiscount > 0 ? bestVoucher : null,
+  };
 }
 
 export function slugify(text) {

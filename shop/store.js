@@ -1,15 +1,18 @@
 import {
   CART_STORAGE_KEY,
   DEFAULT_STORE_SETTINGS,
-  STARTER_PRODUCTS,
+  VOUCHER_STORAGE_KEY,
   esc,
   formatCompactIdr,
   formatSoldCount,
+  getBestVoucherPrice,
   getResolvedCategories,
   getStoredJson,
   icon,
   renderBadgeHtml,
   renderImg,
+  setStoredJson,
+  showToast,
 } from './config.js';
 import {
   auth,
@@ -26,7 +29,9 @@ import {
   where,
 } from './firebase.js';
 
-let products = [...STARTER_PRODUCTS];
+let products = [];
+let hasLoadedProducts = false;
+let hasLoadedSettings = false;
 let storeSettings = { ...DEFAULT_STORE_SETTINGS };
 let searchQuery = '';
 let selectedCategory = 'Semua';
@@ -34,10 +39,11 @@ let selectedCategory = 'Semua';
 const searchInput = document.getElementById('store-search-input');
 const searchClearBtn = document.getElementById('store-search-clear');
 const cartBadgeEl = document.getElementById('navbar-cart-badge');
-const openCategoryBtn = document.getElementById('open-category-btn');
-const selectedCategoryLabel = document.getElementById('selected-category-label');
+const categoryBarEl = document.getElementById('store-category-bar');
 const catalogContainer = document.getElementById('catalog-container');
-const categoryModalEl = document.getElementById('category-modal');
+const openVoucherBtn = document.getElementById('open-store-voucher-btn');
+const storeVoucherSubEl = document.getElementById('store-voucher-sub');
+const storeVoucherModalEl = document.getElementById('store-voucher-modal');
 
 function updateCartBadge() {
   const raw = getStoredJson(CART_STORAGE_KEY, []);
@@ -97,6 +103,22 @@ function getGlobalCardSettings() {
 }
 
 function renderCatalog() {
+  if (!hasLoadedProducts) {
+    catalogContainer.innerHTML = `<div class="catalog-grid" aria-busy="true" aria-label="Memuat produk">${Array.from({ length: 4 }, () => `
+      <div class="product-card" style="pointer-events:none">
+        <div class="product-thumb">
+          <div class="skeleton-box" style="width:100%;height:100%;border-radius:0"></div>
+        </div>
+        <div class="card-body" style="gap:8px">
+          <div class="skeleton-box" style="height:14px;width:90%"></div>
+          <div class="skeleton-box" style="height:14px;width:65%"></div>
+          <div class="skeleton-box" style="height:18px;width:48%;margin-top:4px"></div>
+          <div class="skeleton-box" style="height:11px;width:72%;margin-top:6px"></div>
+        </div>
+      </div>`).join('')}</div>`;
+    return;
+  }
+
   const list = getFilteredProducts();
   const cfg = getGlobalCardSettings();
 
@@ -115,22 +137,38 @@ function renderCatalog() {
         searchInput.value = '';
         searchClearBtn.classList.add('hidden');
         selectedCategory = 'Semua';
-        selectedCategoryLabel.textContent = 'Kategori';
+        renderCategoryBar();
         renderCatalog();
       };
     }
     return;
   }
 
+  const publicVouchers = (storeSettings.publicVouchers || []).filter((v) => v && v.active);
+  const hasShippingVoucher = publicVouchers.some((v) => v.type === 'shipping');
+  const hasProductVoucher = publicVouchers.some((v) => v.type === 'fixed' || v.type === 'percent');
+
   catalogContainer.innerHTML = `<div class="catalog-grid">${list
     .map((product) => {
       const variants = product.variants || [];
       const soldOut = (product.totalStock || 0) <= 0;
-      const cheapest = variants.find((v) => v.price === product.minPrice) || variants[0];
-      const originalPrice = Number(cheapest?.originalPrice ?? product.originalPrice ?? 0);
-      const hasDiscount = originalPrice > (product.minPrice || 0);
+      const pricedVariants =
+        variants.length > 0
+          ? variants.map((v) => ({ variant: v, ...getBestVoucherPrice(v.price, publicVouchers, 1) }))
+          : [{ variant: null, ...getBestVoucherPrice(product.minPrice, publicVouchers, 1) }];
+      pricedVariants.sort((a, b) => a.finalPrice - b.finalPrice || a.basePrice - b.basePrice);
+      const bestEntry = pricedVariants[0];
+      const displayPrice = bestEntry.finalPrice;
+      const rawOriginalPrice = Number(bestEntry.variant?.originalPrice ?? product.originalPrice ?? 0);
+      const strikePrice =
+        rawOriginalPrice > displayPrice
+          ? rawOriginalPrice
+          : bestEntry.voucherDiscount > 0 && bestEntry.basePrice > displayPrice
+            ? bestEntry.basePrice
+            : 0;
+      const hasDiscount = strikePrice > displayPrice;
       const discountPct = hasDiscount
-        ? Math.round(((originalPrice - product.minPrice) / originalPrice) * 100)
+        ? Math.round(((strikePrice - displayPrice) / strikePrice) * 100)
         : 0;
       const primaryImage =
         (Array.isArray(product.images) && product.images[0]) || product.imageUrl;
@@ -150,31 +188,37 @@ function renderCatalog() {
 
             <div class="card-price-row">
               <div class="card-prices">
-                <span class="price-now tabular-nums">${formatCompactIdr(product.minPrice)}</span>
-                ${hasDiscount ? `<span class="price-strike tabular-nums">${formatCompactIdr(originalPrice)}</span>` : ''}
+                <span class="price-now tabular-nums">${formatCompactIdr(displayPrice)}</span>
+                ${hasDiscount ? `<span class="price-strike tabular-nums">${formatCompactIdr(strikePrice)}</span>` : ''}
                 ${hasDiscount && discountPct > 0 ? `<span class="discount-chip tabular-nums">-${discountPct}%</span>` : ''}
               </div>
-              ${(hasDiscount || cfg.promoLabel) ? `<span style="color:var(--accent-orange);flex-shrink:0">${icon('ticket', 14)}</span>` : ''}
+              ${!hasDiscount && (hasProductVoucher || cfg.promoLabel) ? `<span style="color:var(--accent-orange);flex-shrink:0;display:inline-flex">${icon('ticket', 14)}</span>` : ''}
             </div>
 
-            ${cfg.promoLabel ? `<div class="promo-tag">${icon('thumbsUp', 10)}<span class="truncate">${esc(cfg.promoLabel)}</span></div>` : ''}
+            <div class="card-bottom">
+              ${(hasShippingVoucher || cfg.promoLabel) ? `
+                <div class="card-badges-row">
+                  ${hasShippingVoucher ? `<span class="free-ship-tag">Gratis Ongkir</span>` : ''}
+                  ${cfg.promoLabel ? `<div class="promo-tag">${icon('thumbsUp', 9)}<span class="truncate">${esc(cfg.promoLabel)}</span></div>` : ''}
+                </div>` : ''}
 
-            <div class="card-meta-row">
-              <span class="rating-box tabular-nums">
-                <span style="color:var(--amber);display:inline-flex">${icon('star', 10, 'fill="#f59e0b"')}</span>
-                <span>${cfg.rating.toFixed(1)}</span>
-              </span>
-              <span style="color:#e2e8f0">|</span>
-              <span class="tabular-nums truncate">${formatSoldCount(product.soldCount)} terjual</span>
-            </div>
-
-            <div class="card-footer-row">
-              <div class="card-ship-loc">
-                ${cfg.shippingEstimate ? `<span style="color:var(--accent-teal);display:inline-flex">${icon('truck', 13)}</span><span style="color:var(--accent-teal);font-weight:500;flex-shrink:0">${esc(cfg.shippingEstimate)}</span>` : ''}
-                ${cfg.shippingEstimate && cfg.locationLabel ? '<span style="color:#e2e8f0">|</span>' : ''}
-                ${cfg.locationLabel ? `<span style="color:var(--muted-light);display:inline-flex">${icon('mapPin', 12)}</span><span class="truncate">${esc(cfg.locationLabel)}</span>` : ''}
+              <div class="card-meta-row">
+                <span class="rating-box tabular-nums">
+                  <span style="color:var(--amber);display:inline-flex">${icon('star', 10, 'fill="#f59e0b"')}</span>
+                  <span>${cfg.rating.toFixed(1)}</span>
+                </span>
+                <span style="color:#e2e8f0">|</span>
+                <span class="tabular-nums truncate">${formatSoldCount(product.soldCount)} terjual</span>
               </div>
-              <span style="color:var(--muted-light);flex-shrink:0">${icon('moreHorizontal', 15)}</span>
+
+              <div class="card-footer-row">
+                <div class="card-ship-loc">
+                  ${cfg.shippingEstimate ? `<span style="color:var(--accent-teal);display:inline-flex">${icon('truck', 13)}</span><span style="color:var(--accent-teal);font-weight:500;flex-shrink:0">${esc(cfg.shippingEstimate)}</span>` : ''}
+                  ${cfg.shippingEstimate && cfg.locationLabel ? '<span style="color:#e2e8f0">|</span>' : ''}
+                  ${cfg.locationLabel ? `<span style="color:var(--muted-light);display:inline-flex">${icon('mapPin', 12)}</span><span class="truncate">${esc(cfg.locationLabel)}</span>` : ''}
+                </div>
+                <span style="color:var(--muted-light);flex-shrink:0">${icon('moreHorizontal', 15)}</span>
+              </div>
             </div>
           </div>
         </a>`;
@@ -182,37 +226,175 @@ function renderCatalog() {
     .join('')}</div>`;
 }
 
-function renderCategoryModal() {
+function renderCategoryBar() {
+  if (!categoryBarEl) return;
+  if (!hasLoadedSettings) {
+    categoryBarEl.innerHTML = Array.from({ length: 4 }, (_, i) => {
+      const w = i === 0 ? 64 : i === 1 ? 108 : i === 2 ? 96 : 86;
+      return `<div class="skeleton-box" style="height:31px;width:${w}px;border-radius:999px;flex-shrink:0"></div>`;
+    }).join('');
+    return;
+  }
   const allCats = ['Semua', ...getResolvedCategories(storeSettings)];
-  categoryModalEl.innerHTML = `
-    <div class="sheet" style="max-width:448px" id="cat-sheet">
-      <div class="sheet-header">
-        <h2>Pilih Kategori Parfum</h2>
-        <button type="button" class="btn-icon" id="cat-close" aria-label="Tutup">${icon('x', 18)}</button>
-      </div>
-      <div class="sheet-body" style="display:flex;flex-direction:column;gap:6px">
-        ${allCats.map((cat) => {
-          const active = selectedCategory === cat;
-          return `
-            <button type="button" data-cat="${esc(cat)}" class="btn ${active ? 'btn-dark' : 'btn-soft'}" style="width:100%;justify-content:space-between;padding:11px 14px;font-size:13px">
-              <span>${esc(cat)}</span>
-              ${active ? icon('check', 16) : ''}
-            </button>`;
-        }).join('')}
-      </div>
-    </div>`;
-  categoryModalEl.onclick = (e) => {
-    if (e.target === categoryModalEl) categoryModalEl.classList.add('hidden');
-  };
-  categoryModalEl.querySelector('#cat-close').onclick = () =>
-    categoryModalEl.classList.add('hidden');
-  categoryModalEl.querySelectorAll('[data-cat]').forEach((btn) => {
+  categoryBarEl.innerHTML = allCats
+    .map((cat) => {
+      const active = selectedCategory === cat;
+      return `<button type="button" role="tab" aria-selected="${active ? 'true' : 'false'}" data-cat="${esc(cat)}" class="category-tab-btn ${active ? 'active' : ''}">${esc(cat)}</button>`;
+    })
+    .join('');
+
+  categoryBarEl.querySelectorAll('[data-cat]').forEach((btn) => {
     btn.onclick = () => {
       selectedCategory = btn.getAttribute('data-cat') || 'Semua';
-      selectedCategoryLabel.textContent =
-        selectedCategory === 'Semua' ? 'Kategori' : selectedCategory;
-      categoryModalEl.classList.add('hidden');
+      renderCategoryBar();
       renderCatalog();
+    };
+  });
+}
+
+function updateVoucherBadge() {
+  if (!storeVoucherSubEl) return;
+  const activeCount = (storeSettings.publicVouchers || []).filter((v) => v && v.active).length;
+  storeVoucherSubEl.textContent =
+    activeCount > 0 ? `Tersedia ${activeCount} Voucher` : 'Gratis Ongkir & Diskon';
+}
+
+function getCartSubtotal() {
+  const raw = getStoredJson(CART_STORAGE_KEY, []);
+  const items = Array.isArray(raw) ? raw : [];
+  return items
+    .filter((i) => i.selected !== false)
+    .reduce((sum, i) => sum + (Number(i.price) || 0) * (Number(i.quantity) || 0), 0);
+}
+
+function renderStoreVoucherModal() {
+  if (!storeVoucherModalEl) return;
+  const cartSubtotal = getCartSubtotal();
+  const vouchers = (storeSettings.publicVouchers || []).filter((v) => v && v.active);
+  const shippingVouchers = vouchers.filter((v) => v.type === 'shipping');
+  const discountVouchers = vouchers.filter((v) => v.type !== 'shipping');
+  const saved = getStoredJson(VOUCHER_STORAGE_KEY, {
+    appliedPromo: null,
+    appliedShippingPromo: null,
+  }) || { appliedPromo: null, appliedShippingPromo: null };
+
+  const renderVoucherCard = (v) => {
+    const isShip = v.type === 'shipping';
+    const minSpend = Number(v.minSpend) || 0;
+    const eligible = cartSubtotal > 0 && cartSubtotal >= minSpend;
+    const isApplied =
+      eligible &&
+      (isShip
+        ? saved.appliedShippingPromo?.code === v.code
+        : saved.appliedPromo?.code === v.code);
+    const accent = isShip ? 'var(--accent-teal)' : 'var(--accent-orange)';
+    const bgTint = isApplied ? (isShip ? '#f2fbf9' : '#fff5f2') : '#ffffff';
+    const title = isShip
+      ? `Gratis Ongkir s.d. ${formatCompactIdr(v.value)}`
+      : v.type === 'percent'
+        ? `Diskon ${v.value}%`
+        : `Potongan Harga ${formatCompactIdr(v.value)}`;
+
+    return `
+      <div class="card-box" style="padding:12px;border-color:${isApplied ? accent : 'var(--border)'};background:${bgTint};display:flex;align-items:center;justify-content:space-between;gap:10px">
+        <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1">
+          <div style="width:46px;height:46px;border-radius:8px;background:${accent};color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;flex-shrink:0">
+            ${icon(isShip ? 'truck' : 'ticket', 16)}
+            <span style="font-size:9px;font-weight:700;margin-top:2px">${isShip ? 'ONGKIR' : 'DISKON'}</span>
+          </div>
+          <div style="min-width:0">
+            <div style="font-size:13px;font-weight:600;color:var(--ink)" class="tabular-nums">${esc(title)}</div>
+            <div style="font-size:11px;color:var(--muted);margin-top:2px" class="tabular-nums">Min. belanja ${formatCompactIdr(minSpend)}</div>
+            <div style="display:inline-flex;align-items:center;gap:6px;margin-top:4px">
+              <span style="font-size:11px;font-weight:700;color:#000000;background:#f4f4f5;padding:2px 7px;border-radius:4px;letter-spacing:.03em">${esc(v.code)}</span>
+              <button type="button" data-copy-voucher="${esc(v.code)}" class="btn-icon" style="padding:2px 4px;color:var(--muted)" aria-label="Salin kode ${esc(v.code)}" title="Salin kode">${icon('copy', 12)}</button>
+            </div>
+          </div>
+        </div>
+        <button type="button" data-claim-voucher="${esc(v.code)}" class="btn ${isApplied ? 'btn-soft' : 'btn-dark'}" style="flex-shrink:0;padding:7px 12px;font-size:11px;${isApplied ? `border-color:${accent};color:${accent}` : ''}">
+          ${isApplied ? `${icon('check', 12)} Dipasang` : 'Pakai'}
+        </button>
+      </div>`;
+  };
+
+  storeVoucherModalEl.innerHTML = `
+    <div class="sheet muted-bg" style="max-width:480px">
+      <div class="sheet-header">
+        <div>
+          <h3>Voucher Toko Tersedia</h3>
+          <p style="margin:2px 0 0;font-size:11px;color:var(--muted)">Semua voucher gratis ongkir &amp; potongan harga yang aktif saat ini</p>
+        </div>
+        <button type="button" class="btn-icon" id="sv-close" aria-label="Tutup">${icon('x', 18)}</button>
+      </div>
+
+      <div class="sheet-body" style="display:flex;flex-direction:column;gap:16px">
+        ${vouchers.length === 0
+          ? `<div class="card-box" style="text-align:center;padding:28px 16px;color:var(--muted);font-size:13px">
+               <div style="color:#cbd5e1;margin-bottom:8px">${icon('ticket', 30)}</div>
+               <p style="margin:0;font-weight:600;color:var(--ink)">Belum ada voucher aktif</p>
+               <p style="margin:4px 0 0;font-size:12px">Nantikan promo gratis ongkir dan potongan harga berikutnya.</p>
+             </div>`
+          : `
+            <div>
+              <p style="margin:0 0 8px;font-size:11px;font-weight:600;color:#525252;text-transform:uppercase;letter-spacing:.05em">Voucher Gratis Ongkir (${shippingVouchers.length})</p>
+              ${shippingVouchers.length === 0
+                ? '<div class="card-box" style="font-size:12px;color:var(--muted)">Tidak ada voucher gratis ongkir aktif saat ini.</div>'
+                : `<div style="display:flex;flex-direction:column;gap:8px">${shippingVouchers.map(renderVoucherCard).join('')}</div>`}
+            </div>
+            <div>
+              <p style="margin:0 0 8px;font-size:11px;font-weight:600;color:#525252;text-transform:uppercase;letter-spacing:.05em">Voucher Potongan Harga (${discountVouchers.length})</p>
+              ${discountVouchers.length === 0
+                ? '<div class="card-box" style="font-size:12px;color:var(--muted)">Tidak ada voucher potongan harga aktif saat ini.</div>'
+                : `<div style="display:flex;flex-direction:column;gap:8px">${discountVouchers.map(renderVoucherCard).join('')}</div>`}
+            </div>
+          `}
+      </div>
+    </div>`;
+
+  storeVoucherModalEl.onclick = (e) => {
+    if (e.target === storeVoucherModalEl) storeVoucherModalEl.classList.add('hidden');
+  };
+  storeVoucherModalEl.querySelector('#sv-close').onclick = () =>
+    storeVoucherModalEl.classList.add('hidden');
+
+  storeVoucherModalEl.querySelectorAll('[data-copy-voucher]').forEach((btn) => {
+    btn.onclick = async () => {
+      const code = btn.getAttribute('data-copy-voucher') || '';
+      try {
+        await navigator.clipboard.writeText(code);
+        showToast(`Kode voucher ${code} disalin.`);
+      } catch {
+        showToast(`Kode voucher: ${code}`);
+      }
+    };
+  });
+
+  storeVoucherModalEl.querySelectorAll('[data-claim-voucher]').forEach((btn) => {
+    btn.onclick = () => {
+      const code = btn.getAttribute('data-claim-voucher') || '';
+      const target = vouchers.find((v) => v.code === code);
+      if (!target) return;
+      const minSpend = Number(target.minSpend) || 0;
+      const subtotalNow = getCartSubtotal();
+      if (subtotalNow <= 0 || subtotalNow < minSpend) {
+        showToast(`Min. belanja ${formatCompactIdr(minSpend)} belum tercapai untuk voucher ${target.code}.`);
+        return;
+      }
+      const cur = getStoredJson(VOUCHER_STORAGE_KEY, {
+        appliedPromo: null,
+        appliedShippingPromo: null,
+      }) || { appliedPromo: null, appliedShippingPromo: null };
+      if (target.type === 'shipping') {
+        const already = cur.appliedShippingPromo?.code === target.code;
+        cur.appliedShippingPromo = already ? null : target;
+        showToast(already ? `Voucher ${target.code} dilepas.` : `Voucher ${target.code} diterapkan!`);
+      } else {
+        const already = cur.appliedPromo?.code === target.code;
+        cur.appliedPromo = already ? null : target;
+        showToast(already ? `Voucher ${target.code} dilepas.` : `Voucher ${target.code} diterapkan!`);
+      }
+      setStoredJson(VOUCHER_STORAGE_KEY, cur);
+      renderStoreVoucherModal();
     };
   });
 }
@@ -232,14 +414,23 @@ searchClearBtn.onclick = () => {
   renderCatalog();
 };
 
-openCategoryBtn.onclick = () => {
-  renderCategoryModal();
-  categoryModalEl.classList.remove('hidden');
-};
+if (openVoucherBtn) {
+  openVoucherBtn.onclick = () => {
+    const isHidden = storeVoucherModalEl.classList.contains('hidden');
+    if (isHidden) {
+      renderStoreVoucherModal();
+      storeVoucherModalEl.classList.remove('hidden');
+    } else {
+      storeVoucherModalEl.classList.add('hidden');
+    }
+  };
+}
 
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !categoryModalEl.classList.contains('hidden')) {
-    categoryModalEl.classList.add('hidden');
+  if (e.key === 'Escape') {
+    if (storeVoucherModalEl && !storeVoucherModalEl.classList.contains('hidden')) {
+      storeVoucherModalEl.classList.add('hidden');
+    }
   }
 });
 
@@ -250,6 +441,8 @@ window.addEventListener('storage', (e) => {
 
 // Boot Firebase listeners
 updateCartBadge();
+updateVoucherBadge();
+renderCategoryBar();
 renderCatalog();
 testConnection();
 
@@ -268,31 +461,38 @@ onAuthStateChanged(auth, () => {
   unsubProducts = onSnapshot(
     productsQuery,
     (snap) => {
-      const list = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
-      if (list.length > 0) {
-        products = list;
-      }
+      hasLoadedProducts = true;
+      products = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
       renderCatalog();
     },
-    (err) => handleFirestoreError(err, OperationType.LIST, 'products'),
+    (err) => {
+      hasLoadedProducts = true;
+      renderCatalog();
+      handleFirestoreError(err, OperationType.LIST, 'products');
+    },
   );
 
   unsubSettings = onSnapshot(
     doc(db, 'storeSettings', 'main'),
     (snap) => {
+      hasLoadedSettings = true;
       if (snap.exists()) {
         storeSettings = { ...DEFAULT_STORE_SETTINGS, ...snap.data() };
         const dynamicCats = ['Semua', ...getResolvedCategories(storeSettings)];
         if (!dynamicCats.includes(selectedCategory)) {
           selectedCategory = 'Semua';
-          selectedCategoryLabel.textContent = 'Kategori';
         }
-        if (!categoryModalEl.classList.contains('hidden')) {
-          renderCategoryModal();
-        }
-        renderCatalog();
       }
+      renderCategoryBar();
+      if (storeVoucherModalEl && !storeVoucherModalEl.classList.contains('hidden')) {
+        renderStoreVoucherModal();
+      }
+      updateVoucherBadge();
+      renderCatalog();
     },
-    () => {},
+    () => {
+      hasLoadedSettings = true;
+      renderCategoryBar();
+    },
   );
 });

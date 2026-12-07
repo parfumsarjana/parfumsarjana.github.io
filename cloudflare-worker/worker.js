@@ -136,7 +136,16 @@ function getAllowedOrigins(env) {
 function isOriginAllowed(origin, env) {
   if (!origin) return true;
   const normalized = origin.trim().replace(/\/+$/, '');
-  return getAllowedOrigins(env).has(normalized);
+  if (getAllowedOrigins(env).has(normalized)) return true;
+  try {
+    const parsed = new URL(normalized);
+    if (parsed.protocol === 'https:' && parsed.hostname.endsWith('.run.app')) {
+      return true;
+    }
+  } catch {
+    // Ignore invalid URL
+  }
+  return false;
 }
 
 function buildCorsHeaders(request, env) {
@@ -164,13 +173,12 @@ function jsonResponse(request, env, status, data) {
 }
 
 function getBiteshipConfig(env) {
-  const rawKey = String(env.BITESHIP_API_KEY || '').trim();
-  const authHeader = rawKey
-    ? rawKey.toLowerCase().startsWith('bearer ')
-      ? rawKey
-      : `Bearer ${rawKey}`
-    : '';
-  const rawToken = rawKey.replace(/^bearer\s+/i, '');
+  const cleaned = String(env.BITESHIP_API_KEY || '')
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .trim();
+  const rawToken = cleaned.replace(/^bearer\s+/i, '').trim();
+  const authHeader = rawToken ? `Bearer ${rawToken}` : '';
   const envMode = !rawToken
     ? 'none'
     : rawToken.startsWith('biteship_test.')
@@ -181,9 +189,37 @@ function getBiteshipConfig(env) {
   return { rawKey: rawToken, authHeader, envMode };
 }
 
+async function fetchBiteship(url, options, biteship) {
+  const firstRes = await fetch(url, {
+    ...options,
+    headers: {
+      ...(options.headers || {}),
+      Authorization: biteship.authHeader,
+      'Content-Type': 'application/json',
+    },
+  });
+  if (firstRes.status === 401 && biteship.rawKey) {
+    return fetch(url, {
+      ...options,
+      headers: {
+        ...(options.headers || {}),
+        Authorization: biteship.rawKey,
+        'Content-Type': 'application/json',
+      },
+    });
+  }
+  return firstRes;
+}
+
 function getMidtransConfig(env) {
-  const serverKey = String(env.MIDTRANS_SERVER_KEY || '').trim();
-  const clientKey = String(env.MIDTRANS_CLIENT_KEY || '').trim();
+  const serverKey = String(env.MIDTRANS_SERVER_KEY || env.PAYMENT_GATEWAY_SERVER_KEY || '')
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .trim();
+  const clientKey = String(env.MIDTRANS_CLIENT_KEY || env.PAYMENT_GATEWAY_CLIENT_KEY || '')
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .trim();
   const explicitEnv = String(env.MIDTRANS_ENV || '').trim().toLowerCase();
   const midtransEnv =
     explicitEnv === 'production' || explicitEnv === 'sandbox'
@@ -288,18 +324,14 @@ export default {
         });
       }
 
+      let biteshipError = null;
       if (biteship.authHeader) {
         try {
           const upstreamUrl = `https://api.biteship.com/v1/maps/areas?countries=ID&input=${encodeURIComponent(rawQuery)}&type=single`;
-          const upstream = await fetch(upstreamUrl, {
-            headers: {
-              Authorization: biteship.authHeader,
-              'Content-Type': 'application/json',
-            },
-          });
+          const upstream = await fetchBiteship(upstreamUrl, { method: 'GET' }, biteship);
           if (upstream.ok) {
             const data = await upstream.json();
-            const areas = (data.areas || []).slice(0, 10).map((a) => ({
+            const areas = (data.areas || []).slice(0, 12).map((a) => ({
               id: String(a.id),
               name: String(a.name),
               postal_code: Number(a.postal_code) || 0,
@@ -309,8 +341,10 @@ export default {
             }));
             return jsonResponse(request, env, 200, { mode: 'biteship', areas });
           }
-        } catch {
-          // Fallback to estimator
+          const errText = await upstream.text().catch(() => '');
+          biteshipError = `Biteship HTTP ${upstream.status}${errText ? `: ${errText.slice(0, 120)}` : ''}`;
+        } catch (err) {
+          biteshipError = err?.message || 'Biteship areas unreachable';
         }
       }
 
@@ -325,6 +359,7 @@ export default {
       return jsonResponse(request, env, 200, {
         mode: 'estimator',
         areas: matched.length > 0 ? matched : FALLBACK_AREAS.slice(0, 6),
+        ...(biteshipError ? { biteshipError } : {}),
       });
     }
 
@@ -344,6 +379,7 @@ export default {
         });
       }
 
+      let biteshipError = null;
       if (biteship.authHeader) {
         try {
           const payload = {
@@ -364,40 +400,66 @@ export default {
             payload.destination_area_id = body.destinationAreaId;
           }
 
-          const upstream = await fetch('https://api.biteship.com/v1/rates/couriers', {
-            method: 'POST',
-            headers: {
-              Authorization: biteship.authHeader,
-              'Content-Type': 'application/json',
+          const upstream = await fetchBiteship(
+            'https://api.biteship.com/v1/rates/couriers',
+            {
+              method: 'POST',
+              body: JSON.stringify(payload),
             },
-            body: JSON.stringify(payload),
-          });
+            biteship,
+          );
           if (upstream.ok) {
             const data = await upstream.json();
-            const courierRates = (data.pricing || []).map((p, idx) => ({
-              id: `${p.courier_code || 'courier'}_${p.courier_service_code || idx}_${idx}`,
-              courierCode: String(p.courier_code || 'courier'),
-              courierName: String(p.courier_name || 'Ekspedisi'),
-              serviceCode: String(p.courier_service_code || 'reg'),
-              serviceName: String(p.courier_service_name || 'Reguler'),
-              description: String(p.description || 'Pengiriman standar'),
-              duration: String(p.duration || '2-4 hari'),
-              price: Math.max(0, Math.round(Number(p.price) || 0)),
-              type: 'courier',
-            }));
+            const courierRates = (data.pricing || [])
+              .map((p, idx) => ({
+                id: `${p.courier_code || 'courier'}_${p.courier_service_code || idx}_${idx}`,
+                courierCode: String(p.courier_code || 'courier'),
+                courierName: String(p.courier_name || 'Ekspedisi'),
+                serviceCode: String(p.courier_service_code || 'reg'),
+                serviceName: String(p.courier_service_name || 'Reguler'),
+                description: String(p.description || 'Pengiriman standar'),
+                duration: String(p.duration || '2-4 hari'),
+                price: Math.max(0, Math.round(Number(p.price) || 0)),
+                type: 'courier',
+              }))
+              .sort((a, b) => a.price - b.price);
             return jsonResponse(request, env, 200, {
               mode: 'biteship',
-              rates: [...PICKUP_RATES, ...courierRates],
+              rates: [...courierRates, ...PICKUP_RATES],
             });
           }
-        } catch {
-          // Fallback to estimator
+          const errText = await upstream.text().catch(() => '');
+          biteshipError = `Biteship HTTP ${upstream.status}${errText ? `: ${errText.slice(0, 120)}` : ''}`;
+        } catch (err) {
+          biteshipError = err?.message || 'Biteship rates unreachable';
         }
       }
 
       const kg = Math.max(1, Math.ceil(weightGrams / 1000));
       const zone = computeEstimatorZoneMultiplier(destPostal);
       const estimatedCouriers = [
+        {
+          id: 'anteraja_reg',
+          courierCode: 'anteraja',
+          courierName: 'AnterAja',
+          serviceCode: 'reg',
+          serviceName: 'Reguler',
+          description: `Estimasi tarif ${zone.label} (${kg} kg)`,
+          duration: `${2 + zone.extraDay}-${4 + zone.extraDay} hari`,
+          price: Math.round(8000 * zone.factor * kg),
+          type: 'courier',
+        },
+        {
+          id: 'sicepat_reg',
+          courierCode: 'sicepat',
+          courierName: 'SiCepat',
+          serviceCode: 'reg',
+          serviceName: 'REG (Cepat & Hemat)',
+          description: `Estimasi tarif ${zone.label} (${kg} kg)`,
+          duration: `${1 + zone.extraDay}-${2 + zone.extraDay} hari`,
+          price: Math.round(8500 * zone.factor * kg),
+          type: 'courier',
+        },
         {
           id: 'jne_reg',
           courierCode: 'jne',
@@ -420,32 +482,10 @@ export default {
           price: Math.round(9500 * zone.factor * kg),
           type: 'courier',
         },
-        {
-          id: 'sicepat_reg',
-          courierCode: 'sicepat',
-          courierName: 'SiCepat',
-          serviceCode: 'reg',
-          serviceName: 'REG (Cepat & Hemat)',
-          description: `Estimasi tarif ${zone.label} (${kg} kg)`,
-          duration: `${1 + zone.extraDay}-${2 + zone.extraDay} hari`,
-          price: Math.round(8500 * zone.factor * kg),
-          type: 'courier',
-        },
-        {
-          id: 'anteraja_reg',
-          courierCode: 'anteraja',
-          courierName: 'AnterAja',
-          serviceCode: 'reg',
-          serviceName: 'Reguler',
-          description: `Estimasi tarif ${zone.label} (${kg} kg)`,
-          duration: `${2 + zone.extraDay}-${4 + zone.extraDay} hari`,
-          price: Math.round(8000 * zone.factor * kg),
-          type: 'courier',
-        },
       ];
       return jsonResponse(request, env, 200, {
         mode: 'estimator',
-        rates: [...PICKUP_RATES, ...estimatedCouriers],
+        rates: [...estimatedCouriers, ...PICKUP_RATES],
       });
     }
 

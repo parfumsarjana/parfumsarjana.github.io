@@ -1,7 +1,6 @@
 import {
   CART_STORAGE_KEY,
   DEFAULT_STORE_SETTINGS,
-  STARTER_PRODUCTS,
   VOUCHER_STORAGE_KEY,
   esc,
   formatCompactIdr,
@@ -26,7 +25,7 @@ import {
 } from './firebase.js';
 import { createVoucherModal } from './voucher-modal.js';
 
-let products = [...STARTER_PRODUCTS];
+let products = [];
 let storeSettings = { ...DEFAULT_STORE_SETTINGS };
 let cartItems = Array.isArray(getStoredJson(CART_STORAGE_KEY, []))
   ? getStoredJson(CART_STORAGE_KEY, [])
@@ -63,6 +62,10 @@ const voucherModal = createVoucherModal({
   },
 });
 
+function formatVariantLabel(label) {
+  return String(label || '').replace(/\s*\/\s*/g, ', ');
+}
+
 function saveCart() {
   setStoredJson(CART_STORAGE_KEY, cartItems);
 }
@@ -78,6 +81,22 @@ function render() {
   const totalQty = selectedItems.reduce((sum, i) => sum + i.quantity, 0);
   const allQty = cartItems.reduce((sum, i) => sum + i.quantity, 0);
 
+  let vouchersMutated = false;
+  if (appliedPromo && (subtotal <= 0 || subtotal < (Number(appliedPromo.minSpend) || 0))) {
+    appliedPromo = null;
+    vouchersMutated = true;
+  }
+  if (
+    appliedShippingPromo &&
+    (subtotal <= 0 || subtotal < (Number(appliedShippingPromo.minSpend) || 0))
+  ) {
+    appliedShippingPromo = null;
+    vouchersMutated = true;
+  }
+  if (vouchersMutated) {
+    saveVouchers();
+  }
+
   headerCountEl.textContent = `(${allQty})`;
   if (selectedItems.length > 0) {
     deleteSelectedBtn.textContent = `Hapus (${selectedItems.length})`;
@@ -87,7 +106,7 @@ function render() {
   }
 
   let discount = 0;
-  if (appliedPromo && subtotal >= appliedPromo.minSpend && subtotal > 0) {
+  if (appliedPromo && subtotal >= (Number(appliedPromo.minSpend) || 0) && subtotal > 0) {
     discount =
       appliedPromo.type === 'percent'
         ? Math.round((subtotal * appliedPromo.value) / 100)
@@ -140,20 +159,19 @@ function render() {
                     ? ''
                     : matched && variants.length > 1
                       ? `
-                    <select data-variant-select="${esc(item.key)}" aria-label="Pilih varian ${esc(item.title)}" class="select" style="width:auto;padding:4px 8px;font-size:12px;background:#f1f5f9;border-color:transparent">
-                      ${variants.map((v) => `<option value="${esc(v.id)}" ${v.id === item.variantId ? 'selected' : ''} ${v.stock <= 0 ? 'disabled' : ''}>${esc(v.label)}</option>`).join('')}
+                    <select data-variant-select="${esc(item.key)}" aria-label="Pilih varian ${esc(item.title)}" class="select" style="width:auto;padding:4px 8px;font-size:12px;background:#f4f4f5;border-color:transparent">
+                      ${variants.map((v) => `<option value="${esc(v.id)}" ${v.id === item.variantId ? 'selected' : ''} ${v.stock <= 0 ? 'disabled' : ''}>${esc(formatVariantLabel(v.label))}</option>`).join('')}
                     </select>`
                       : item.variantLabel && item.variantLabel.toLowerCase() !== 'standar'
-                        ? `<span style="background:#f1f5f9;color:#334155;font-size:12px;font-weight:500;padding:4px 10px;border-radius:4px">${esc(item.variantLabel)}</span>`
+                        ? `<span style="background:#f4f4f5;color:#262626;font-size:12px;font-weight:500;padding:4px 10px;border-radius:4px">${esc(formatVariantLabel(item.variantLabel))}</span>`
                         : ''}
-                  ${item.sku ? `<span class="tabular-nums" style="font-size:10px;color:var(--muted-light)">SKU: ${esc(item.sku)}</span>` : ''}
                 </div>
                 <div style="margin-top:10px;display:flex;align-items:center;justify-content:space-between;gap:8px">
-                  <div style="display:flex;align-items:baseline;gap:6px;flex-wrap:wrap">
-                    <span class="tabular-nums" style="color:var(--accent-orange);font-size:15px;font-weight:700">${formatCompactIdr(item.price)}</span>
-                    ${hasDisc ? `<span class="price-strike tabular-nums" style="font-size:11px">${formatCompactIdr(item.originalPrice)}</span>` : ''}
+                  <div style="display:flex;align-items:baseline;gap:6px;flex-wrap:nowrap;min-width:0;flex:1;overflow:hidden">
+                    <span class="tabular-nums" style="color:var(--accent-orange);font-size:15px;font-weight:700;flex-shrink:0;white-space:nowrap">${formatCompactIdr(item.price)}</span>
+                    ${hasDisc ? `<span class="price-strike tabular-nums" style="font-size:11px;flex-shrink:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${formatCompactIdr(item.originalPrice)}</span>` : ''}
                   </div>
-                  <div class="qty-stepper">
+                  <div class="qty-stepper" style="flex-shrink:0">
                     <button type="button" data-qty-minus="${esc(item.key)}" ${item.quantity <= minQty ? 'disabled' : ''} aria-label="Kurangi">${icon('minus', 12)}</button>
                     <span class="tabular-nums" style="font-size:12px;min-width:28px;height:26px">${item.quantity}</span>
                     <button type="button" data-qty-plus="${esc(item.key)}" ${item.quantity >= maxQty ? 'disabled' : ''} aria-label="Tambah">${icon('plus', 12)}</button>

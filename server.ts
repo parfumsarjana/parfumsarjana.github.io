@@ -167,13 +167,12 @@ const PICKUP_RATES: CourierRate[] = [
 let lastBiteshipError = '';
 
 function getBiteshipConfig() {
-  const rawKey = (process.env.BITESHIP_API_KEY || '').trim();
-  const authHeader = rawKey
-    ? rawKey.toLowerCase().startsWith('bearer ')
-      ? rawKey
-      : `Bearer ${rawKey}`
-    : '';
-  const rawToken = rawKey.replace(/^bearer\s+/i, '');
+  const cleaned = (process.env.BITESHIP_API_KEY || '')
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .trim();
+  const rawToken = cleaned.replace(/^bearer\s+/i, '').trim();
+  const authHeader = rawToken ? `Bearer ${rawToken}` : '';
   const envMode: 'test' | 'live' | 'custom' | 'none' = !rawToken
     ? 'none'
     : rawToken.startsWith('biteship_test.')
@@ -182,6 +181,70 @@ function getBiteshipConfig() {
         ? 'live'
         : 'custom';
   return { rawKey: rawToken, authHeader, envMode };
+}
+
+async function fetchBiteship(
+  url: string,
+  options: RequestInit,
+  biteship: ReturnType<typeof getBiteshipConfig>,
+) {
+  const firstRes = await fetch(url, {
+    ...options,
+    headers: {
+      ...(options.headers || {}),
+      Authorization: biteship.authHeader,
+      'Content-Type': 'application/json',
+    },
+  });
+  if (firstRes.status === 401 && biteship.rawKey) {
+    return fetch(url, {
+      ...options,
+      headers: {
+        ...(options.headers || {}),
+        Authorization: biteship.rawKey,
+        'Content-Type': 'application/json',
+      },
+    });
+  }
+  return firstRes;
+}
+
+function getMidtransConfig() {
+  const serverKey = (
+    process.env.MIDTRANS_SERVER_KEY ||
+    process.env.PAYMENT_GATEWAY_SERVER_KEY ||
+    ''
+  )
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .trim();
+  const clientKey = (
+    process.env.MIDTRANS_CLIENT_KEY ||
+    process.env.PAYMENT_GATEWAY_CLIENT_KEY ||
+    ''
+  )
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .trim();
+  const provider = (process.env.PAYMENT_GATEWAY_PROVIDER || 'midtrans').toLowerCase();
+  const explicitEnv = (process.env.MIDTRANS_ENV || '').trim().toLowerCase();
+  const midtransEnv: 'sandbox' | 'production' =
+    explicitEnv === 'production' || explicitEnv === 'sandbox'
+      ? explicitEnv
+      : serverKey.startsWith('SB-')
+        ? 'sandbox'
+        : serverKey
+          ? 'production'
+          : 'sandbox';
+  const apiUrl =
+    midtransEnv === 'production'
+      ? 'https://app.midtrans.com/snap/v1/transactions'
+      : 'https://app.sandbox.midtrans.com/snap/v1/transactions';
+  const snapScriptUrl =
+    midtransEnv === 'production'
+      ? 'https://app.midtrans.com/snap/snap.js'
+      : 'https://app.sandbox.midtrans.com/snap/snap.js';
+  return { serverKey, clientKey, provider, midtransEnv, apiUrl, snapScriptUrl };
 }
 
 function computeEstimatorZoneMultiplier(postalCode: string): { label: string; factor: number; extraDay: number } {
@@ -196,30 +259,17 @@ function computeEstimatorZoneMultiplier(postalCode: string): { label: string; fa
 
 app.get('/api/health', (_req: Request, res: Response) => {
   const biteship = getBiteshipConfig();
-  const serverKey = (process.env.PAYMENT_GATEWAY_SERVER_KEY || '').trim();
-  const explicitEnv = (process.env.MIDTRANS_ENV || '').trim().toLowerCase();
-  const midtransEnv =
-    explicitEnv === 'production' || explicitEnv === 'sandbox'
-      ? explicitEnv
-      : serverKey.startsWith('SB-')
-        ? 'sandbox'
-        : serverKey
-          ? 'production'
-          : 'sandbox';
-  const snapScriptUrl =
-    midtransEnv === 'production'
-      ? 'https://app.midtrans.com/snap/snap.js'
-      : 'https://app.sandbox.midtrans.com/snap/snap.js';
+  const midtrans = getMidtransConfig();
   res.json({
     ok: true,
     shippingMode: biteship.authHeader ? 'biteship' : 'estimator',
     biteshipEnv: biteship.envMode,
     lastBiteshipError: lastBiteshipError || null,
-    paymentGatewayConfigured: Boolean(serverKey),
-    paymentProvider: process.env.PAYMENT_GATEWAY_PROVIDER || 'midtrans',
-    midtransEnv,
-    midtransClientKey: (process.env.MIDTRANS_CLIENT_KEY || '').trim(),
-    snapScriptUrl,
+    paymentGatewayConfigured: Boolean(midtrans.serverKey),
+    paymentProvider: midtrans.provider,
+    midtransEnv: midtrans.midtransEnv,
+    midtransClientKey: midtrans.clientKey,
+    snapScriptUrl: midtrans.snapScriptUrl,
   });
 });
 
@@ -233,12 +283,7 @@ app.get('/api/shipping/areas', async (req: Request, res: Response) => {
   if (biteship.authHeader) {
     try {
       const url = `https://api.biteship.com/v1/maps/areas?countries=ID&input=${encodeURIComponent(rawQuery)}&type=single`;
-      const upstream = await fetch(url, {
-        headers: {
-          Authorization: biteship.authHeader,
-          'Content-Type': 'application/json',
-        },
-      });
+      const upstream = await fetchBiteship(url, { method: 'GET' }, biteship);
       if (upstream.ok) {
         lastBiteshipError = '';
         const data = (await upstream.json()) as {
@@ -326,14 +371,14 @@ app.post('/api/shipping/rates', async (req: Request, res: Response) => {
         payload.destination_area_id = body.destinationAreaId;
       }
 
-      const upstream = await fetch('https://api.biteship.com/v1/rates/couriers', {
-        method: 'POST',
-        headers: {
-          Authorization: biteship.authHeader,
-          'Content-Type': 'application/json',
+      const upstream = await fetchBiteship(
+        'https://api.biteship.com/v1/rates/couriers',
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
         },
-        body: JSON.stringify(payload),
-      });
+        biteship,
+      );
 
       if (upstream.ok) {
         lastBiteshipError = '';
@@ -348,21 +393,23 @@ app.post('/api/shipping/rates', async (req: Request, res: Response) => {
             price?: number;
           }>;
         };
-        const courierRates: CourierRate[] = (data.pricing || []).map((p, idx) => ({
-          id: `${p.courier_code || 'courier'}_${p.courier_service_code || idx}_${idx}`,
-          courierCode: String(p.courier_code || 'courier'),
-          courierName: String(p.courier_name || 'Ekspedisi'),
-          serviceCode: String(p.courier_service_code || 'reg'),
-          serviceName: String(p.courier_service_name || 'Reguler'),
-          description: String(p.description || 'Pengiriman standar'),
-          duration: String(p.duration || '2-4 hari'),
-          price: Math.max(0, Math.round(Number(p.price) || 0)),
-          type: 'courier',
-        }));
+        const courierRates: CourierRate[] = (data.pricing || [])
+          .map((p, idx) => ({
+            id: `${p.courier_code || 'courier'}_${p.courier_service_code || idx}_${idx}`,
+            courierCode: String(p.courier_code || 'courier'),
+            courierName: String(p.courier_name || 'Ekspedisi'),
+            serviceCode: String(p.courier_service_code || 'reg'),
+            serviceName: String(p.courier_service_name || 'Reguler'),
+            description: String(p.description || 'Pengiriman standar'),
+            duration: String(p.duration || '2-4 hari'),
+            price: Math.max(0, Math.round(Number(p.price) || 0)),
+            type: 'courier' as const,
+          }))
+          .sort((a, b) => a.price - b.price);
 
         return res.json({
           mode: 'biteship',
-          rates: [...PICKUP_RATES, ...courierRates],
+          rates: [...courierRates, ...PICKUP_RATES],
         });
       }
       const errText = await upstream.text().catch(() => '');
@@ -377,6 +424,28 @@ app.post('/api/shipping/rates', async (req: Request, res: Response) => {
   const kg = Math.max(1, Math.ceil(weightGrams / 1000));
   const zone = computeEstimatorZoneMultiplier(destPostal);
   const estimatedCouriers: CourierRate[] = [
+    {
+      id: 'anteraja_reg',
+      courierCode: 'anteraja',
+      courierName: 'AnterAja',
+      serviceCode: 'reg',
+      serviceName: 'Reguler',
+      description: `Estimasi tarif ${zone.label} (${kg} kg)`,
+      duration: `${2 + zone.extraDay}-${4 + zone.extraDay} hari`,
+      price: Math.round(8000 * zone.factor * kg),
+      type: 'courier',
+    },
+    {
+      id: 'sicepat_reg',
+      courierCode: 'sicepat',
+      courierName: 'SiCepat',
+      serviceCode: 'reg',
+      serviceName: 'REG (Cepat & Hemat)',
+      description: `Estimasi tarif ${zone.label} (${kg} kg)`,
+      duration: `${1 + zone.extraDay}-${2 + zone.extraDay} hari`,
+      price: Math.round(8500 * zone.factor * kg),
+      type: 'courier',
+    },
     {
       id: 'jne_reg',
       courierCode: 'jne',
@@ -399,33 +468,11 @@ app.post('/api/shipping/rates', async (req: Request, res: Response) => {
       price: Math.round(9500 * zone.factor * kg),
       type: 'courier',
     },
-    {
-      id: 'sicepat_reg',
-      courierCode: 'sicepat',
-      courierName: 'SiCepat',
-      serviceCode: 'reg',
-      serviceName: 'REG (Cepat & Hemat)',
-      description: `Estimasi tarif ${zone.label} (${kg} kg)`,
-      duration: `${1 + zone.extraDay}-${2 + zone.extraDay} hari`,
-      price: Math.round(8500 * zone.factor * kg),
-      type: 'courier',
-    },
-    {
-      id: 'anteraja_reg',
-      courierCode: 'anteraja',
-      courierName: 'AnterAja',
-      serviceCode: 'reg',
-      serviceName: 'Reguler',
-      description: `Estimasi tarif ${zone.label} (${kg} kg)`,
-      duration: `${2 + zone.extraDay}-${4 + zone.extraDay} hari`,
-      price: Math.round(8000 * zone.factor * kg),
-      type: 'courier',
-    },
   ];
 
   return res.json({
     mode: 'estimator',
-    rates: [...PICKUP_RATES, ...estimatedCouriers],
+    rates: [...estimatedCouriers, ...PICKUP_RATES],
   });
 });
 
@@ -561,14 +608,14 @@ app.post('/api/shipping/orders', async (req: Request, res: Response) => {
   }
 
   try {
-    const upstream = await fetch('https://api.biteship.com/v1/orders', {
-      method: 'POST',
-      headers: {
-        Authorization: biteship.authHeader,
-        'Content-Type': 'application/json',
+    const upstream = await fetchBiteship(
+      'https://api.biteship.com/v1/orders',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
       },
-      body: JSON.stringify(payload),
-    });
+      biteship,
+    );
 
     const data = (await upstream.json().catch(() => ({}))) as {
       success?: boolean;
@@ -621,12 +668,11 @@ app.get('/api/shipping/orders/:id', async (req: Request, res: Response) => {
   }
 
   try {
-    const upstream = await fetch(`https://api.biteship.com/v1/orders/${encodeURIComponent(orderId)}`, {
-      headers: {
-        Authorization: biteship.authHeader,
-        'Content-Type': 'application/json',
-      },
-    });
+    const upstream = await fetchBiteship(
+      `https://api.biteship.com/v1/orders/${encodeURIComponent(orderId)}`,
+      { method: 'GET' },
+      biteship,
+    );
     const data = (await upstream.json().catch(() => ({}))) as {
       id?: string;
       status?: string;
@@ -668,19 +714,16 @@ app.post('/api/shipping/orders/:id/cancel', async (req: Request, res: Response) 
   const body = (req.body || {}) as { reasonCode?: string; reason?: string };
 
   try {
-    const upstream = await fetch(
+    const upstream = await fetchBiteship(
       `https://api.biteship.com/v1/orders/${encodeURIComponent(orderId)}/cancel`,
       {
         method: 'POST',
-        headers: {
-          Authorization: biteship.authHeader,
-          'Content-Type': 'application/json',
-        },
         body: JSON.stringify({
           cancellation_reason_code: body.reasonCode || 'change_courier',
           cancellation_reason: body.reason || 'Dibatalkan oleh admin toko',
         }),
       },
+      biteship,
     );
     const data = (await upstream.json().catch(() => ({}))) as {
       id?: string;
@@ -718,34 +761,21 @@ app.post('/api/payments/create', async (req: Request, res: Response) => {
   const method = typeof body.method === 'string' ? body.method.trim() : '';
   const amount = Math.round(Number(body.amount) || 0);
 
-  if (!/^[a-zA-Z0-9_-]{4,64}$/.test(orderCode) || amount <= 0) {
+  if (
+    !/^[a-zA-Z0-9_-]{4,64}$/.test(orderCode) ||
+    !['qris', 'bank_transfer', 'cod', 'gateway'].includes(method) ||
+    amount <= 0 ||
+    amount > 100000000
+  ) {
     return res.status(400).json({ error: 'Data pesanan tidak valid.' });
   }
 
-  const serverKey = (process.env.PAYMENT_GATEWAY_SERVER_KEY || '').trim();
-  const provider = (process.env.PAYMENT_GATEWAY_PROVIDER || 'midtrans').toLowerCase();
-  const explicitEnv = (process.env.MIDTRANS_ENV || '').trim().toLowerCase();
-  const midtransEnv =
-    explicitEnv === 'production' || explicitEnv === 'sandbox'
-      ? explicitEnv
-      : serverKey.startsWith('SB-')
-        ? 'sandbox'
-        : serverKey
-          ? 'production'
-          : 'sandbox';
-  const midtransApiUrl =
-    midtransEnv === 'production'
-      ? 'https://app.midtrans.com/snap/v1/transactions'
-      : 'https://app.sandbox.midtrans.com/snap/v1/transactions';
-  const snapScriptUrl =
-    midtransEnv === 'production'
-      ? 'https://app.midtrans.com/snap/snap.js'
-      : 'https://app.sandbox.midtrans.com/snap/snap.js';
+  const midtrans = getMidtransConfig();
 
-  if (serverKey && method === 'gateway' && provider === 'midtrans') {
+  if (midtrans.serverKey && method === 'gateway' && midtrans.provider === 'midtrans') {
     try {
-      const authHeader = Buffer.from(`${serverKey}:`).toString('base64');
-      const snapRes = await fetch(midtransApiUrl, {
+      const authHeader = Buffer.from(`${midtrans.serverKey}:`).toString('base64');
+      const snapRes = await fetch(midtrans.apiUrl, {
         method: 'POST',
         headers: {
           Authorization: `Basic ${authHeader}`,
@@ -763,27 +793,47 @@ app.post('/api/payments/create', async (req: Request, res: Response) => {
           },
         }),
       });
-      if (snapRes.ok) {
-        const snapData = (await snapRes.json()) as { token?: string; redirect_url?: string };
+      const snapData = (await snapRes.json().catch(() => ({}))) as {
+        token?: string;
+        redirect_url?: string;
+        error_messages?: string[];
+        status_message?: string;
+      };
+      if (snapRes.ok && (snapData.token || snapData.redirect_url)) {
         return res.json({
           mode: 'gateway',
           provider: 'midtrans',
-          midtransEnv,
+          midtransEnv: midtrans.midtransEnv,
           orderCode,
           snapToken: snapData.token || null,
           redirectUrl: snapData.redirect_url || null,
-          clientKey: (process.env.MIDTRANS_CLIENT_KEY || '').trim(),
-          snapScriptUrl,
+          clientKey: midtrans.clientKey,
+          snapScriptUrl: midtrans.snapScriptUrl,
         });
       }
+      const errMsg =
+        (Array.isArray(snapData.error_messages) && snapData.error_messages[0]) ||
+        snapData.status_message ||
+        `Midtrans HTTP ${snapRes.status}`;
+      console.warn(`Midtrans Snap error (${snapRes.status}):`, errMsg);
+      return res.status(502).json({
+        mode: 'manual',
+        provider: 'midtrans',
+        error: errMsg,
+      });
     } catch (err) {
-      console.warn('Payment gateway error, falling back to manual instructions:', err);
+      console.warn('Payment gateway error:', err);
+      return res.status(502).json({
+        mode: 'manual',
+        provider: 'midtrans',
+        error: 'Gagal menghubungi server Midtrans.',
+      });
     }
   }
 
   return res.json({
     mode: 'manual',
-    provider: serverKey ? provider : 'direct',
+    provider: midtrans.serverKey ? midtrans.provider : 'direct',
     orderCode,
     amount,
     method,

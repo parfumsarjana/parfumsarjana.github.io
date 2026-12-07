@@ -21,7 +21,7 @@
     />
     <link rel="stylesheet" href="./styles.css" />
   </head>
-  <body>
+  <body class="has-bottom-bar">
     <header class="store-header" id="store-navbar">
       <div class="container store-header-inner">
         <div class="search-box">
@@ -54,18 +54,7 @@
     </header>
 
     <div class="store-subbar" id="store-subbar">
-      <div class="container store-subbar-inner">
-        <button id="open-category-btn" type="button" class="btn btn-dark">
-          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/></svg>
-          <span id="selected-category-label" class="truncate">Kategori</span>
-          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="opacity:.8"><path d="m6 9 6 6 6-6"/></svg>
-        </button>
-
-        <a href="./cek-pesanan/" class="btn btn-soft">
-          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l2-1.14"/><path d="m7.5 4.27 9 5.15"/><polyline points="3.29 7 12 12 20.71 7"/><line x1="12" x2="12" y1="22" y2="12"/><circle cx="18.5" cy="15.5" r="2.5"/><path d="M20.27 17.27 22 19"/></svg>
-          <span>Cek Pesanan</span>
-        </a>
-      </div>
+      <div id="store-category-bar" class="container store-category-scroll" role="tablist" aria-label="Kategori Parfum"></div>
     </div>
 
     <main style="flex:1">
@@ -116,7 +105,18 @@
       </div>
     </footer>
 
-    <div id="category-modal" class="overlay hidden" role="dialog" aria-modal="true" aria-label="Pilih Kategori Parfum"></div>
+    <nav class="store-bottom-bar" aria-label="Menu Cepat Toko">
+      <a href="./cek-pesanan/" class="btn-cek-bar">
+        <svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 10V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l2-1.14"/><path d="m7.5 4.27 9 5.15"/><polyline points="3.29 7 12 12 20.71 7"/><line x1="12" x2="12" y1="22" y2="12"/><circle cx="18.5" cy="15.5" r="2.5"/><path d="M20.27 17.27 22 19"/></svg>
+        <span>Cek Pesanan</span>
+      </a>
+      <button id="open-store-voucher-btn" type="button" class="btn-voucher-bar">
+        <span id="store-voucher-sub" class="voucher-bar-sub">Gratis Ongkir &amp; Diskon</span>
+        <span class="voucher-bar-title">Voucher</span>
+      </button>
+    </nav>
+
+    <div id="store-voucher-modal" class="overlay voucher-overlay hidden" role="dialog" aria-modal="true" aria-label="Daftar Voucher Toko"></div>
 
     <script type="module" src="./store.js"></script>
   </body>

@@ -1,11 +1,12 @@
 import {
   CART_STORAGE_KEY,
   DEFAULT_STORE_SETTINGS,
-  STARTER_PRODUCTS,
+  VOUCHER_STORAGE_KEY,
   esc,
   formatCompactIdr,
   formatDisplayReviewCount,
   formatSoldCount,
+  getBestVoucherPrice,
   getStoredJson,
   icon,
   normalizeImageUrl,
@@ -288,6 +289,37 @@ function addToCart(prod, variant, quantity, buyNow) {
   saveCart();
   actionPopupMode = null;
   if (buyNow) {
+    const publicVouchers = (storeSettings.publicVouchers || []).filter((v) => v && v.active);
+    const qtySaved = Math.max(minOrder, Math.min(maxCap, quantity));
+    const checkSubtotal = (variant.price || 0) * qtySaved;
+    const storedV = getStoredJson(VOUCHER_STORAGE_KEY, {
+      appliedPromo: null,
+      appliedShippingPromo: null,
+    }) || { appliedPromo: null, appliedShippingPromo: null };
+    let nextPromo =
+      storedV.appliedPromo && checkSubtotal >= (Number(storedV.appliedPromo.minSpend) || 0)
+        ? storedV.appliedPromo
+        : null;
+    let nextShip =
+      storedV.appliedShippingPromo &&
+      checkSubtotal >= (Number(storedV.appliedShippingPromo.minSpend) || 0)
+        ? storedV.appliedShippingPromo
+        : null;
+
+    if (!nextPromo) {
+      const bestProd = getBestVoucherPrice(variant.price, publicVouchers, qtySaved);
+      if (bestProd.appliedVoucher) nextPromo = bestProd.appliedVoucher;
+    }
+    if (!nextShip) {
+      const eligibleShip = publicVouchers
+        .filter((v) => v.type === 'shipping' && checkSubtotal >= (Number(v.minSpend) || 0))
+        .sort((a, b) => (Number(b.value) || 0) - (Number(a.value) || 0))[0];
+      if (eligibleShip) nextShip = eligibleShip;
+    }
+    setStoredJson(VOUCHER_STORAGE_KEY, {
+      appliedPromo: nextPromo,
+      appliedShippingPromo: nextShip,
+    });
     window.location.assign('../checkout/');
   } else {
     render();
@@ -385,8 +417,40 @@ function renderVariantSelectorsHtml(prod, variants, activeVariant, tiers, select
 function render() {
   if (!hasDbResponse && !product) {
     rootEl.innerHTML = `
-      <div class="card-box" style="margin:24px 16px;padding:48px 20px;text-align:center">
-        <p style="margin:0;font-size:14px;color:var(--muted)">Memuat data produk dari database...</p>
+      <div class="pdp-grid" aria-busy="true" aria-label="Memuat produk">
+        <div class="pdp-media-col">
+          <div class="pdp-gallery pdp-loading-gallery">
+            <div class="skeleton-box" style="position:absolute;inset:0;border-radius:0"></div>
+            <div class="pdp-loading-spinner"></div>
+          </div>
+          <div class="pdp-thumbs">
+            <div class="skeleton-box" style="width:64px;height:64px"></div>
+            <div class="skeleton-box" style="width:64px;height:64px"></div>
+            <div class="skeleton-box" style="width:64px;height:64px"></div>
+          </div>
+        </div>
+
+        <div class="pdp-info-col">
+          <div class="pdp-block">
+            <div class="skeleton-box" style="height:26px;width:44%"></div>
+            <div class="skeleton-box" style="height:18px;width:82%;margin-top:12px"></div>
+            <div class="skeleton-box" style="height:14px;width:54%;margin-top:10px"></div>
+          </div>
+          <div class="pdp-block">
+            <div class="skeleton-box" style="height:13px;width:28%;margin-bottom:10px"></div>
+            <div style="display:flex;gap:8px">
+              <div class="skeleton-box" style="height:36px;width:88px"></div>
+              <div class="skeleton-box" style="height:36px;width:88px"></div>
+              <div class="skeleton-box" style="height:36px;width:88px"></div>
+            </div>
+          </div>
+          <div class="pdp-block">
+            <div class="skeleton-box" style="height:13px;width:36%;margin-bottom:10px"></div>
+            <div class="skeleton-box" style="height:13px;width:100%;margin-bottom:8px"></div>
+            <div class="skeleton-box" style="height:13px;width:90%;margin-bottom:8px"></div>
+            <div class="skeleton-box" style="height:13px;width:72%"></div>
+          </div>
+        </div>
       </div>`;
     return;
   }
@@ -434,13 +498,31 @@ function render() {
   const outOfStock = maxStock <= 0 || maxStock < minOrderQty;
   const productOutOfStock = (product.totalStock || 0) <= 0;
   const activePrice = activeVariant?.price ?? product.minPrice;
+  const publicVouchers = (storeSettings.publicVouchers || []).filter((v) => v && v.active);
+  const effectiveQty = clampQty(detailQty, product, activeVariant);
+  const activePricing = getBestVoucherPrice(activePrice, publicVouchers, effectiveQty);
+  const displayActivePrice = activePricing.finalPrice;
 
-  const cheapestVariant = variants.find((v) => v.price === product.minPrice) || variants[0];
-  const headerOriginalPrice = Number(cheapestVariant?.originalPrice ?? product.originalPrice ?? 0);
   const activeOriginalPrice = Number(activeVariant?.originalPrice ?? product.originalPrice ?? 0);
-  const hasActiveDiscount = activeOriginalPrice > activePrice;
+  const strikeActivePrice =
+    activeOriginalPrice > displayActivePrice
+      ? activeOriginalPrice
+      : activePricing.voucherDiscount > 0 && activePrice > displayActivePrice
+        ? activePrice
+        : 0;
+  const hasActiveDiscount = strikeActivePrice > displayActivePrice;
+  const activeDiscountPct = hasActiveDiscount
+    ? Math.round(((strikeActivePrice - displayActivePrice) / strikeActivePrice) * 100)
+    : 0;
 
-  const hasVouchers = Boolean((storeSettings.publicVouchers || []).some((v) => v.active));
+  const pricedVariants =
+    variants.length > 0
+      ? variants.map((v) => getBestVoucherPrice(v.price, publicVouchers, 1).finalPrice)
+      : [getBestVoucherPrice(product.minPrice, publicVouchers, 1).finalPrice];
+  const minDisplayPrice = Math.min(...pricedVariants);
+
+  const hasVouchers = publicVouchers.length > 0;
+  const hasShippingVoucher = publicVouchers.some((v) => v.type === 'shipping');
   const reviews = storeSettings.reviews || [];
   const displayReviewCount = formatDisplayReviewCount(storeSettings, reviews.length);
   const storeAvgRating =
@@ -453,7 +535,7 @@ function render() {
     Array.isArray(product.categories) && product.categories.length > 0
       ? product.categories
       : [product.category];
-  const activeProductsCount = products.filter((p) => p.active !== false).length || STARTER_PRODUCTS.length;
+  const activeProductsCount = products.filter((p) => p.active !== false).length;
 
   rootEl.innerHTML = `
     <div class="pdp-grid">
@@ -483,19 +565,24 @@ function render() {
       <div class="pdp-info-col">
         <section class="pdp-block">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-            <div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;min-width:0">
-              <span class="tabular-nums" style="color:var(--accent-orange);font-size:24px;font-weight:700;line-height:1">${formatCompactIdr(activePrice)}</span>
-              ${hasActiveDiscount
-                ? `<span class="price-strike tabular-nums" style="font-size:13px">${formatCompactIdr(activeOriginalPrice)}</span>`
-                : headerOriginalPrice > product.minPrice
-                  ? `<span class="price-strike tabular-nums" style="font-size:13px">${formatCompactIdr(headerOriginalPrice)}</span>`
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0">
+              <span class="tabular-nums" style="color:var(--accent-orange);font-size:24px;font-weight:700;line-height:1">${formatCompactIdr(displayActivePrice)}</span>
+              ${hasActiveDiscount ? `<span class="price-strike tabular-nums" style="font-size:13px">${formatCompactIdr(strikeActivePrice)}</span>` : ''}
+              ${hasActiveDiscount && activeDiscountPct > 0 ? `<span class="discount-chip tabular-nums" style="font-size:11px;padding:2px 6px">-${activeDiscountPct}%</span>` : ''}
+              ${activePricing.appliedVoucher
+                ? `<span style="display:inline-flex;align-items:center;gap:4px;color:var(--accent-orange);font-size:12px;font-weight:500">${icon('ticket', 14)}<span>Setelah Voucher ${esc(activePricing.appliedVoucher.code)}</span></span>`
+                : hasVouchers || hasActiveDiscount
+                  ? `<span style="display:inline-flex;align-items:center;gap:4px;color:var(--accent-orange);font-size:12px;font-weight:500">${icon('ticket', 14)}<span>Dengan Voucher</span></span>`
                   : ''}
-              ${(hasVouchers || headerOriginalPrice > product.minPrice) ? `<span style="display:inline-flex;align-items:center;gap:4px;color:var(--accent-orange);font-size:12px;font-weight:500">${icon('ticket', 14)}<span>Dengan Voucher</span></span>` : ''}
             </div>
             <span class="tabular-nums" style="font-size:12px;color:#475569;flex-shrink:0">${formatSoldCount(product.soldCount)} Terjual</span>
           </div>
 
-          ${cfg.promoLabel ? `<div class="promo-tag" style="margin-top:8px;font-size:11px;padding:3px 8px">${icon('thumbsUp', 12)}<span>${esc(cfg.promoLabel)}</span></div>` : ''}
+          ${(hasShippingVoucher || cfg.promoLabel) ? `
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px">
+              ${hasShippingVoucher ? `<span class="free-ship-tag" style="font-size:11px;padding:2px 7px">Gratis Ongkir</span>` : ''}
+              ${cfg.promoLabel ? `<div class="promo-tag" style="font-size:11px;padding:3px 8px">${icon('thumbsUp', 12)}<span>${esc(cfg.promoLabel)}</span></div>` : ''}
+            </div>` : ''}
 
           <h2 style="margin:10px 0 0;font-size:17px;font-weight:600;color:var(--ink);line-height:1.38">
             ${cfg.badgeLabel ? renderBadgeHtml(cfg.badgeLabel, cfg.badgeColor) : ''}
@@ -512,6 +599,7 @@ function render() {
             <div class="variant-scroll">
               ${firstTierQuickList.map((t) => {
                 const isSelected = t.tierLabel.toLowerCase() === (selectedValues[0] || '').toLowerCase();
+                const quickPrice = getBestVoucherPrice(t.minPrice, publicVouchers, 1).finalPrice;
                 return `
                   <button type="button" class="variant-pill-card ${isSelected ? 'selected' : ''}" data-quick-variant="${esc(t.firstVariant.id)}" ${t.totalStock <= 0 ? 'disabled' : ''}>
                     <div style="width:36px;height:36px;border-radius:4px;overflow:hidden;border:1px solid var(--hairline);flex-shrink:0">
@@ -519,7 +607,7 @@ function render() {
                     </div>
                     <div style="min-width:0">
                       <div style="font-size:12px;font-weight:500;color:var(--ink);white-space:nowrap">${esc(t.tierLabel)}</div>
-                      <div class="tabular-nums" style="font-size:11px;font-weight:600;color:var(--accent-orange);white-space:nowrap">${formatCompactIdr(t.minPrice)}</div>
+                      <div class="tabular-nums" style="font-size:11px;font-weight:600;color:var(--accent-orange);white-space:nowrap">${formatCompactIdr(quickPrice)}</div>
                     </div>
                   </button>`;
               }).join('')}
@@ -616,8 +704,8 @@ function render() {
         ${icon('cart', 16)}<span>Tambah Keranjang</span>
       </button>
       <button type="button" id="pdp-open-buy-popup" class="btn-buy-bar" ${productOutOfStock ? 'disabled' : ''}>
-        <span style="font-size:11px;font-weight:500">${hasVouchers || headerOriginalPrice > product.minPrice ? 'Beli Dengan Voucher' : 'Beli Sekarang'}</span>
-        <span class="tabular-nums" style="font-size:14px;font-weight:700;margin-top:2px">${formatCompactIdr(product.minPrice)}</span>
+        <span style="font-size:11px;font-weight:500">${hasVouchers || hasActiveDiscount ? 'Beli Dengan Voucher' : 'Beli Sekarang'}</span>
+        <span class="tabular-nums" style="font-size:14px;font-weight:700;margin-top:2px">${formatCompactIdr(minDisplayPrice)}</span>
       </button>
     </div>
 
@@ -630,8 +718,9 @@ function render() {
             </div>
             <div style="flex:1;min-width:0;padding-top:8px;padding-right:28px">
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-                <span class="tabular-nums" style="color:var(--accent-orange);font-size:20px;font-weight:700;line-height:1">${formatCompactIdr(activePrice)}</span>
-                ${hasActiveDiscount ? `<span class="price-strike tabular-nums" style="font-size:12px">${formatCompactIdr(activeOriginalPrice)}</span>` : ''}
+                <span class="tabular-nums" style="color:var(--accent-orange);font-size:20px;font-weight:700;line-height:1">${formatCompactIdr(displayActivePrice)}</span>
+                ${hasActiveDiscount ? `<span class="price-strike tabular-nums" style="font-size:12px">${formatCompactIdr(strikeActivePrice)}</span>` : ''}
+                ${hasActiveDiscount && activeDiscountPct > 0 ? `<span class="discount-chip tabular-nums">-${activeDiscountPct}%</span>` : ''}
                 ${(hasVouchers || hasActiveDiscount) ? `<span style="color:var(--accent-orange);display:inline-flex">${icon('ticket', 16)}</span>` : ''}
               </div>
               <p class="tabular-nums" style="margin:6px 0 0;font-size:12px;color:var(--muted)">Stok: ${maxStock}${activeVariant?.sku ? ` · SKU: ${esc(activeVariant.sku)}` : ''}</p>
@@ -924,25 +1013,14 @@ onAuthStateChanged(auth, () => {
     productsQuery,
     (snap) => {
       hasDbResponse = true;
-      const list = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
-      if (list.length > 0) {
-        products = list;
-        product = resolveRequestedProduct(products);
-      } else {
-        products = [...STARTER_PRODUCTS];
-        product = resolveRequestedProduct(products);
-      }
+      products = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
+      product = resolveRequestedProduct(products);
       syncSelectedVariant();
       render();
     },
     (err) => {
       hasDbResponse = true;
-      if (products.length === 0) {
-        products = [...STARTER_PRODUCTS];
-        product = resolveRequestedProduct(products);
-        syncSelectedVariant();
-        render();
-      }
+      render();
       handleFirestoreError(err, OperationType.LIST, 'products');
     },
   );

@@ -28,10 +28,7 @@ import {
 import { createVoucherModal } from './voucher-modal.js';
 
 const PAYMENT_LABEL_MAP = {
-  qris: 'QRIS',
-  bank_transfer: 'Transfer Bank',
-  cod: 'COD (Bayar di Tempat)',
-  gateway: 'Payment Gateway',
+  gateway: 'Payment Gateway (Midtrans)',
 };
 
 let storeSettings = { ...DEFAULT_STORE_SETTINGS };
@@ -50,32 +47,52 @@ let appliedShippingPromo = storedVouchers?.appliedShippingPromo || null;
 const savedAddress = getStoredJson(ADDRESS_STORAGE_KEY, {});
 let customerName = savedAddress?.customerName || '';
 let customerWhatsapp = savedAddress?.customerWhatsapp || '';
+let selectedProvince = savedAddress?.selectedProvince || savedAddress?.selectedArea?.province || '';
+let selectedCity = savedAddress?.selectedCity || savedAddress?.selectedArea?.city || '';
+let selectedDistrict = savedAddress?.selectedDistrict || savedAddress?.selectedArea?.district || '';
 let areaQuery = savedAddress?.areaQuery || '';
 let selectedArea = savedAddress?.selectedArea || null;
 let postalCode = savedAddress?.postalCode || '';
 let address = savedAddress?.address || '';
 let notes = '';
 
+let provincesCache = [];
+const regenciesCache = new Map();
+const districtsCache = new Map();
+
 let areaResults = [];
-let areaMode = 'estimator';
-let rates = buildFallbackRates(postalCode, 250);
+let areaSearching = false;
+let areaHasSearched = false;
+let rates = orderRatesWithPickupLast(buildFallbackRates(postalCode, 250));
 let ratesMode = 'estimator';
 let biteshipEnv = 'none';
 let gatewayConfigured = false;
 let midtransClientKey = '';
 let midtransSnapScriptUrl = 'https://app.sandbox.midtrans.com/snap/snap.js';
 let loadingRates = false;
-let selectedRateId = 'pickup_ums';
-let paymentMethod = 'qris';
+let selectedRateId = '';
+let userPickedPickup = false;
+let lastRatePostal = '';
+const paymentMethod = 'gateway';
 
 let showAddressModal = false;
 let showShippingModal = false;
-let showPaymentModal = false;
 let addressError = '';
 let errorMsg = '';
 let submitting = false;
 
+function orderRatesWithPickupLast(list) {
+  const arr = Array.isArray(list) ? list : [];
+  const couriers = arr.filter((r) => r && r.type !== 'pickup');
+  const pickups = arr.filter((r) => r && r.type === 'pickup');
+  return [...couriers, ...pickups];
+}
+
 const root = document.getElementById('checkout-root');
+
+function formatVariantLabel(label) {
+  return String(label || '').replace(/\s*\/\s*/g, ', ');
+}
 
 const voucherModal = createVoucherModal({
   getSubtotal: () => items.reduce((s, i) => s + i.price * i.quantity, 0),
@@ -98,6 +115,9 @@ function persistAddress() {
   setStoredJson(ADDRESS_STORAGE_KEY, {
     customerName,
     customerWhatsapp,
+    selectedProvince,
+    selectedCity,
+    selectedDistrict,
     areaQuery,
     selectedArea,
     postalCode,
@@ -118,7 +138,27 @@ function generateOrderCode() {
   return `PS-${y}${m}${d}-${suffix}`;
 }
 
-async function refreshShippingRates() {
+function pickActiveRateId(nextRates, cleanPostal, preferCourier) {
+  if (!Array.isArray(nextRates) || nextRates.length === 0) return 'pickup_ums';
+  const hasValidPostal = /^\d{5}$/.test(cleanPostal);
+  if (!hasValidPostal) {
+    return nextRates.some((r) => r.id === selectedRateId) ? selectedRateId : nextRates[0].id;
+  }
+  const firstCourier = nextRates.find((r) => r.type !== 'pickup');
+  const current = nextRates.find((r) => r.id === selectedRateId);
+  const postalChanged = cleanPostal !== lastRatePostal;
+  if (
+    preferCourier ||
+    !current ||
+    (postalChanged && !userPickedPickup) ||
+    (current.type === 'pickup' && !userPickedPickup && Boolean(firstCourier))
+  ) {
+    if (firstCourier) return firstCourier.id;
+  }
+  return current ? current.id : nextRates[0].id;
+}
+
+async function refreshShippingRates(preferCourier = false) {
   const cleanPostal = String(postalCode || '').replace(/\D/g, '').slice(0, 5);
   const weightGrams = Math.max(
     100,
@@ -143,24 +183,22 @@ async function refreshShippingRates() {
     });
     if (res.ok) {
       const data = await res.json();
-      rates = data.rates || [];
+      rates = orderRatesWithPickupLast(data.rates || []);
       ratesMode = data.mode || 'estimator';
-      if (!rates.some((r) => r.id === selectedRateId)) {
-        selectedRateId = rates[0]?.id || 'pickup_ums';
-      }
+      selectedRateId = pickActiveRateId(rates, cleanPostal, preferCourier);
+      lastRatePostal = cleanPostal;
       loadingRates = false;
       render();
       return;
     }
   } catch {
-    // Static GitHub Pages fallback
+    // Fallback
   }
 
-  rates = buildFallbackRates(cleanPostal, weightGrams);
+  rates = orderRatesWithPickupLast(buildFallbackRates(cleanPostal, weightGrams));
   ratesMode = 'estimator';
-  if (!rates.some((r) => r.id === selectedRateId)) {
-    selectedRateId = rates[0]?.id || 'pickup_ums';
-  }
+  selectedRateId = pickActiveRateId(rates, cleanPostal, preferCourier);
+  lastRatePostal = cleanPostal;
   loadingRates = false;
   render();
 }
@@ -177,6 +215,22 @@ function render() {
   }
 
   const subtotal = items.reduce((s, i) => s + i.price * i.quantity, 0);
+  let vouchersPruned = false;
+  if (appliedPromo && (subtotal <= 0 || subtotal < (Number(appliedPromo.minSpend) || 0))) {
+    appliedPromo = null;
+    vouchersPruned = true;
+  }
+  if (
+    appliedShippingPromo &&
+    (subtotal <= 0 || subtotal < (Number(appliedShippingPromo.minSpend) || 0))
+  ) {
+    appliedShippingPromo = null;
+    vouchersPruned = true;
+  }
+  if (vouchersPruned) {
+    setStoredJson(VOUCHER_STORAGE_KEY, { appliedPromo, appliedShippingPromo });
+  }
+
   const rawOriginalSubtotal = items.reduce((s, i) => {
     const orig = i.originalPrice && i.originalPrice > i.price ? i.originalPrice : i.price;
     return s + orig * i.quantity;
@@ -191,7 +245,11 @@ function render() {
   const shippingCost = selectedRate ? selectedRate.price : 0;
 
   let productVoucherDiscount = 0;
-  if (appliedPromo && appliedPromo.type !== 'shipping' && subtotal >= appliedPromo.minSpend) {
+  if (
+    appliedPromo &&
+    appliedPromo.type !== 'shipping' &&
+    subtotal >= (Number(appliedPromo.minSpend) || 0)
+  ) {
     productVoucherDiscount =
       appliedPromo.type === 'percent'
         ? Math.round((subtotal * appliedPromo.value) / 100)
@@ -203,11 +261,16 @@ function render() {
   if (
     appliedShippingPromo &&
     appliedShippingPromo.type === 'shipping' &&
-    subtotal >= appliedShippingPromo.minSpend &&
+    subtotal >= (Number(appliedShippingPromo.minSpend) || 0) &&
     shippingCost > 0
   ) {
     shippingDiscount = Math.min(shippingCost, Math.max(0, Math.round(appliedShippingPromo.value)));
   }
+  const hasEligibleShipVoucher = Boolean(
+    appliedShippingPromo &&
+      appliedShippingPromo.type === 'shipping' &&
+      subtotal >= (Number(appliedShippingPromo.minSpend) || 0),
+  );
 
   const finalShippingCost = Math.max(0, shippingCost - shippingDiscount);
   const totalDiscount = productVoucherDiscount + shippingDiscount;
@@ -220,6 +283,12 @@ function render() {
     postalCode.replace(/\D/g, '').length === 5 &&
     address.trim().length >= 5;
 
+  const displayRegionText =
+    selectedArea?.name ||
+    [selectedDistrict, selectedCity, selectedProvince].filter(Boolean).join(', ') ||
+    areaQuery ||
+    'Solo Raya';
+
   root.innerHTML = `
     <div style="display:flex;flex-direction:column;gap:10px">
       <button type="button" id="co-open-address" class="checkout-card" style="display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer">
@@ -231,12 +300,12 @@ function render() {
                 <strong>${esc(customerName)}</strong>
                 <span class="tabular-nums" style="color:var(--muted);font-size:12px"> (${esc(customerWhatsapp)})</span>
               </p>
-              <p style="margin:4px 0 0;font-size:13px;color:#334155">${esc(address)}</p>
-              <p style="margin:2px 0 0;font-size:11px;color:var(--muted);text-transform:uppercase">${esc(selectedArea?.name || areaQuery || 'Solo Raya')}, ID ${esc(postalCode)}</p>
+              <p style="margin:4px 0 0;font-size:13px;color:#262626">${esc(address)}</p>
+              <p style="margin:2px 0 0;font-size:11px;color:var(--muted);text-transform:uppercase">${esc(displayRegionText)}, ID ${esc(postalCode)}</p>
             </div>` : `
             <div>
               <p style="margin:0;font-size:14px;font-weight:600;color:var(--accent-orange)">Isi Alamat Pengiriman</p>
-              <p style="margin:2px 0 0;font-size:12px;color:var(--muted)">Masukkan nama penerima, WhatsApp, kecamatan/kode pos, dan alamat</p>
+              <p style="margin:2px 0 0;font-size:12px;color:var(--muted)">Pilih provinsi, kabupaten/kota, kecamatan, kode pos &amp; alamat lengkap</p>
             </div>`}
         </div>
         <span style="color:var(--muted-light);flex-shrink:0">${icon('chevronRight', 16)}</span>
@@ -254,14 +323,13 @@ function render() {
                   </div>
                   <div style="flex:1;min-width:0">
                     <p class="truncate" style="margin:0;font-size:13px">${esc(item.title)}</p>
-                    <p style="margin:2px 0 0;font-size:12px;color:var(--muted)">${esc(item.variantLabel)}</p>
+                    <p style="margin:2px 0 0;font-size:12px;color:var(--muted)">${esc(formatVariantLabel(item.variantLabel))}</p>
                     <div style="margin-top:8px;display:flex;align-items:center;justify-content:space-between;gap:8px">
                       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
                         <span class="tabular-nums" style="color:var(--accent-orange);font-size:14px;font-weight:600">${formatCompactIdr(item.price)}</span>
-                        <span style="color:var(--accent-orange);display:inline-flex">${icon('ticket', 14)}</span>
                         ${hasDisc ? `<span class="price-strike tabular-nums" style="font-size:12px">${formatCompactIdr(item.originalPrice)}</span>` : ''}
                       </div>
-                      <span class="tabular-nums" style="font-size:12px;color:#475569">x${item.quantity}</span>
+                      <span class="tabular-nums" style="font-size:12px;color:#525252">x${item.quantity}</span>
                     </div>
                   </div>
                 </div>`;
@@ -315,20 +383,19 @@ function render() {
         </span>
         <span style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end">
           ${appliedPromo && productVoucherDiscount > 0 ? `<span class="tabular-nums" style="border:1px solid var(--accent-orange);color:var(--accent-orange);font-size:11px;font-weight:500;padding:2px 6px;border-radius:3px">-${formatCompactIdr(productVoucherDiscount)}</span>` : ''}
-          ${appliedShippingPromo ? `<span class="tabular-nums" style="border:1px solid var(--accent-teal);color:var(--accent-teal-dark);font-size:11px;font-weight:500;padding:2px 6px;border-radius:3px">Gratis Ongkir ${shippingDiscount > 0 ? `-${formatCompactIdr(shippingDiscount)}` : `s.d. ${formatCompactIdr(appliedShippingPromo.value)}`}</span>` : ''}
-          ${!appliedPromo && !appliedShippingPromo ? '<span style="font-size:12px;color:var(--muted-light)">Pilih/masukkan kode</span>' : ''}
+          ${hasEligibleShipVoucher ? `<span class="tabular-nums" style="border:1px solid var(--accent-teal);color:var(--accent-teal-dark);font-size:11px;font-weight:500;padding:2px 6px;border-radius:3px">Gratis Ongkir ${shippingDiscount > 0 ? `-${formatCompactIdr(shippingDiscount)}` : `s.d. ${formatCompactIdr(appliedShippingPromo.value)}`}</span>` : ''}
+          ${!(appliedPromo && productVoucherDiscount > 0) && !hasEligibleShipVoucher ? '<span style="font-size:12px;color:var(--muted-light)">Pilih/masukkan kode</span>' : ''}
           ${icon('chevronRight', 16)}
         </span>
       </button>
 
-      <button type="button" id="co-open-payment" class="checkout-card" style="display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer">
-        <span style="font-size:14px">Metode Pembayaran</span>
-        <span style="display:flex;align-items:center;gap:6px">
-          <strong style="font-size:13px;font-weight:500;color:#334155">${esc(PAYMENT_LABEL_MAP[paymentMethod] || 'QRIS')}</strong>
-          <span style="font-size:12px;color:var(--muted-light)">· Lihat Semua</span>
-          ${icon('chevronRight', 16)}
-        </span>
-      </button>
+      <section class="checkout-card" style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+        <div>
+          <div style="font-size:14px">Metode Pembayaran</div>
+          <p style="margin:2px 0 0;font-size:11px;color:var(--muted)">QRIS, Virtual Account, GoPay, OVO, DANA, Kartu</p>
+        </div>
+        <strong style="font-size:13px;font-weight:600;color:#111111;text-align:right">${esc(PAYMENT_LABEL_MAP[paymentMethod])}</strong>
+      </section>
 
       <section class="checkout-card" style="display:flex;flex-direction:column;gap:8px;font-size:13px">
         <h2 style="margin:0 0 6px;font-size:14px;font-weight:600">Rincian Pembayaran</h2>
@@ -368,7 +435,6 @@ function render() {
 
     ${showAddressModal ? renderAddressModalHtml() : ''}
     ${showShippingModal ? renderShippingModalHtml(totalWeightGrams) : ''}
-    ${showPaymentModal ? renderPaymentModalHtml() : ''}
   `;
 
   root.querySelector('#co-open-address').onclick = () => {
@@ -388,10 +454,6 @@ function render() {
     render();
   };
   root.querySelector('#co-open-voucher').onclick = () => voucherModal.open();
-  root.querySelector('#co-open-payment').onclick = () => {
-    showPaymentModal = true;
-    render();
-  };
   root.querySelector('#co-submit-btn').onclick = () =>
     submitOrder({
       subtotal,
@@ -410,7 +472,7 @@ function render() {
 function renderAddressModalHtml() {
   return `
     <div id="co-addr-overlay" class="overlay">
-      <form id="co-addr-form" class="sheet" style="max-width:512px">
+      <form id="co-addr-form" class="sheet" style="max-width:540px">
         <div class="sheet-header">
           <h3>Alamat Pengiriman</h3>
           <button type="button" id="co-addr-close" class="btn-icon" aria-label="Tutup">${icon('x', 18)}</button>
@@ -428,26 +490,37 @@ function renderAddressModalHtml() {
             </div>
           </div>
 
-          <div style="display:grid;grid-template-columns:2fr 1fr;gap:12px">
-            <div style="position:relative">
-              <label class="label">Kecamatan / Kota Tujuan</label>
-              <input id="co-area" type="text" class="input" value="${esc(areaQuery)}" placeholder="Ketik kecamatan (mis. Kartasura)" />
-              <div id="co-area-dropdown" class="${areaResults.length > 0 ? '' : 'hidden'}" style="position:absolute;left:0;right:0;top:100%;z-index:20;margin-top:4px;background:#fff;border:1px solid var(--border);border-radius:8px;box-shadow:var(--shadow-md);max-height:190px;overflow-y:auto">
-                ${areaResults
-                  .map(
-                    (a) => `
-                  <button type="button" data-area-id="${esc(a.id)}" style="width:100%;border:0;border-bottom:1px solid var(--hairline);background:#fff;text-align:left;padding:8px 12px;cursor:pointer">
-                    <div style="font-size:12px;font-weight:500">${esc(a.name)}</div>
-                    <div style="font-size:11px;color:var(--muted)">Kode Pos ${esc(a.postal_code)}</div>
-                  </button>`,
-                  )
-                  .join('')}
-              </div>
-              <p style="margin:4px 0 0;font-size:11px;color:var(--muted-light)">
-                ${areaMode === 'biteship' ? 'Pencarian wilayah Biteship aktif' : 'Pilih kecamatan atau isi kode pos tujuan'}
-              </p>
-            </div>
+          <div id="co-area-wrap" style="position:relative">
+            <label class="label">Cari Wilayah / Kecamatan / Kode Pos</label>
+            <input id="co-area" type="text" class="input" value="${esc(areaQuery)}" placeholder="Ketik kecamatan / kabupaten / kode pos (mis. Kartasura)" autocomplete="off" />
+            <div id="co-area-dropdown" class="${areaResults.length > 0 || areaSearching ? '' : 'hidden'}" style="position:absolute;left:0;right:0;top:100%;z-index:25;margin-top:4px;background:#fff;border:1px solid var(--border);border-radius:8px;box-shadow:var(--shadow-md);max-height:210px;overflow-y:auto"></div>
+            <p id="co-area-hint" style="margin:4px 0 0;font-size:11px;color:var(--muted)">
+              Ketik nama kecamatan/kode pos atau pilih Provinsi, Kabupaten/Kota, dan Kecamatan di bawah ini
+            </p>
+          </div>
 
+          <div class="grid-2" style="gap:12px">
+            <div>
+              <label class="label">Provinsi</label>
+              <select id="co-province" class="select">
+                <option value="">${selectedProvince ? esc(selectedProvince) : 'Memuat provinsi...'}</option>
+              </select>
+            </div>
+            <div>
+              <label class="label">Kabupaten / Kota</label>
+              <select id="co-city" class="select">
+                <option value="">${selectedCity ? esc(selectedCity) : 'Pilih provinsi dulu'}</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="grid-2" style="gap:12px">
+            <div>
+              <label class="label">Kecamatan</label>
+              <select id="co-district" class="select">
+                <option value="">${selectedDistrict ? esc(selectedDistrict) : 'Pilih kabupaten/kota dulu'}</option>
+              </select>
+            </div>
             <div>
               <label class="label">Kode Pos (5 digit)</label>
               <input id="co-postal" type="text" required maxlength="5" class="input tabular-nums" value="${esc(postalCode)}" placeholder="57165" />
@@ -472,7 +545,7 @@ function renderShippingModalHtml(totalWeightGrams) {
         <div class="sheet-header">
           <div>
             <h3 style="margin:0;font-size:16px">Pilih Opsi Pengiriman</h3>
-            <p style="margin:2px 0 0;font-size:12px;color:var(--muted)">Total berat ${totalWeightGrams}g · ${ratesMode === 'biteship' ? 'Tarif Biteship' : 'Estimasi Ongkir'}</p>
+            <p style="margin:2px 0 0;font-size:12px;color:var(--muted)">Total berat ${totalWeightGrams}g · ${ratesMode === 'biteship' ? 'Tarif Ekspedisi Resmi' : 'Estimasi Ongkir'}</p>
           </div>
           <button type="button" id="co-ship-close" class="btn-icon" aria-label="Tutup">${icon('x', 18)}</button>
         </div>
@@ -498,68 +571,212 @@ function renderShippingModalHtml(totalWeightGrams) {
     </div>`;
 }
 
-function renderPaymentModalHtml() {
-  const options = [
-    {
-      id: 'qris',
-      title: 'QRIS',
-      desc: 'Scan QR dari GoPay, OVO, Dana, ShopeePay, atau m-Banking',
-      iconName: 'qrCode',
-    },
-    {
-      id: 'bank_transfer',
-      title: 'Transfer Bank',
-      desc: 'Transfer ke rekening resmi BCA atau Mandiri',
-      iconName: 'creditCard',
-    },
-    {
-      id: 'cod',
-      title: 'COD (Bayar di Tempat)',
-      desc: 'Bayar tunai saat paket diterima atau diambil di cabang',
-      iconName: 'banknote',
-    },
-    ...(gatewayConfigured
-      ? [
-          {
-            id: 'gateway',
-            title: 'Payment Gateway',
-            desc: 'Pembayaran otomatis terverifikasi (Midtrans)',
-            iconName: 'check',
-          },
-        ]
-      : []),
-  ];
 
-  return `
-    <div id="co-pay-overlay" class="overlay">
-      <div class="sheet" style="max-width:512px">
-        <div class="sheet-header">
-          <h3>Pilih Metode Pembayaran</h3>
-          <button type="button" id="co-pay-close" class="btn-icon" aria-label="Tutup">${icon('x', 18)}</button>
-        </div>
-        <div class="sheet-body" style="display:flex;flex-direction:column;gap:8px">
-          ${options
-            .map((opt) => {
-              const active = paymentMethod === opt.id;
-              return `
-                <button type="button" data-pay-id="${esc(opt.id)}" class="card-box" style="width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left;cursor:pointer;border-color:${active ? '#000' : 'var(--border)'};background:${active ? 'var(--bg-soft)' : '#fff'};padding:14px">
-                  <div style="display:flex;align-items:flex-start;gap:12px;min-width:0">
-                    <span style="margin-top:2px;flex-shrink:0">${icon(opt.iconName, 18)}</span>
-                    <div>
-                      <div style="font-size:14px;font-weight:600">${esc(opt.title)}</div>
-                      <div style="font-size:12px;color:var(--muted);margin-top:2px">${esc(opt.desc)}</div>
-                    </div>
-                  </div>
-                  ${active ? icon('check', 16) : ''}
-                </button>`;
-            })
-            .join('')}
-        </div>
-      </div>
-    </div>`;
-}
 
 let areaDebounce = null;
+const WILAYAH_API = 'https://www.emsifa.com/api-wilayah-indonesia/api';
+
+function normalizeRegionName(name) {
+  return String(name || '')
+    .toLowerCase()
+    .replace(/^(provinsi|kab\.?|kabupaten|kota|kec\.?|kecamatan)\s+/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+async function fetchJsonSafe(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return res.json();
+}
+
+async function loadProvinces() {
+  if (provincesCache.length > 0) return provincesCache;
+  try {
+    provincesCache = await fetchJsonSafe(`${WILAYAH_API}/provinces.json`);
+  } catch {
+    provincesCache = [];
+  }
+  return provincesCache;
+}
+
+async function loadRegencies(provinceId) {
+  if (!provinceId) return [];
+  if (regenciesCache.has(provinceId)) return regenciesCache.get(provinceId);
+  try {
+    const list = await fetchJsonSafe(`${WILAYAH_API}/regencies/${encodeURIComponent(provinceId)}.json`);
+    regenciesCache.set(provinceId, list);
+    return list;
+  } catch {
+    return [];
+  }
+}
+
+async function loadDistricts(regencyId) {
+  if (!regencyId) return [];
+  if (districtsCache.has(regencyId)) return districtsCache.get(regencyId);
+  try {
+    const list = await fetchJsonSafe(`${WILAYAH_API}/districts/${encodeURIComponent(regencyId)}.json`);
+    districtsCache.set(regencyId, list);
+    return list;
+  } catch {
+    return [];
+  }
+}
+
+async function searchAreasRemote(q) {
+  const lower = String(q || '').trim().toLowerCase();
+  const localMatches = LOCAL_FALLBACK_AREAS.filter(
+    (a) =>
+      a.name.toLowerCase().includes(lower) ||
+      String(a.postal_code).includes(lower) ||
+      (a.city || '').toLowerCase().includes(lower) ||
+      (a.district || '').toLowerCase().includes(lower),
+  );
+  try {
+    const res = await fetch(getApiUrl(`/api/shipping/areas?q=${encodeURIComponent(q)}`));
+    if (res.ok) {
+      const data = await res.json();
+      const remoteAreas = Array.isArray(data.areas) ? data.areas : [];
+      return { areas: remoteAreas.length > 0 ? remoteAreas : localMatches };
+    }
+  } catch {
+    // Fallback
+  }
+  return { areas: localMatches };
+}
+
+function renderAreaDropdownInPlace() {
+  const dd = root.querySelector('#co-area-dropdown');
+  if (!dd) return;
+  if (areaSearching) {
+    dd.innerHTML = '<div style="padding:10px 12px;font-size:12px;color:var(--muted)">Mencari wilayah...</div>';
+    dd.classList.remove('hidden');
+    return;
+  }
+  if (!areaResults || areaResults.length === 0) {
+    if (areaHasSearched && areaQuery.trim().length >= 2 && !selectedArea) {
+      dd.innerHTML = '<div style="padding:10px 12px;font-size:12px;color:var(--muted)">Wilayah tidak ditemukan. Pilih Provinsi/Kabupaten/Kecamatan di bawah ini.</div>';
+      dd.classList.remove('hidden');
+      return;
+    }
+    dd.innerHTML = '';
+    dd.classList.add('hidden');
+    return;
+  }
+  dd.innerHTML = areaResults
+    .map(
+      (a) => `
+    <button type="button" data-area-id="${esc(a.id)}" style="width:100%;border:0;border-bottom:1px solid var(--hairline);background:#fff;text-align:left;padding:9px 12px;cursor:pointer">
+      <div style="font-size:12px;font-weight:600;color:var(--ink)">${esc(a.name)}</div>
+      <div style="font-size:11px;color:var(--muted);margin-top:2px">
+        ${[a.district, a.city, a.province].filter(Boolean).map(esc).join(' · ')}${a.postal_code ? ` · Kode Pos ${esc(a.postal_code)}` : ''}
+      </div>
+    </button>`,
+    )
+    .join('');
+  dd.classList.remove('hidden');
+
+  dd.querySelectorAll('[data-area-id]').forEach((btn) => {
+    btn.onmousedown = (e) => {
+      e.preventDefault();
+    };
+    btn.onclick = () => {
+      const id = btn.getAttribute('data-area-id');
+      const found = areaResults.find((a) => a.id === id);
+      if (!found) return;
+      selectedArea = found;
+      areaQuery = found.name;
+      if (found.province) selectedProvince = found.province;
+      if (found.city) selectedCity = found.city;
+      if (found.district) selectedDistrict = found.district;
+      if (found.postal_code) postalCode = String(found.postal_code);
+      areaResults = [];
+      areaHasSearched = false;
+
+      const areaEl = root.querySelector('#co-area');
+      const postalEl = root.querySelector('#co-postal');
+      if (areaEl) areaEl.value = areaQuery;
+      if (postalEl && found.postal_code) postalEl.value = postalCode;
+      renderAreaDropdownInPlace();
+      syncRegionSelects();
+    };
+  });
+}
+
+async function syncRegionSelects() {
+  const provSel = root.querySelector('#co-province');
+  const citySel = root.querySelector('#co-city');
+  const distSel = root.querySelector('#co-district');
+  if (!provSel || !citySel || !distSel) return;
+
+  const provinces = await loadProvinces();
+  if (!root.querySelector('#co-province')) return;
+  if (provinces.length === 0) {
+    provSel.innerHTML = `<option value="${esc(selectedProvince)}">${esc(selectedProvince || 'Ketik wilayah di atas')}</option>`;
+    citySel.innerHTML = `<option value="${esc(selectedCity)}">${esc(selectedCity || 'Ketik wilayah di atas')}</option>`;
+    distSel.innerHTML = `<option value="${esc(selectedDistrict)}">${esc(selectedDistrict || 'Ketik wilayah di atas')}</option>`;
+    return;
+  }
+
+  const normProv = normalizeRegionName(selectedProvince);
+  const matchedProv =
+    provinces.find((p) => normalizeRegionName(p.name) === normProv) ||
+    provinces.find((p) => normProv && normalizeRegionName(p.name).includes(normProv));
+
+  provSel.innerHTML = [
+    '<option value="">Pilih Provinsi</option>',
+    ...provinces.map(
+      (p) =>
+        `<option value="${esc(p.id)}" data-name="${esc(p.name)}" ${matchedProv?.id === p.id ? 'selected' : ''}>${esc(p.name)}</option>`,
+    ),
+  ].join('');
+
+  if (!matchedProv) {
+    citySel.innerHTML = `<option value="">${selectedCity ? esc(selectedCity) : 'Pilih provinsi dulu'}</option>`;
+    distSel.innerHTML = `<option value="">${selectedDistrict ? esc(selectedDistrict) : 'Pilih kabupaten/kota dulu'}</option>`;
+    return;
+  }
+
+  selectedProvince = matchedProv.name;
+  const regencies = await loadRegencies(matchedProv.id);
+  if (!root.querySelector('#co-city')) return;
+
+  const normCity = normalizeRegionName(selectedCity);
+  const matchedCity =
+    regencies.find((c) => normalizeRegionName(c.name) === normCity) ||
+    regencies.find((c) => normCity && normalizeRegionName(c.name).includes(normCity));
+
+  citySel.innerHTML = [
+    '<option value="">Pilih Kabupaten / Kota</option>',
+    ...regencies.map(
+      (c) =>
+        `<option value="${esc(c.id)}" data-name="${esc(c.name)}" ${matchedCity?.id === c.id ? 'selected' : ''}>${esc(c.name)}</option>`,
+    ),
+  ].join('');
+
+  if (!matchedCity) {
+    distSel.innerHTML = `<option value="">${selectedDistrict ? esc(selectedDistrict) : 'Pilih kabupaten/kota dulu'}</option>`;
+    return;
+  }
+
+  selectedCity = matchedCity.name;
+  const districts = await loadDistricts(matchedCity.id);
+  if (!root.querySelector('#co-district')) return;
+
+  const normDist = normalizeRegionName(selectedDistrict);
+  const matchedDist =
+    districts.find((d) => normalizeRegionName(d.name) === normDist) ||
+    districts.find((d) => normDist && normalizeRegionName(d.name).includes(normDist));
+
+  distSel.innerHTML = [
+    '<option value="">Pilih Kecamatan</option>',
+    ...districts.map(
+      (d) =>
+        `<option value="${esc(d.id)}" data-name="${esc(d.name)}" ${matchedDist?.id === d.id ? 'selected' : ''}>${esc(d.name)}</option>`,
+    ),
+  ].join('');
+}
 
 function bindModalEvents() {
   if (showAddressModal) {
@@ -583,60 +800,97 @@ function bindModalEvents() {
     };
 
     const areaInput = root.querySelector('#co-area');
-    const areaDropdown = root.querySelector('#co-area-dropdown');
+    const areaWrap = root.querySelector('#co-area-wrap');
+    renderAreaDropdownInPlace();
+    syncRegionSelects();
+
+    ov.addEventListener('click', (e) => {
+      if (areaWrap && !areaWrap.contains(e.target)) {
+        const dd = root.querySelector('#co-area-dropdown');
+        if (dd) dd.classList.add('hidden');
+      }
+    });
+
+    areaInput.onfocus = () => {
+      if (areaResults.length > 0) {
+        renderAreaDropdownInPlace();
+      }
+    };
+
     areaInput.oninput = (e) => {
       areaQuery = e.target.value;
       selectedArea = null;
       clearTimeout(areaDebounce);
       const q = areaQuery.trim();
       if (q.length < 2) {
+        areaSearching = false;
+        areaHasSearched = false;
         areaResults = [];
-        areaDropdown.classList.add('hidden');
+        renderAreaDropdownInPlace();
         return;
       }
+      areaSearching = true;
+      areaHasSearched = false;
+      renderAreaDropdownInPlace();
       areaDebounce = window.setTimeout(async () => {
-        const lower = q.toLowerCase();
-        const localMatches = LOCAL_FALLBACK_AREAS.filter(
-          (a) =>
-            a.name.toLowerCase().includes(lower) ||
-            String(a.postal_code).includes(lower),
-        );
-        try {
-          const res = await fetch(getApiUrl(`/api/shipping/areas?q=${encodeURIComponent(q)}`));
-          if (res.ok) {
-            const data = await res.json();
-            areaMode = data.mode || 'estimator';
-            areaResults = data.areas || localMatches;
-          } else {
-            areaMode = 'estimator';
-            areaResults = localMatches;
-          }
-        } catch {
-          areaMode = 'estimator';
-          areaResults = localMatches;
-        }
-        render();
-        const reInput = root.querySelector('#co-area');
-        if (reInput) {
-          reInput.focus();
-          reInput.setSelectionRange(reInput.value.length, reInput.value.length);
-        }
-      }, 260);
+        const result = await searchAreasRemote(q);
+        areaSearching = false;
+        areaHasSearched = true;
+        areaResults = result.areas || [];
+        renderAreaDropdownInPlace();
+      }, 220);
     };
 
-    root.querySelectorAll('[data-area-id]').forEach((btn) => {
-      btn.onclick = () => {
-        const id = btn.getAttribute('data-area-id');
-        const found = areaResults.find((a) => a.id === id);
-        if (found) {
-          selectedArea = found;
-          areaQuery = found.name;
-          if (found.postal_code) postalCode = String(found.postal_code);
-          areaResults = [];
-          render();
+    const provSel = root.querySelector('#co-province');
+    const citySel = root.querySelector('#co-city');
+    const distSel = root.querySelector('#co-district');
+
+    provSel.onchange = async () => {
+      const opt = provSel.options[provSel.selectedIndex];
+      selectedProvince = opt?.getAttribute('data-name') || '';
+      selectedCity = '';
+      selectedDistrict = '';
+      selectedArea = null;
+      await syncRegionSelects();
+    };
+
+    citySel.onchange = async () => {
+      const opt = citySel.options[citySel.selectedIndex];
+      selectedCity = opt?.getAttribute('data-name') || '';
+      selectedDistrict = '';
+      selectedArea = null;
+      await syncRegionSelects();
+    };
+
+    distSel.onchange = async () => {
+      const opt = distSel.options[distSel.selectedIndex];
+      selectedDistrict = opt?.getAttribute('data-name') || '';
+      if (!selectedDistrict) return;
+      const cleanCity = selectedCity.replace(/^(KAB\.|KABUPATEN|KOTA)\s+/i, '').trim();
+      const queryLabel = [selectedDistrict, cleanCity, selectedProvince].filter(Boolean).join(', ');
+      areaQuery = queryLabel;
+      const areaEl = root.querySelector('#co-area');
+      if (areaEl) areaEl.value = queryLabel;
+
+      const lookup = await searchAreasRemote(`${selectedDistrict} ${cleanCity}`.trim());
+      const normDist = normalizeRegionName(selectedDistrict);
+      const match =
+        (lookup.areas || []).find((a) => normalizeRegionName(a.district) === normDist) ||
+        (lookup.areas || [])[0] ||
+        null;
+      if (match) {
+        selectedArea = match;
+        if (match.name) {
+          areaQuery = match.name;
+          if (areaEl) areaEl.value = match.name;
         }
-      };
-    });
+        if (match.postal_code) {
+          postalCode = String(match.postal_code);
+          const postalEl = root.querySelector('#co-postal');
+          if (postalEl) postalEl.value = postalCode;
+        }
+      }
+    };
 
     root.querySelector('#co-addr-form').onsubmit = (e) => {
       e.preventDefault();
@@ -661,10 +915,14 @@ function bindModalEvents() {
         render();
         return;
       }
+      if (!areaQuery.trim() && (selectedDistrict || selectedCity || selectedProvince)) {
+        areaQuery = [selectedDistrict, selectedCity, selectedProvince].filter(Boolean).join(', ');
+      }
       persistAddress();
+      userPickedPickup = false;
       showAddressModal = false;
       errorMsg = '';
-      refreshShippingRates();
+      refreshShippingRates(true);
     };
   }
 
@@ -682,29 +940,11 @@ function bindModalEvents() {
     };
     root.querySelectorAll('[data-rate-id]').forEach((btn) => {
       btn.onclick = () => {
-        selectedRateId = btn.getAttribute('data-rate-id') || selectedRateId;
+        const nextId = btn.getAttribute('data-rate-id') || selectedRateId;
+        const picked = rates.find((r) => r.id === nextId);
+        selectedRateId = nextId;
+        userPickedPickup = picked?.type === 'pickup';
         showShippingModal = false;
-        render();
-      };
-    });
-  }
-
-  if (showPaymentModal) {
-    const ov = root.querySelector('#co-pay-overlay');
-    ov.onclick = (e) => {
-      if (e.target === ov) {
-        showPaymentModal = false;
-        render();
-      }
-    };
-    root.querySelector('#co-pay-close').onclick = () => {
-      showPaymentModal = false;
-      render();
-    };
-    root.querySelectorAll('[data-pay-id]').forEach((btn) => {
-      btn.onclick = () => {
-        paymentMethod = btn.getAttribute('data-pay-id') || 'qris';
-        showPaymentModal = false;
         render();
       };
     });
@@ -835,6 +1075,7 @@ async function submitOrder({
     let snapToken = null;
     let resolvedClientKey = midtransClientKey;
     let resolvedSnapUrl = midtransSnapScriptUrl;
+    let gatewayError = null;
     try {
       const payRes = await fetch(getApiUrl('/api/payments/create'), {
         method: 'POST',
@@ -847,12 +1088,14 @@ async function submitOrder({
           customerWhatsapp: cleanWa,
         }),
       });
+      const payData = await payRes.json().catch(() => ({}));
       if (payRes.ok) {
-        const payData = await payRes.json();
         gatewayRedirectUrl = payData.redirectUrl || null;
         snapToken = payData.snapToken || null;
         if (payData.clientKey) resolvedClientKey = payData.clientKey;
         if (payData.snapScriptUrl) resolvedSnapUrl = payData.snapScriptUrl;
+      } else {
+        gatewayError = payData.error || 'Gagal membuat transaksi pembayaran.';
       }
     } catch {
       // Static GitHub Pages uses manual payment confirmation when Worker URL not set
@@ -909,6 +1152,7 @@ async function submitOrder({
       orderCode,
       last4: whatsappLast4,
       gatewayRedirectUrl,
+      gatewayError,
       biteshipOrderId,
       biteshipError,
     });
@@ -964,13 +1208,17 @@ async function openMidtransSnapPopup(snapToken, scriptUrl, clientKey) {
     return false;
   }
   const goTracking = () => window.location.assign('../cek-pesanan/');
-  window.snap.pay(snapToken, {
-    onSuccess: goTracking,
-    onPending: goTracking,
-    onError: goTracking,
-    onClose: goTracking,
-  });
-  return true;
+  try {
+    window.snap.pay(snapToken, {
+      onSuccess: goTracking,
+      onPending: goTracking,
+      onError: goTracking,
+      onClose: goTracking,
+    });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // Init

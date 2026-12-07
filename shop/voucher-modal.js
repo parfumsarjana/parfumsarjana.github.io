@@ -59,10 +59,11 @@ export function createVoucherModal({
             ${shippingVouchers.length === 0
               ? '<div class="card-box" style="font-size:12px;color:var(--muted)">Belum ada voucher gratis ongkir tersedia saat ini.</div>'
               : `<div style="display:flex;flex-direction:column;gap:8px">${shippingVouchers.map((v) => {
-                  const eligible = subtotal >= v.minSpend;
-                  const selected = appliedShippingPromo?.code === v.code;
+                  const minSpend = Number(v.minSpend) || 0;
+                  const eligible = subtotal > 0 && subtotal >= minSpend;
+                  const selected = eligible && appliedShippingPromo?.code === v.code;
                   return `
-                    <button type="button" data-ship-code="${esc(v.code)}" ${!eligible && !selected ? 'disabled' : ''} class="card-box" style="width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left;cursor:${!eligible && !selected ? 'not-allowed' : 'pointer'};opacity:${!eligible && !selected ? '0.55' : '1'};border-color:${selected ? 'var(--accent-teal)' : 'var(--border)'};background:${selected ? '#f2fbf9' : '#fff'};padding:12px">
+                    <button type="button" data-ship-code="${esc(v.code)}" ${!eligible ? 'disabled' : ''} class="card-box" style="width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left;cursor:${!eligible ? 'not-allowed' : 'pointer'};opacity:${!eligible ? '0.55' : '1'};border-color:${selected ? 'var(--accent-teal)' : 'var(--border)'};background:${selected ? '#f2fbf9' : '#fff'};padding:12px">
                       <div style="display:flex;align-items:center;gap:12px;min-width:0">
                         <div style="width:46px;height:46px;border-radius:8px;background:var(--accent-teal);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;flex-shrink:0">
                           ${icon('truck', 16)}
@@ -86,10 +87,11 @@ export function createVoucherModal({
             ${productVouchers.length === 0
               ? '<div class="card-box" style="font-size:12px;color:var(--muted)">Belum ada voucher diskon produk tersedia saat ini.</div>'
               : `<div style="display:flex;flex-direction:column;gap:8px">${productVouchers.map((v) => {
-                  const eligible = subtotal >= v.minSpend;
-                  const selected = appliedPromo?.code === v.code;
+                  const minSpend = Number(v.minSpend) || 0;
+                  const eligible = subtotal > 0 && subtotal >= minSpend;
+                  const selected = eligible && appliedPromo?.code === v.code;
                   return `
-                    <button type="button" data-prod-code="${esc(v.code)}" ${!eligible && !selected ? 'disabled' : ''} class="card-box" style="width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left;cursor:${!eligible && !selected ? 'not-allowed' : 'pointer'};opacity:${!eligible && !selected ? '0.55' : '1'};border-color:${selected ? 'var(--accent-orange)' : 'var(--border)'};background:${selected ? '#fff5f2' : '#fff'};padding:12px">
+                    <button type="button" data-prod-code="${esc(v.code)}" ${!eligible ? 'disabled' : ''} class="card-box" style="width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left;cursor:${!eligible ? 'not-allowed' : 'pointer'};opacity:${!eligible ? '0.55' : '1'};border-color:${selected ? 'var(--accent-orange)' : 'var(--border)'};background:${selected ? '#fff5f2' : '#fff'};padding:12px">
                       <div style="display:flex;align-items:center;gap:12px;min-width:0">
                         <div style="width:46px;height:46px;border-radius:8px;background:var(--accent-orange);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;flex-shrink:0">
                           ${icon('ticket', 16)}

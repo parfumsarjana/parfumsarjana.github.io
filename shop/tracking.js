@@ -39,6 +39,7 @@ const lastOrder = getStoredJson(LAST_ORDER_STORAGE_KEY, {});
 let orderCodeInput = (params.get('code') || lastOrder?.orderCode || '').toUpperCase();
 let last4Input = (params.get('last4') || lastOrder?.last4 || '').replace(/\D/g, '').slice(-4);
 let gatewayRedirectUrl = lastOrder?.gatewayRedirectUrl || null;
+let gatewayError = lastOrder?.gatewayError || null;
 let biteshipOrderId = lastOrder?.biteshipOrderId || null;
 let biteshipError = lastOrder?.biteshipError || null;
 
@@ -238,9 +239,11 @@ function render() {
 
             ${tracking.paymentMethod === 'gateway' ? `
               <div class="card-box" style="font-size:13px;color:#334155">
-                ${gatewayRedirectUrl
+                ${gatewayRedirectUrl && /^https:\/\//i.test(gatewayRedirectUrl)
                   ? `<a href="${esc(gatewayRedirectUrl)}" target="_blank" rel="noreferrer" class="btn btn-dark">Lanjutkan Pembayaran Otomatis</a>`
-                  : '<p style="margin:0">Pesanan tercatat. Untuk pembayaran instan saat gateway belum aktif, silakan konfirmasi melalui WhatsApp admin untuk menerima tautan pembayaran atau QRIS.</p>'}
+                  : gatewayError
+                    ? `<p style="margin:0;color:#b91c1c">${esc(gatewayError)} Silakan konfirmasi via WhatsApp admin.</p>`
+                    : '<p style="margin:0">Pesanan tercatat. Untuk pembayaran instan saat gateway belum aktif, silakan konfirmasi melalui WhatsApp admin untuk menerima tautan pembayaran atau QRIS.</p>'}
               </div>` : ''}
 
             <div style="display:flex;flex-wrap:wrap;gap:10px;padding-top:4px">
