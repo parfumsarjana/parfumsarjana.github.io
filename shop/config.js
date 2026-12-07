@@ -2,7 +2,7 @@ export const ADMIN_EMAIL = 'samdhiwani123@gmail.com';
 
 // Tempel URL Cloudflare Worker Anda di sini setelah deploy (tanpa "/" di akhir).
 // Contoh: 'https://parfum-sarjana-api.namaanda.workers.dev'
-export const WORKER_API_URL = '';
+export const WORKER_API_URL = 'https://rough-sea-1e7b.samdhiwani123.workers.dev';
 
 export function getApiUrl(path) {
   const cleanPath = String(path || '').startsWith('/') ? String(path) : `/${path}`;
@@ -15,14 +15,32 @@ export const ADDRESS_STORAGE_KEY = 'ps_shop_address_v1';
 export const VOUCHER_STORAGE_KEY = 'ps_shop_vouchers_v1';
 export const LAST_ORDER_STORAGE_KEY = 'ps_shop_last_order_v1';
 
-export const CATEGORIES = [
-  'Semua',
+export const DEFAULT_CATEGORIES = [
   'Eau de Parfum',
   'Extrait de Parfum',
   'Fresh & Citrus',
   'Discovery Set',
   'Bundling',
 ];
+
+export const CATEGORIES = ['Semua', ...DEFAULT_CATEGORIES];
+
+export function getResolvedCategories(settings) {
+  const raw = Array.isArray(settings?.categories) ? settings.categories : [];
+  const seen = new Set();
+  const out = [];
+  for (const entry of raw) {
+    const clean = String(entry || '').trim().slice(0, 60);
+    if (!clean || clean.toLowerCase() === 'semua') continue;
+    const key = clean.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(clean);
+    }
+    if (out.length >= 50) break;
+  }
+  return out.length > 0 ? out : [...DEFAULT_CATEGORIES];
+}
 
 export const STUDIO_IMAGE_PRESETS = [
   { label: 'Amber Oud Bottle', url: '/shop/img/oud.jpg' },
@@ -471,6 +489,7 @@ const ICONS = {
   layers: '<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>',
   logOut: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/>',
   moreHorizontal: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+  move: '<path d="M5 9l-3 3 3 3"/><path d="M9 5l3-3 3 3"/><path d="M15 19l-3 3-3-3"/><path d="M19 9l3 3-3 3"/><line x1="2" x2="22" y1="12" y2="12"/><line x1="12" x2="12" y1="2" y2="22"/>',
 };
 
 export function icon(name, size = 16, extra = '') {

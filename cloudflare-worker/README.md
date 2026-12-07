@@ -11,13 +11,11 @@ File `worker.js` adalah **Cloudflare Worker** (bukan file web statis HTML), sehi
 5. Hapus seluruh isi editor bawaan (`Hello World`), lalu copy-paste seluruh isi file `cloudflare-worker/worker.js`.
 6. Klik **Deploy** di pojok kanan atas untuk menyimpan.
 7. Buka tab **Settings → Variables and Secrets**, lalu tambahkan variabel berikut:
-   - `ALLOWED_ORIGIN` (Plaintext): `https://parfumsarjana.github.io` (atau domain toko Anda; pisahkan koma jika lebih dari satu)
-   - `MIDTRANS_SERVER_KEY` (Secret / Encrypted): Server Key dari Midtrans Dashboard
-   - `MIDTRANS_IS_PRODUCTION` (Plaintext): `false` untuk Sandbox, `true` untuk Production
-   - `BITESHIP_API_KEY` (Secret / Encrypted): API Key Biteship
-   - `FIREBASE_PROJECT_ID` (Plaintext): Project ID Firebase toko
-   - `FIREBASE_SERVICE_ACCOUNT_EMAIL` (Plaintext): `client_email` dari Service Account JSON Firebase
-   - `FIREBASE_PRIVATE_KEY` (Secret / Encrypted): `private_key` dari Service Account JSON Firebase
+   - `MIDTRANS_SERVER_KEY` (**Secret** dicentang): Server Key dari Midtrans Dashboard (`SB-Mid-server-...` atau `Mid-server-...`)
+   - `MIDTRANS_CLIENT_KEY` (**Secret** tidak perlu dicentang): Client Key dari Midtrans Dashboard (`SB-Mid-client-...` atau `Mid-client-...`)
+   - `MIDTRANS_ENV` (opsional, **Secret** tidak dicentang): `sandbox` atau `production`
+   - `BITESHIP_API_KEY` (**Secret** dicentang): API Key dari Biteship (`biteship_test....` atau `biteship_live....`)
+   - `ALLOWED_ORIGINS` (opsional, **Secret** tidak dicentang): `https://parfumsarjana.github.io` (pisahkan koma jika ada domain tambahan)
 8. Salin URL Worker Anda (contoh: `https://parfum-sarjana-api.namaakun.workers.dev`) dan masukkan ke `WORKER_URL` pada `/shop/config.js`.
 
 ## Cara 2 — Lewat Terminal (`wrangler deploy`)
@@ -35,5 +33,4 @@ Lalu tambahkan secrets lewat CLI:
 ```bash
 npx wrangler secret put MIDTRANS_SERVER_KEY
 npx wrangler secret put BITESHIP_API_KEY
-npx wrangler secret put FIREBASE_PRIVATE_KEY
 ```

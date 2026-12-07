@@ -46,6 +46,7 @@ service cloud.firestore {
       && data.keys().hasOnly([
         'title', 'slug', 'category', 'categories', 'description',
         'notesTop', 'notesMiddle', 'notesBase', 'imageUrl', 'images',
+        'hasVariants', 'variantTiers',
         'variantTier1Name', 'variantTier2Name', 'minOrderQty', 'maxOrderQty',
         'variants', 'minPrice', 'maxPrice', 'totalStock',
         'soldCount', 'featured', 'active',
@@ -63,11 +64,13 @@ service cloud.firestore {
       && data.notesBase is string && data.notesBase.size() <= 200
       && data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 250000
       && (!('images' in data) || (data.images is list && data.images.size() >= 1 && data.images.size() <= 6 && data.images[0] is string))
+      && (!('hasVariants' in data) || data.hasVariants is bool)
+      && (!('variantTiers' in data) || (data.variantTiers is list && data.variantTiers.size() <= 20 && (data.variantTiers.size() == 0 || data.variantTiers[0] is map)))
       && (!('variantTier1Name' in data) || (data.variantTier1Name is string && data.variantTier1Name.size() <= 40))
       && (!('variantTier2Name' in data) || (data.variantTier2Name is string && data.variantTier2Name.size() <= 40))
       && (!('minOrderQty' in data) || (data.minOrderQty is number && data.minOrderQty >= 1 && data.minOrderQty <= 1000))
       && (!('maxOrderQty' in data) || (data.maxOrderQty is number && data.maxOrderQty >= 0 && data.maxOrderQty <= 10000))
-      && data.variants is list && data.variants.size() >= 1 && data.variants.size() <= 30 && data.variants[0] is map
+      && data.variants is list && data.variants.size() >= 1 && data.variants.size() <= 500 && data.variants[0] is map
       && data.minPrice is number && data.minPrice >= 0
       && data.maxPrice is number && data.maxPrice >= data.minPrice
       && data.totalStock is number && data.totalStock >= 0
@@ -165,7 +168,7 @@ service cloud.firestore {
       ])
       && data.keys().hasOnly([
         'storeName', 'originPostalCode', 'originLabel', 'whatsappAdmin',
-        'bankAccounts', 'qrisLabel', 'codNote', 'publicVouchers',
+        'bankAccounts', 'qrisLabel', 'codNote', 'publicVouchers', 'categories',
         'storeAvatarUrl', 'badgeLabel', 'badgeColor',
         'promoLabel', 'storeRating', 'shippingEstimate', 'locationLabel',
         'reviews', 'updatedAt'
@@ -178,6 +181,7 @@ service cloud.firestore {
       && data.qrisLabel is string && data.qrisLabel.size() <= 120
       && data.codNote is string && data.codNote.size() <= 300
       && (!('publicVouchers' in data) || (data.publicVouchers is list && data.publicVouchers.size() <= 30))
+      && (!('categories' in data) || (data.categories is list && data.categories.size() >= 1 && data.categories.size() <= 50 && data.categories[0] is string))
       && (!('storeAvatarUrl' in data) || (data.storeAvatarUrl is string && data.storeAvatarUrl.size() <= 200000))
       && (!('badgeLabel' in data) || (data.badgeLabel is string && data.badgeLabel.size() <= 30))
       && (!('badgeColor' in data) || (data.badgeColor is string && data.badgeColor.size() <= 20))
@@ -212,6 +216,7 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'title', 'slug', 'category', 'categories', 'description',
           'notesTop', 'notesMiddle', 'notesBase', 'imageUrl', 'images',
+          'hasVariants', 'variantTiers',
           'variantTier1Name', 'variantTier2Name', 'minOrderQty', 'maxOrderQty',
           'variants', 'minPrice', 'maxPrice', 'totalStock',
           'soldCount', 'featured', 'active',
@@ -272,7 +277,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'storeName', 'originPostalCode', 'originLabel', 'whatsappAdmin',
-          'bankAccounts', 'qrisLabel', 'codNote', 'publicVouchers',
+          'bankAccounts', 'qrisLabel', 'codNote', 'publicVouchers', 'categories',
           'storeAvatarUrl', 'badgeLabel', 'badgeColor',
           'promoLabel', 'storeRating', 'shippingEstimate', 'locationLabel',
           'reviews', 'updatedAt'

@@ -89,20 +89,102 @@ function getGlobalCardSettings() {
   };
 }
 
-function getTier1Label(variant) {
-  const t1 = (variant.tier1Value || '').trim();
-  if (t1) return t1;
-  const trimmed = (variant.label || '').trim();
-  if (!trimmed) return 'Standar';
-  const parts = trimmed.split(/\s*(?:\/|\||·|,|\s-\s)\s*/);
-  return (parts[0] || trimmed).trim();
+function getVariantTierValues(variant) {
+  if (!variant) return [];
+  if (Array.isArray(variant.tierValues) && variant.tierValues.length > 0) {
+    return variant.tierValues.map((s) => String(s || '').trim()).filter(Boolean);
+  }
+  const t1 = String(variant.tier1Value || '').trim();
+  const t2 = String(variant.tier2Value || '').trim();
+  if (t1 || t2) return [t1, t2].filter(Boolean);
+  const trimmed = String(variant.label || '').trim();
+  if (!trimmed || trimmed.toLowerCase() === 'standar') return [];
+  return trimmed
+    .split(/\s*(?:\/|\||·|,|\s-\s)\s*/)
+    .map((s) => s.trim())
+    .filter(Boolean);
 }
 
-function getTier2Label(variant) {
-  const t2 = (variant.tier2Value || '').trim();
-  if (t2) return t2;
-  const parts = (variant.label || '').trim().split(/\s*(?:\/|\||·|,|\s-\s)\s*/);
-  return parts.length > 1 ? parts.slice(1).join(' / ').trim() : '';
+function getProductTiers(prod, variants) {
+  if (!prod || prod.hasVariants === false) return [];
+  const rawTiers = Array.isArray(prod.variantTiers) ? prod.variantTiers : [];
+  if (rawTiers.length > 0) {
+    const cleaned = rawTiers
+      .map((t, idx) => {
+        const opts = (Array.isArray(t.options) ? t.options : [])
+          .map((o) => ({
+            label: String(o.label || '').trim(),
+            description: String(o.description || '').trim(),
+          }))
+          .filter((o) => o.label);
+        return {
+          name:
+            String(t.name || '').trim() ||
+            (idx === 0
+              ? String(prod.variantTier1Name || '').trim()
+              : idx === 1
+                ? String(prod.variantTier2Name || '').trim()
+                : '') ||
+            `Variasi ${idx + 1}`,
+          options: opts,
+        };
+      })
+      .filter((t) => t.options.length > 0);
+    if (cleaned.length > 0) return cleaned;
+  }
+
+  const maxCols = variants.reduce(
+    (max, v) => Math.max(max, getVariantTierValues(v).length),
+    0,
+  );
+  if (maxCols === 0) return [];
+  const derived = [];
+  for (let idx = 0; idx < maxCols; idx += 1) {
+    const seen = new Set();
+    const opts = [];
+    for (const v of variants) {
+      const val = getVariantTierValues(v)[idx];
+      if (!val) continue;
+      const key = val.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        opts.push({ label: val, description: '' });
+      }
+    }
+    if (opts.length > 0) {
+      derived.push({
+        name:
+          (idx === 0
+            ? String(prod.variantTier1Name || '').trim()
+            : idx === 1
+              ? String(prod.variantTier2Name || '').trim()
+              : '') || `Variasi ${idx + 1}`,
+        options: opts,
+      });
+    }
+  }
+  return derived;
+}
+
+function getTierOptionStockStats(variants, tierIdx, optLabel) {
+  const target = optLabel.toLowerCase();
+  let minPrice = Infinity;
+  let totalStock = 0;
+  let firstVariant = null;
+  for (const v of variants) {
+    const val = (getVariantTierValues(v)[tierIdx] || '').toLowerCase();
+    if (val !== target) continue;
+    minPrice = Math.min(minPrice, Number(v.price || 0));
+    totalStock += Math.max(0, Number(v.stock || 0));
+    if (!firstVariant || (firstVariant.stock <= 0 && v.stock > 0)) {
+      firstVariant = v;
+    }
+  }
+  return {
+    minPrice: Number.isFinite(minPrice) ? minPrice : 0,
+    totalStock,
+    firstVariant,
+  };
 }
 
 function getProductImages(prod) {
@@ -208,11 +290,15 @@ function addToCart(prod, variant, quantity, buyNow) {
     window.location.assign('../checkout/');
   } else {
     render();
-    showToast(`${prod.title} (${variant.label}) masuk ke keranjang.`);
+    const suffix =
+      prod.hasVariants === false || !variant.label || variant.label.toLowerCase() === 'standar'
+        ? ''
+        : ` (${variant.label})`;
+    showToast(`${prod.title}${suffix} masuk ke keranjang.`);
   }
 }
 
-function renderVariantSelectorsHtml(prod, variants, activeVariant, firstTierVariants, secondTierValues, hasTwoTiers, selectedTier1, selectedTier2) {
+function renderVariantSelectorsHtml(prod, variants, activeVariant, tiers, selectedValues, isSingleMode) {
   const minOrderQty = Math.max(1, prod.minOrderQty || 1);
   const maxStock = Math.max(0, activeVariant?.stock ?? 0);
   const maxOrderQty =
@@ -221,47 +307,63 @@ function renderVariantSelectorsHtml(prod, variants, activeVariant, firstTierVari
       : maxStock;
   const outOfStock = maxStock <= 0 || maxStock < minOrderQty;
 
-  return `
-    ${hasTwoTiers ? `
-      <div>
-        <span class="label">${esc((prod.variantTier1Name || '').trim() || 'Ukuran')}</span>
-        <div style="display:flex;flex-wrap:wrap;gap:8px">
-          ${firstTierVariants.map((t) => {
-            const isSel = t.tierLabel.toLowerCase() === selectedTier1.toLowerCase();
-            const dis = t.totalStock <= 0;
-            return `<button type="button" data-tier1="${esc(t.tierLabel)}" class="variant-option-btn ${isSel ? 'selected' : ''}" ${dis ? 'disabled' : ''}>${esc(t.tierLabel)}</button>`;
-          }).join('')}
-        </div>
-      </div>
-      ${secondTierValues.length > 0 ? `
-        <div>
-          <span class="label">${esc((prod.variantTier2Name || '').trim() || 'Kualitas')}</span>
-          <div style="display:flex;flex-wrap:wrap;gap:8px">
-            ${secondTierValues.map((t2) => {
-              const combo = variants.find(
-                (v) =>
-                  getTier1Label(v).toLowerCase() === selectedTier1.toLowerCase() &&
-                  getTier2Label(v).toLowerCase() === t2.toLowerCase(),
-              );
-              const dis = !combo || combo.stock <= 0;
-              const isSel = selectedTier2.toLowerCase() === t2.toLowerCase();
-              return `<button type="button" data-tier2="${esc(t2)}" class="variant-option-btn ${isSel ? 'selected' : ''}" ${dis ? 'disabled' : ''}>${esc(t2)}</button>`;
-            }).join('')}
-          </div>
-        </div>` : ''}
-    ` : `
-      <div>
-        <span class="label">${esc((prod.variantTier1Name || '').trim() || 'Pilih Varian')}</span>
-        <div style="display:flex;flex-wrap:wrap;gap:8px">
-          ${variants.map((v) => {
-            const isSel = v.id === activeVariant?.id;
-            const dis = v.stock <= 0;
-            return `<button type="button" data-single-variant="${esc(v.id)}" class="variant-option-btn ${isSel ? 'selected' : ''}" ${dis ? 'disabled' : ''}>${esc(v.tier1Value || v.label)}</button>`;
-          }).join('')}
-        </div>
-      </div>`}
+  const tiersHtml = isSingleMode
+    ? ''
+    : tiers.length > 0
+      ? tiers
+          .map((tier, tIdx) => {
+            const curVal = (selectedValues[tIdx] || '').toLowerCase();
+            const activeOpt = tier.options.find((o) => o.label.toLowerCase() === curVal);
+            return `
+              <div>
+                <span class="label">${esc(tier.name)}</span>
+                <div style="display:flex;flex-wrap:wrap;gap:8px">
+                  ${tier.options
+                    .map((opt) => {
+                      const optLow = opt.label.toLowerCase();
+                      const isSel = optLow === curVal;
+                      const hasMatchingStock = variants.some((v) => {
+                        if ((v.stock || 0) <= 0) return false;
+                        const vals = getVariantTierValues(v);
+                        if ((vals[tIdx] || '').toLowerCase() !== optLow) return false;
+                        for (let p = 0; p < tIdx; p += 1) {
+                          const prevSel = (selectedValues[p] || '').toLowerCase();
+                          if (prevSel && (vals[p] || '').toLowerCase() !== prevSel) return false;
+                        }
+                        return true;
+                      });
+                      return `<button type="button" data-tier-pick="${tIdx}" data-tier-val="${esc(opt.label)}" class="variant-option-btn ${isSel ? 'selected' : ''}" ${!hasMatchingStock ? 'disabled' : ''}>${esc(opt.label)}</button>`;
+                    })
+                    .join('')}
+                </div>
+                ${
+                  activeOpt?.description
+                    ? `<p style="margin:6px 0 0;font-size:11px;color:var(--muted);line-height:1.45">${esc(activeOpt.description)}</p>`
+                    : ''
+                }
+              </div>`;
+          })
+          .join('')
+      : variants.length > 1
+        ? `
+          <div>
+            <span class="label">${esc((prod.variantTier1Name || '').trim() || 'Pilih Varian')}</span>
+            <div style="display:flex;flex-wrap:wrap;gap:8px">
+              ${variants
+                .map((v) => {
+                  const isSel = v.id === activeVariant?.id;
+                  const dis = v.stock <= 0;
+                  return `<button type="button" data-single-variant="${esc(v.id)}" class="variant-option-btn ${isSel ? 'selected' : ''}" ${dis ? 'disabled' : ''}>${esc(v.tier1Value || v.label)}</button>`;
+                })
+                .join('')}
+            </div>
+          </div>`
+        : '';
 
-    <div style="padding-top:12px;border-top:1px solid var(--hairline);display:flex;align-items:center;justify-content:space-between;gap:8px">
+  return `
+    ${tiersHtml}
+
+    <div style="${isSingleMode ? '' : 'padding-top:12px;border-top:1px solid var(--hairline);'}display:flex;align-items:center;justify-content:space-between;gap:8px">
       <div>
         <span style="font-size:13px;font-weight:500;color:var(--ink)">Jumlah</span>
         <span class="tabular-nums" style="font-size:11px;color:var(--muted);margin-left:8px">Stok: ${maxStock}${activeVariant?.sku ? ` · SKU: ${esc(activeVariant.sku)}` : ''}</span>
@@ -310,38 +412,22 @@ function render() {
   const currentImg = images[activeImgIdx] || images[0] || '';
   const variants = product.variants || [];
   const activeVariant = variants.find((v) => v.id === selectedVariantId) || variants[0];
+  const tiers = getProductTiers(product, variants);
+  const isSingleMode =
+    product.hasVariants === false || (tiers.length === 0 && variants.length <= 1);
+  const selectedValues = getVariantTierValues(activeVariant);
 
-  const groupedTier1 = new Map();
-  for (const v of variants) {
-    const t1 = getTier1Label(v);
-    const k = t1.toLowerCase();
-    if (!groupedTier1.has(k)) {
-      groupedTier1.set(k, {
-        tierLabel: t1,
-        minPrice: v.price,
-        totalStock: Math.max(0, v.stock),
-        firstVariant: v,
-      });
-    } else {
-      const g = groupedTier1.get(k);
-      g.minPrice = Math.min(g.minPrice, v.price);
-      g.totalStock += Math.max(0, v.stock);
-      if (g.firstVariant.stock <= 0 && v.stock > 0) g.firstVariant = v;
-    }
-  }
-  const firstTierVariants = Array.from(groupedTier1.values());
+  const firstTier = tiers[0] || null;
+  const firstTierQuickList =
+    !isSingleMode && firstTier
+      ? firstTier.options
+          .map((opt) => ({
+            tierLabel: opt.label,
+            ...getTierOptionStockStats(variants, 0, opt.label),
+          }))
+          .filter((t) => t.firstVariant)
+      : [];
 
-  const tier2Map = new Map();
-  for (const v of variants) {
-    const t2 = getTier2Label(v);
-    if (t2 && !tier2Map.has(t2.toLowerCase())) tier2Map.set(t2.toLowerCase(), t2);
-  }
-  const secondTierValues = Array.from(tier2Map.values());
-  const hasTwoTiers =
-    secondTierValues.length > 0 || Boolean((product.variantTier2Name || '').trim());
-
-  const selectedTier1 = activeVariant ? getTier1Label(activeVariant) : '';
-  const selectedTier2 = activeVariant ? getTier2Label(activeVariant) : '';
   const maxStock = Math.max(0, activeVariant?.stock ?? 0);
   const minOrderQty = Math.max(1, product.minOrderQty || 1);
   const outOfStock = maxStock <= 0 || maxStock < minOrderQty;
@@ -415,15 +501,15 @@ function render() {
           </h2>
         </section>
 
-        ${firstTierVariants.length > 0 ? `
+        ${firstTierQuickList.length > 0 ? `
           <section class="pdp-block pdp-mobile-quick-variants">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
-              <span style="font-size:12px;font-weight:500;color:#334155">${firstTierVariants.length} Varian ${product.variantTier1Name ? `(${esc(product.variantTier1Name)})` : 'Tersedia'}</span>
+              <span style="font-size:12px;font-weight:500;color:#334155">${firstTierQuickList.length} Varian ${firstTier?.name ? `(${esc(firstTier.name)})` : 'Tersedia'}</span>
               <span style="font-size:11px;color:var(--muted-light)">Geser kiri/kanan</span>
             </div>
             <div class="variant-scroll">
-              ${firstTierVariants.map((t) => {
-                const isSelected = t.tierLabel.toLowerCase() === selectedTier1.toLowerCase();
+              ${firstTierQuickList.map((t) => {
+                const isSelected = t.tierLabel.toLowerCase() === (selectedValues[0] || '').toLowerCase();
                 return `
                   <button type="button" class="variant-pill-card ${isSelected ? 'selected' : ''}" data-quick-variant="${esc(t.firstVariant.id)}" ${t.totalStock <= 0 ? 'disabled' : ''}>
                     <div style="width:36px;height:36px;border-radius:4px;overflow:hidden;border:1px solid var(--hairline);flex-shrink:0">
@@ -439,7 +525,7 @@ function render() {
           </section>` : ''}
 
         <section class="pdp-block pdp-desktop-purchase">
-          ${renderVariantSelectorsHtml(product, variants, activeVariant, firstTierVariants, secondTierValues, hasTwoTiers, selectedTier1, selectedTier2)}
+          ${renderVariantSelectorsHtml(product, variants, activeVariant, tiers, selectedValues, isSingleMode)}
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;padding-top:4px">
             <button type="button" id="pdp-desktop-cart" class="btn btn-outline" style="padding:12px;font-size:13px" ${outOfStock ? 'disabled' : ''}>
               ${icon('cart', 16)}<span>Tambah Keranjang</span>
@@ -557,7 +643,7 @@ function render() {
           </div>
 
           <div class="sheet-body" style="display:flex;flex-direction:column;gap:16px">
-            ${renderVariantSelectorsHtml(product, variants, activeVariant, firstTierVariants, secondTierValues, hasTwoTiers, selectedTier1, selectedTier2)}
+            ${renderVariantSelectorsHtml(product, variants, activeVariant, tiers, selectedValues, isSingleMode)}
           </div>
 
           <div style="padding:12px;border-top:1px solid var(--hairline);background:#fff">
@@ -603,10 +689,10 @@ function render() {
       </div>` : ''}
   `;
 
-  bindEvents(images, variants, activeVariant, selectedTier1, selectedTier2, outOfStock);
+  bindEvents(images, variants, activeVariant, selectedValues, outOfStock);
 }
 
-function bindEvents(images, variants, activeVariant, selectedTier1, selectedTier2, outOfStock) {
+function bindEvents(images, variants, activeVariant, selectedValues, outOfStock) {
   const minOrderQty = Math.max(1, product.minOrderQty || 1);
 
   const prevImg = rootEl.querySelector('#pdp-prev-img');
@@ -656,39 +742,36 @@ function bindEvents(images, variants, activeVariant, selectedTier1, selectedTier
     };
   }
 
-  rootEl.querySelectorAll('[data-tier1]').forEach((btn) => {
+  rootEl.querySelectorAll('[data-tier-pick]').forEach((btn) => {
     btn.onclick = () => {
-      const t1Label = btn.getAttribute('data-tier1');
+      const tIdx = Number(btn.getAttribute('data-tier-pick'));
+      const pickedVal = String(btn.getAttribute('data-tier-val') || '').trim();
+      const pickedLow = pickedVal.toLowerCase();
+      const desired = [...selectedValues];
+      desired[tIdx] = pickedVal;
+
+      const matchesExact = (v, checkAllOther) => {
+        const vals = getVariantTierValues(v);
+        if ((vals[tIdx] || '').toLowerCase() !== pickedLow) return false;
+        const limitIdx = checkAllOther ? desired.length : tIdx;
+        for (let i = 0; i < limitIdx; i += 1) {
+          if (i === tIdx) continue;
+          const want = (desired[i] || '').toLowerCase();
+          if (want && (vals[i] || '').toLowerCase() !== want) return false;
+        }
+        return true;
+      };
+
       const chosen =
-        variants.find(
-          (v) =>
-            getTier1Label(v).toLowerCase() === t1Label.toLowerCase() &&
-            getTier2Label(v).toLowerCase() === selectedTier2.toLowerCase() &&
-            v.stock > 0,
-        ) ||
-        variants.find(
-          (v) => getTier1Label(v).toLowerCase() === t1Label.toLowerCase() && v.stock > 0,
-        ) ||
-        variants.find((v) => getTier1Label(v).toLowerCase() === t1Label.toLowerCase());
+        variants.find((v) => matchesExact(v, true) && v.stock > 0) ||
+        variants.find((v) => matchesExact(v, false) && v.stock > 0) ||
+        variants.find((v) => (getVariantTierValues(v)[tIdx] || '').toLowerCase() === pickedLow && v.stock > 0) ||
+        variants.find((v) => matchesExact(v, true)) ||
+        variants.find((v) => (getVariantTierValues(v)[tIdx] || '').toLowerCase() === pickedLow);
+
       if (chosen) {
         selectedVariantId = chosen.id;
         detailQty = clampQty(minOrderQty, product, chosen);
-        render();
-      }
-    };
-  });
-
-  rootEl.querySelectorAll('[data-tier2]').forEach((btn) => {
-    btn.onclick = () => {
-      const t2Label = btn.getAttribute('data-tier2');
-      const combo = variants.find(
-        (v) =>
-          getTier1Label(v).toLowerCase() === selectedTier1.toLowerCase() &&
-          getTier2Label(v).toLowerCase() === t2Label.toLowerCase(),
-      );
-      if (combo && combo.stock > 0) {
-        selectedVariantId = combo.id;
-        detailQty = clampQty(minOrderQty, product, combo);
         render();
       }
     };

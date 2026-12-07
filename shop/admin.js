@@ -1,12 +1,13 @@
 import {
   ADMIN_EMAIL,
-  CATEGORIES,
+  DEFAULT_CATEGORIES,
   DEFAULT_STORE_SETTINGS,
   STARTER_PRODUCTS,
   STUDIO_IMAGE_PRESETS,
   esc,
   formatIdr,
   getApiUrl,
+  getResolvedCategories,
   icon,
   normalizeImageUrl,
   renderBadgeHtml,
@@ -78,16 +79,27 @@ let showProductForm = false;
 let editingProduct = null;
 let pTitle = '';
 let pSlug = '';
-let pCategories = [CATEGORIES[1]];
+let pCategories = [DEFAULT_CATEGORIES[0]];
+let pfQuickCatName = '';
 let pDescription = '';
 let pNotesTop = '';
 let pNotesMiddle = '';
 let pNotesBase = '';
 let pImages = [STUDIO_IMAGE_PRESETS[0].url];
-let pTier1Name = 'Ukuran';
-let pTier2Name = '';
-let pTier1OptionsText = '10 ml, 30 ml';
-let pTier2OptionsText = '';
+let pHasVariants = true;
+let pVariantTiers = [];
+let pSingleVariant = {
+  id: 'v-single',
+  sku: 'PS-NEW-01',
+  price: 35000,
+  originalPrice: 0,
+  stock: 20,
+  weightGrams: 150,
+};
+let pBulkPrice = '';
+let pBulkOrigPrice = '';
+let pBulkStock = '';
+let pBulkWeight = '';
 let pMinOrderQty = '1';
 let pMaxOrderQty = '0';
 let pVariants = [];
@@ -123,6 +135,13 @@ let settingsForm = {
   locationLabel: DEFAULT_STORE_SETTINGS.locationLabel ?? 'Kartasura, Solo',
 };
 let sReviews = [...(DEFAULT_STORE_SETTINGS.reviews || [])];
+let sCategories = [...DEFAULT_CATEGORIES];
+
+// Category manager draft
+let newCatName = '';
+let editingCatOldName = null;
+let editingCatDraftName = '';
+let savingCategories = false;
 
 // Review form draft
 let editingReviewId = null;
@@ -143,6 +162,17 @@ function isAdminUser(user) {
     Boolean(user?.emailVerified) &&
     String(user?.email || '').toLowerCase() === ADMIN_EMAIL.toLowerCase()
   );
+}
+
+function getActiveCategories() {
+  return sCategories.length > 0 ? sCategories : [...DEFAULT_CATEGORIES];
+}
+
+function getProductModalCategories() {
+  const base = getActiveCategories();
+  const seen = new Set(base.map((c) => c.toLowerCase()));
+  const extra = pCategories.filter((c) => c && !seen.has(c.toLowerCase()));
+  return [...base, ...extra];
 }
 
 function hydrateSettingsFromDoc(data) {
@@ -169,6 +199,7 @@ function hydrateSettingsFromDoc(data) {
     locationLabel: storeSettings.locationLabel !== undefined ? storeSettings.locationLabel : 'Kartasura, Solo',
   };
   sReviews = Array.isArray(storeSettings.reviews) ? [...storeSettings.reviews] : [];
+  sCategories = getResolvedCategories(storeSettings);
 }
 
 function compressImageToDataUrl(file, maxDim = 500, quality = 0.72) {
@@ -357,26 +388,278 @@ function checkBackendHealth() {
     });
 }
 
+let _uidSeq = 1;
+function makeTierId() {
+  _uidSeq += 1;
+  return `tier-${Date.now().toString(36)}-${_uidSeq}`;
+}
+function makeOptId() {
+  _uidSeq += 1;
+  return `opt-${Date.now().toString(36)}-${_uidSeq}`;
+}
+
+function getVariantTierValues(v) {
+  if (Array.isArray(v?.tierValues) && v.tierValues.length > 0) {
+    return v.tierValues.map((x) => String(x || '').trim()).filter(Boolean);
+  }
+  const vals = [];
+  const t1 = String(v?.tier1Value || '').trim();
+  const t2 = String(v?.tier2Value || '').trim();
+  if (t1) vals.push(t1);
+  if (t2) vals.push(t2);
+  if (vals.length > 0) return vals;
+  const lbl = String(v?.label || '').trim();
+  if (!lbl || lbl.toLowerCase() === 'standar') return [];
+  return lbl
+    .split(/\s*\/\s*/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function createDefaultTiers() {
+  const o1 = makeOptId();
+  const o2 = makeOptId();
+  return {
+    tiers: [
+      {
+        id: makeTierId(),
+        name: 'Ukuran',
+        options: [
+          { id: o1, label: '10 ml', description: '' },
+          { id: o2, label: '30 ml', description: '' },
+        ],
+        draftLabel: '',
+        draftDescription: '',
+      },
+    ],
+    optionIds: [o1, o2],
+  };
+}
+
+function rebuildVariantsFromTiers() {
+  const activeTiers = pVariantTiers
+    .map((tier, idx) => ({
+      tierIndex: idx,
+      name: String(tier.name || `Variasi ${idx + 1}`).trim() || `Variasi ${idx + 1}`,
+      options: (tier.options || [])
+        .map((o) => ({
+          id: o.id || makeOptId(),
+          label: String(o.label || '').trim(),
+          description: String(o.description || '').trim(),
+        }))
+        .filter((o) => o.label !== ''),
+    }))
+    .filter((t) => t.options.length > 0);
+
+  if (activeTiers.length === 0) {
+    pVariants = [];
+    return;
+  }
+
+  let combos = [[]];
+  for (const tier of activeTiers) {
+    const nextCombos = [];
+    for (const prev of combos) {
+      for (const opt of tier.options) {
+        if (nextCombos.length >= 500) break;
+        nextCombos.push([...prev, opt]);
+      }
+      if (nextCombos.length >= 500) break;
+    }
+    combos = nextCombos;
+  }
+
+  const prevByOptIds = new Map();
+  const prevByLabelKey = new Map();
+  for (const oldVar of pVariants) {
+    if (Array.isArray(oldVar.tierOptionIds) && oldVar.tierOptionIds.length > 0) {
+      prevByOptIds.set(oldVar.tierOptionIds.join('|'), oldVar);
+    }
+    const vals = getVariantTierValues(oldVar);
+    if (vals.length > 0) {
+      prevByLabelKey.set(vals.map((s) => s.toLowerCase()).join('|'), oldVar);
+    }
+  }
+
+  const baseSku = (slugify(pSlug || pTitle || 'PS') || 'PS').toUpperCase().slice(0, 10);
+  const fallbackPrice = pVariants[0]?.price ?? pSingleVariant.price ?? 35000;
+  const fallbackWeight = pVariants[0]?.weightGrams ?? pSingleVariant.weightGrams ?? 150;
+
+  pVariants = combos.map((combo, idx) => {
+    const optIds = combo.map((o) => o.id);
+    const vals = combo.map((o) => o.label);
+    const optKey = optIds.join('|');
+    const lblKey = vals.map((s) => s.toLowerCase()).join('|');
+
+    let matched = prevByOptIds.get(optKey) || prevByLabelKey.get(lblKey);
+    if (!matched && optIds.length > 1) {
+      const prefixKey = optIds.slice(0, -1).join('|');
+      matched = pVariants.find(
+        (v) => Array.isArray(v.tierOptionIds) && v.tierOptionIds.join('|') === prefixKey,
+      );
+    }
+
+    const combinedLabel = vals.join(' / ');
+    const autoSku = `${baseSku}-${vals
+      .map((s) => slugify(s).toUpperCase().slice(0, 6))
+      .filter(Boolean)
+      .join('-')}`.slice(0, 40);
+
+    return {
+      id: matched && prevByOptIds.has(optKey) ? matched.id : `v-${idx + 1}-${optIds.join('_').slice(0, 24)}`,
+      label: combinedLabel.slice(0, 80),
+      tierValues: vals,
+      tierOptionIds: optIds,
+      tier1Value: vals[0] || '',
+      tier2Value: vals[1] || '',
+      sku: matched ? String(matched.sku || '') : autoSku,
+      price: matched ? Number(matched.price ?? 0) : fallbackPrice,
+      originalPrice: matched ? Number(matched.originalPrice ?? 0) : 0,
+      stock: matched ? Number(matched.stock ?? 0) : 20,
+      weightGrams: matched ? Number(matched.weightGrams ?? 150) : fallbackWeight,
+    };
+  });
+}
+
+function hydrateVariationStateFromProduct(product) {
+  const rawVariants = Array.isArray(product?.variants) ? product.variants : [];
+  const storedTiers = Array.isArray(product?.variantTiers) ? product.variantTiers : [];
+
+  const inferredHasVariants =
+    typeof product?.hasVariants === 'boolean'
+      ? product.hasVariants
+      : storedTiers.length > 0 ||
+        rawVariants.length > 1 ||
+        Boolean(product?.variantTier2Name) ||
+        (rawVariants.length === 1 &&
+          Boolean((rawVariants[0]?.tier1Value || '').trim()) &&
+          rawVariants[0].tier1Value.trim().toLowerCase() !== 'standar');
+
+  pHasVariants = inferredHasVariants;
+
+  const firstVar = rawVariants[0] || {
+    id: 'v-single',
+    sku: '',
+    price: 35000,
+    originalPrice: 0,
+    stock: 20,
+    weightGrams: 150,
+  };
+  pSingleVariant = {
+    id: firstVar.id || 'v-single',
+    sku: String(firstVar.sku || ''),
+    price: Number(firstVar.price ?? 35000),
+    originalPrice: Number(firstVar.originalPrice ?? product?.originalPrice ?? 0),
+    stock: Number(firstVar.stock ?? 20),
+    weightGrams: Number(firstVar.weightGrams ?? 150),
+  };
+
+  if (storedTiers.length > 0) {
+    pVariantTiers = storedTiers.map((t, tIdx) => ({
+      id: t.id || makeTierId(),
+      name: String(t.name || `Variasi ${tIdx + 1}`).trim() || `Variasi ${tIdx + 1}`,
+      options: (Array.isArray(t.options) ? t.options : []).map((o) => ({
+        id: o.id || makeOptId(),
+        label: String(o.label || '').trim(),
+        description: String(o.description || '').trim(),
+      })),
+      draftLabel: '',
+      draftDescription: '',
+    }));
+  } else if (rawVariants.length > 0 && inferredHasVariants) {
+    const maxCols = Math.max(1, ...rawVariants.map((v) => getVariantTierValues(v).length));
+    const tiers = [];
+    for (let col = 0; col < maxCols; col += 1) {
+      const seen = new Map();
+      for (const v of rawVariants) {
+        const vals = getVariantTierValues(v);
+        const val = (vals[col] || (col === 0 ? v.label || 'Standar' : '')).trim();
+        if (val && !seen.has(val.toLowerCase())) {
+          seen.set(val.toLowerCase(), {
+            id: makeOptId(),
+            label: val,
+            description: '',
+          });
+        }
+      }
+      const fallbackName =
+        col === 0
+          ? product?.variantTier1Name || 'Ukuran'
+          : col === 1
+            ? product?.variantTier2Name || 'Kualitas'
+            : `Variasi ${col + 1}`;
+      tiers.push({
+        id: makeTierId(),
+        name: fallbackName,
+        options: Array.from(seen.values()),
+        draftLabel: '',
+        draftDescription: '',
+      });
+    }
+    pVariantTiers = tiers;
+  } else {
+    pVariantTiers = createDefaultTiers().tiers;
+  }
+
+  pVariants = rawVariants.map((v, idx) => {
+    const vals = getVariantTierValues(v);
+    const optIds =
+      Array.isArray(v.tierOptionIds) && v.tierOptionIds.length === pVariantTiers.length
+        ? v.tierOptionIds
+        : pVariantTiers.map((tier, tIdx) => {
+            const val = (vals[tIdx] || '').toLowerCase();
+            const found = tier.options.find((o) => o.label.toLowerCase() === val);
+            return found ? found.id : makeOptId();
+          });
+    return {
+      ...v,
+      id: v.id || `v-${idx + 1}`,
+      label: vals.length > 0 ? vals.join(' / ') : v.label || 'Standar',
+      tierValues: vals,
+      tierOptionIds: optIds,
+      tier1Value: vals[0] || v.tier1Value || '',
+      tier2Value: vals[1] || v.tier2Value || '',
+      sku: String(v.sku || ''),
+      price: Number(v.price ?? 0),
+      originalPrice: Number(v.originalPrice ?? product?.originalPrice ?? 0),
+      stock: Number(v.stock ?? 0),
+      weightGrams: Number(v.weightGrams ?? 150),
+    };
+  });
+
+  if (pHasVariants && pVariants.length === 0) {
+    rebuildVariantsFromTiers();
+  }
+}
+
 function openAddProduct() {
   editingProduct = null;
   pTitle = '';
   pSlug = '';
-  pCategories = [CATEGORIES[1]];
+  pCategories = [getActiveCategories()[0]];
+  pfQuickCatName = '';
   pDescription = '';
   pNotesTop = '';
   pNotesMiddle = '';
   pNotesBase = '';
   pImages = [STUDIO_IMAGE_PRESETS[0].url];
-  pTier1Name = 'Ukuran';
-  pTier2Name = '';
-  pTier1OptionsText = '10 ml, 30 ml';
-  pTier2OptionsText = '';
-  pMinOrderQty = '1';
-  pMaxOrderQty = '0';
+  pHasVariants = true;
+  pSingleVariant = {
+    id: 'v-single',
+    sku: 'PS-NEW-01',
+    price: 35000,
+    originalPrice: 0,
+    stock: 20,
+    weightGrams: 150,
+  };
+  const def = createDefaultTiers();
+  pVariantTiers = def.tiers;
   pVariants = [
     {
       id: 'v-10',
       label: '10 ml',
+      tierValues: ['10 ml'],
+      tierOptionIds: [def.optionIds[0]],
       tier1Value: '10 ml',
       tier2Value: '',
       sku: 'PS-NEW-10',
@@ -388,6 +671,8 @@ function openAddProduct() {
     {
       id: 'v-30',
       label: '30 ml',
+      tierValues: ['30 ml'],
+      tierOptionIds: [def.optionIds[1]],
       tier1Value: '30 ml',
       tier2Value: '',
       sku: 'PS-NEW-30',
@@ -397,6 +682,12 @@ function openAddProduct() {
       weightGrams: 160,
     },
   ];
+  pBulkPrice = '';
+  pBulkOrigPrice = '';
+  pBulkStock = '';
+  pBulkWeight = '';
+  pMinOrderQty = '1';
+  pMaxOrderQty = '0';
   showProductForm = true;
   render();
 }
@@ -408,7 +699,8 @@ function openEditProduct(product) {
   pCategories =
     Array.isArray(product.categories) && product.categories.length > 0
       ? [...product.categories]
-      : [product.category || CATEGORIES[1]];
+      : [product.category || getActiveCategories()[0]];
+  pfQuickCatName = '';
   pDescription = product.description || '';
   pNotesTop = product.notesTop || '';
   pNotesMiddle = product.notesMiddle || '';
@@ -422,115 +714,14 @@ function openEditProduct(product) {
         : [STUDIO_IMAGE_PRESETS[0].url];
   pImages = rawGallery.map(normalizeImageUrl);
 
-  pTier1Name = product.variantTier1Name || 'Ukuran';
-  const rawVariants = Array.isArray(product.variants) ? product.variants : [];
-  const hasTier2 = rawVariants.some((v) => Boolean((v.tier2Value || '').trim()));
-  pTier2Name = product.variantTier2Name || (hasTier2 ? 'Kualitas' : '');
-
-  pVariants =
-    rawVariants.length > 0
-      ? rawVariants.map((v, idx) => ({
-          ...v,
-          tier1Value: (v.tier1Value || '').trim() || v.label || `Varian ${idx + 1}`,
-          tier2Value: (v.tier2Value || '').trim() || '',
-          sku: v.sku || '',
-          originalPrice: Number(v.originalPrice ?? product.originalPrice ?? 0),
-        }))
-      : [
-          {
-            id: 'v-1',
-            label: '30 ml',
-            tier1Value: '30 ml',
-            tier2Value: '',
-            sku: '',
-            price: 35000,
-            originalPrice: 0,
-            stock: 10,
-            weightGrams: 150,
-          },
-        ];
-
-  const t1List = Array.from(new Set(pVariants.map((v) => v.tier1Value || '').filter(Boolean)));
-  const t2List = Array.from(new Set(pVariants.map((v) => v.tier2Value || '').filter(Boolean)));
-  pTier1OptionsText = t1List.join(', ');
-  pTier2OptionsText = t2List.join(', ');
+  hydrateVariationStateFromProduct(product);
+  pBulkPrice = '';
+  pBulkOrigPrice = '';
+  pBulkStock = '';
+  pBulkWeight = '';
   pMinOrderQty = String(Math.max(1, product.minOrderQty || 1));
   pMaxOrderQty = String(Math.max(0, product.maxOrderQty || 0));
   showProductForm = true;
-  render();
-}
-
-function generateTieredVariants() {
-  const t1Options = pTier1OptionsText
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-  const t2Options = pTier2OptionsText
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-
-  if (t1Options.length === 0) {
-    showToast('Isi minimal satu opsi variasi tingkat 1.');
-    return;
-  }
-
-  const baseSku = (slugify(pSlug || pTitle || 'PS') || 'PS').toUpperCase().slice(0, 12);
-  const nextList = [];
-
-  for (const t1 of t1Options) {
-    if (t2Options.length > 0) {
-      for (const t2 of t2Options) {
-        if (nextList.length >= 30) break;
-        const matched = pVariants.find(
-          (v) =>
-            (v.tier1Value || '').toLowerCase() === t1.toLowerCase() &&
-            (v.tier2Value || '').toLowerCase() === t2.toLowerCase(),
-        );
-        const autoSku = `${baseSku}-${slugify(t1).toUpperCase().slice(0, 6)}-${slugify(t2).toUpperCase().slice(0, 4)}`;
-        nextList.push(
-          matched
-            ? { ...matched, tier1Value: t1, tier2Value: t2, label: `${t1} / ${t2}` }
-            : {
-                id: `v-${slugify(t1)}-${slugify(t2)}-${nextList.length + 1}`,
-                label: `${t1} / ${t2}`,
-                tier1Value: t1,
-                tier2Value: t2,
-                sku: autoSku.slice(0, 40),
-                price: pVariants[0]?.price || 35000,
-                originalPrice: 0,
-                stock: 20,
-                weightGrams: 150,
-              },
-        );
-      }
-    } else {
-      if (nextList.length >= 30) break;
-      const matched = pVariants.find(
-        (v) =>
-          (v.tier1Value || v.label || '').toLowerCase() === t1.toLowerCase() && !v.tier2Value,
-      );
-      const autoSku = `${baseSku}-${slugify(t1).toUpperCase().slice(0, 8)}`;
-      nextList.push(
-        matched
-          ? { ...matched, tier1Value: t1, tier2Value: '', label: t1 }
-          : {
-              id: `v-${slugify(t1)}-${nextList.length + 1}`,
-              label: t1,
-              tier1Value: t1,
-              tier2Value: '',
-              sku: autoSku.slice(0, 40),
-              price: pVariants[0]?.price || 35000,
-              originalPrice: 0,
-              stock: 20,
-              weightGrams: 150,
-            },
-      );
-    }
-  }
-
-  pVariants = nextList;
-  showToast(`${nextList.length} kombinasi varian diperbarui.`);
   render();
 }
 
@@ -611,12 +802,81 @@ async function saveProductForm(e) {
   e.preventDefault();
   const title = pTitle.trim().slice(0, 120);
   const cleanSlug = slugify(pSlug || title).slice(0, 140);
-  if (!title || !cleanSlug || pVariants.length === 0) {
-    showToast('Lengkapi nama produk dan minimal 1 varian.');
+  if (!title || !cleanSlug) {
+    showToast('Lengkapi nama produk terlebih dahulu.');
     return;
   }
 
-  const cleanCategories = (pCategories.length > 0 ? pCategories : [CATEGORIES[1]])
+  let cleanTiers = [];
+  let cleanVariants = [];
+  let tier1Name = '';
+  let tier2Name = '';
+
+  if (pHasVariants) {
+    cleanTiers = pVariantTiers
+      .map((t, tIdx) => ({
+        id: t.id || `tier-${tIdx + 1}`,
+        name: String(t.name || `Variasi ${tIdx + 1}`).trim().slice(0, 40) || `Variasi ${tIdx + 1}`,
+        options: (t.options || [])
+          .map((o) => ({
+            id: o.id || makeOptId(),
+            label: String(o.label || '').trim().slice(0, 40),
+            description: String(o.description || '').trim().slice(0, 120),
+          }))
+          .filter((o) => o.label !== ''),
+      }))
+      .filter((t) => t.options.length > 0)
+      .slice(0, 20);
+
+    if (cleanTiers.length === 0 || pVariants.length === 0) {
+      showToast('Tambahkan minimal 1 opsi variasi, atau pilih mode Produk Single.');
+      return;
+    }
+
+    tier1Name = cleanTiers[0]?.name || 'Ukuran';
+    tier2Name = cleanTiers[1]?.name || '';
+
+    cleanVariants = pVariants.slice(0, 500).map((v, idx) => {
+      const vals = getVariantTierValues(v);
+      const t1 = (vals[0] || v.tier1Value || v.label || `Varian ${idx + 1}`).trim().slice(0, 40);
+      const t2 = (vals[1] || v.tier2Value || '').trim().slice(0, 40);
+      const combinedLabel = vals.length > 0 ? vals.join(' / ') : t2 ? `${t1} / ${t2}` : t1;
+      return {
+        id: v.id || `v-${idx + 1}`,
+        label: combinedLabel.slice(0, 80),
+        tierValues: vals.length > 0 ? vals.map((s) => s.slice(0, 40)) : [t1],
+        tierOptionIds: Array.isArray(v.tierOptionIds) ? v.tierOptionIds : [],
+        tier1Value: t1,
+        tier2Value: t2,
+        sku: (v.sku || '').trim().slice(0, 40),
+        price: Math.max(0, Math.round(Number(v.price) || 0)),
+        originalPrice: Math.max(0, Math.round(Number(v.originalPrice) || 0)),
+        stock: Math.max(0, Math.round(Number(v.stock) || 0)),
+        weightGrams: Math.max(10, Math.round(Number(v.weightGrams) || 150)),
+      };
+    });
+  } else {
+    cleanTiers = [];
+    tier1Name = '';
+    tier2Name = '';
+    cleanVariants = [
+      {
+        id: pSingleVariant.id || 'v-single',
+        label: 'Standar',
+        tierValues: [],
+        tierOptionIds: [],
+        tier1Value: 'Standar',
+        tier2Value: '',
+        sku: (pSingleVariant.sku || '').trim().slice(0, 40),
+        price: Math.max(0, Math.round(Number(pSingleVariant.price) || 0)),
+        originalPrice: Math.max(0, Math.round(Number(pSingleVariant.originalPrice) || 0)),
+        stock: Math.max(0, Math.round(Number(pSingleVariant.stock) || 0)),
+        weightGrams: Math.max(10, Math.round(Number(pSingleVariant.weightGrams) || 150)),
+      },
+    ];
+  }
+
+  const cleanCategories = (pCategories.length > 0 ? pCategories : [getActiveCategories()[0]])
     .map((c) => c.trim().slice(0, 60))
     .filter(Boolean)
     .slice(0, 10);
@@ -625,26 +885,6 @@ async function saveProductForm(e) {
     .map((img) => img.trim().slice(0, 250000))
     .filter(Boolean)
     .slice(0, 6);
-
-  const tier1Name = pTier1Name.trim().slice(0, 40) || 'Ukuran';
-  const tier2Name = pTier2Name.trim().slice(0, 40);
-
-  const cleanVariants = pVariants.slice(0, 30).map((v, idx) => {
-    const t1 = (v.tier1Value || v.label || `Varian ${idx + 1}`).trim().slice(0, 40);
-    const t2 = (v.tier2Value || '').trim().slice(0, 40);
-    const combinedLabel = t2 ? `${t1} / ${t2}` : t1;
-    return {
-      id: v.id || `v-${idx + 1}`,
-      label: combinedLabel.slice(0, 60),
-      tier1Value: t1,
-      tier2Value: t2,
-      sku: (v.sku || '').trim().slice(0, 40),
-      price: Math.max(0, Math.round(Number(v.price) || 0)),
-      originalPrice: Math.max(0, Math.round(Number(v.originalPrice) || 0)),
-      stock: Math.max(0, Math.round(Number(v.stock) || 0)),
-      weightGrams: Math.max(10, Math.round(Number(v.weightGrams) || 150)),
-    };
-  });
 
   const minOrderQty = Math.min(1000, Math.max(1, Math.round(Number(pMinOrderQty) || 1)));
   const rawMaxQty = Math.min(10000, Math.max(0, Math.round(Number(pMaxOrderQty) || 0)));
@@ -672,6 +912,8 @@ async function saveProductForm(e) {
         notesBase: pNotesBase.trim().slice(0, 200),
         imageUrl: gallery[0],
         images: gallery,
+        hasVariants: Boolean(pHasVariants),
+        variantTiers: cleanTiers,
         variantTier1Name: tier1Name,
         variantTier2Name: tier2Name,
         minOrderQty,
@@ -713,6 +955,8 @@ function exportJson() {
       notesMiddle: p.notesMiddle,
       notesBase: p.notesBase,
       images: gallery,
+      hasVariants: typeof p.hasVariants === 'boolean' ? p.hasVariants : true,
+      variantTiers: Array.isArray(p.variantTiers) ? p.variantTiers : [],
       variantTier1Name: p.variantTier1Name || 'Ukuran',
       variantTier2Name: p.variantTier2Name || '',
       minOrderQty: Math.max(1, p.minOrderQty || 1),
@@ -721,6 +965,8 @@ function exportJson() {
       variants: (p.variants || []).map((v) => ({
         id: v.id,
         sku: v.sku || '',
+        tierValues: Array.isArray(v.tierValues) ? v.tierValues : undefined,
+        tierOptionIds: Array.isArray(v.tierOptionIds) ? v.tierOptionIds : undefined,
         tier1Value: v.tier1Value || v.label,
         tier2Value: v.tier2Value || '',
         label: v.label,
@@ -749,6 +995,8 @@ function exportCsv() {
     'notes_top',
     'notes_middle',
     'notes_base',
+    'has_variants',
+    'tier_names',
     'tier1_name',
     'tier2_name',
     'min_order_qty',
@@ -757,6 +1005,7 @@ function exportCsv() {
     'image_urls',
     'variant_id',
     'variant_sku',
+    'variant_tier_values',
     'variant_tier1',
     'variant_tier2',
     'variant_price',
@@ -771,7 +1020,12 @@ function exportCsv() {
     const gallery = (Array.isArray(p.images) && p.images.length > 0 ? p.images : [p.imageUrl])
       .filter((img) => img && !String(img).startsWith('data:'))
       .join('|');
+    const tierNames =
+      Array.isArray(p.variantTiers) && p.variantTiers.length > 0
+        ? p.variantTiers.map((t) => t.name).filter(Boolean).join('|')
+        : [p.variantTier1Name || 'Ukuran', p.variantTier2Name || ''].filter(Boolean).join('|');
     for (const v of p.variants || []) {
+      const vals = getVariantTierValues(v);
       lines.push(
         [
           p.id,
@@ -782,7 +1036,9 @@ function exportCsv() {
           p.notesTop,
           p.notesMiddle,
           p.notesBase,
-          p.variantTier1Name || 'Ukuran',
+          p.hasVariants === false ? 'false' : 'true',
+          tierNames,
+          vals.length > 0 ? p.variantTier1Name || 'Ukuran' : '',
           p.variantTier2Name || '',
           Math.max(1, p.minOrderQty || 1),
           Math.max(0, p.maxOrderQty || 0),
@@ -790,8 +1046,9 @@ function exportCsv() {
           gallery,
           v.id,
           v.sku || '',
-          v.tier1Value || v.label,
-          v.tier2Value || '',
+          vals.join('|'),
+          vals[0] || v.tier1Value || v.label,
+          vals[1] || v.tier2Value || '',
           v.price,
           Number(v.originalPrice ?? p.originalPrice ?? 0),
           v.stock,
@@ -839,11 +1096,11 @@ async function handleImportFile(file) {
             `produk-${idx + 1}`;
           const rawCats = Array.isArray(raw.categories)
             ? raw.categories.map((c) => String(c).trim()).filter(Boolean)
-            : String(raw.category || CATEGORIES[1])
+            : String(raw.category || getActiveCategories()[0])
                 .split('|')
                 .map((c) => c.trim())
                 .filter(Boolean);
-          const categories = (rawCats.length > 0 ? rawCats : [CATEGORIES[1]]).slice(0, 10);
+          const categories = (rawCats.length > 0 ? rawCats : [getActiveCategories()[0]]).slice(0, 10);
           const rawImgs = Array.isArray(raw.images)
             ? raw.images.map((i) => String(i).trim()).filter(Boolean)
             : raw.imageUrl
@@ -858,15 +1115,21 @@ async function handleImportFile(file) {
               ? rawVariants
               : [{ label: '30 ml', price: 35000, stock: 10, weightGrams: 150 }]
           )
-            .slice(0, 30)
+            .slice(0, 500)
             .map((rv, vIdx) => {
-              const t1 = String(rv.tier1Value || rv.label || `Varian ${vIdx + 1}`)
+              const vals = Array.isArray(rv.tierValues) && rv.tierValues.length > 0
+                ? rv.tierValues.map((s) => String(s || '').trim().slice(0, 40)).filter(Boolean)
+                : [];
+              const t1 = String(vals[0] || rv.tier1Value || rv.label || `Varian ${vIdx + 1}`)
                 .trim()
                 .slice(0, 40);
-              const t2 = String(rv.tier2Value || '').trim().slice(0, 40);
+              const t2 = String(vals[1] || rv.tier2Value || '').trim().slice(0, 40);
+              const resolvedVals = vals.length > 0 ? vals : t2 ? [t1, t2] : [t1];
               return {
                 id: String(rv.id || `v-${vIdx + 1}`),
-                label: t2 ? `${t1} / ${t2}` : t1,
+                label: resolvedVals.join(' / ').slice(0, 80),
+                tierValues: resolvedVals,
+                tierOptionIds: Array.isArray(rv.tierOptionIds) ? rv.tierOptionIds : [],
                 tier1Value: t1,
                 tier2Value: t2,
                 sku: String(rv.sku || '').trim().slice(0, 40),
@@ -893,6 +1156,8 @@ async function handleImportFile(file) {
             notesBase: String(raw.notesBase || '').slice(0, 200),
             imageUrl: gallery[0],
             images: gallery,
+            hasVariants: typeof raw.hasVariants === 'boolean' ? raw.hasVariants : true,
+            variantTiers: Array.isArray(raw.variantTiers) ? raw.variantTiers.slice(0, 20) : [],
             variantTier1Name: String(raw.variantTier1Name || 'Ukuran').slice(0, 40),
             variantTier2Name: String(raw.variantTier2Name || '').slice(0, 40),
             minOrderQty,
@@ -936,12 +1201,20 @@ async function handleImportFile(file) {
       if (!title) return;
       const cleanSlug = slugify(get('slug') || title).slice(0, 140) || `produk-${rIdx + 1}`;
       const docId = slugify(get('product_id') || cleanSlug).slice(0, 128) || cleanSlug;
-      const t1 = (get('variant_tier1') || get('variant_label') || '30 ml').slice(0, 40);
-      const t2 = get('variant_tier2').slice(0, 40);
+      const rawTierValues = get('variant_tier_values')
+        .split('|')
+        .map((s) => s.trim().slice(0, 40))
+        .filter(Boolean);
+      const t1 = (rawTierValues[0] || get('variant_tier1') || get('variant_label') || '30 ml').slice(0, 40);
+      const t2 = (rawTierValues[1] || get('variant_tier2') || '').slice(0, 40);
+      const resolvedVals = rawTierValues.length > 0 ? rawTierValues : t2 ? [t1, t2] : [t1];
+      const rawHasVar = get('has_variants').toLowerCase();
+      const hasVariants = rawHasVar === 'false' || rawHasVar === '0' ? false : true;
 
       const variant = {
         id: get('variant_id') || `v-${rIdx + 1}`,
-        label: t2 ? `${t1} / ${t2}` : t1,
+        label: resolvedVals.join(' / ').slice(0, 80),
+        tierValues: resolvedVals,
         tier1Value: t1,
         tier2Value: t2,
         sku: get('variant_sku').slice(0, 40),
@@ -953,7 +1226,7 @@ async function handleImportFile(file) {
 
       const existing = grouped.get(docId);
       if (existing) {
-        if (existing.variants.length < 30) {
+        if (existing.variants.length < 500) {
           existing.variants.push(variant);
         }
         const prices = existing.variants.map((v) => v.price);
@@ -967,7 +1240,7 @@ async function handleImportFile(file) {
         .split('|')
         .map((c) => c.trim())
         .filter(Boolean);
-      const categories = (rawCats.length > 0 ? rawCats : [CATEGORIES[1]]).slice(0, 10);
+      const categories = (rawCats.length > 0 ? rawCats : [getActiveCategories()[0]]).slice(0, 10);
       const rawImgs = get('image_urls')
         .split('|')
         .map((u) => u.trim())
@@ -978,6 +1251,10 @@ async function handleImportFile(file) {
       const minOrderQty = Math.min(1000, Math.max(1, Math.round(Number(get('min_order_qty')) || 1)));
       const rawMax = Math.min(10000, Math.max(0, Math.round(Number(get('max_order_qty')) || 0)));
       const maxOrderQty = rawMax > 0 && rawMax < minOrderQty ? minOrderQty : rawMax;
+      const tierNamesRaw = get('tier_names')
+        .split('|')
+        .map((s) => s.trim().slice(0, 40))
+        .filter(Boolean);
 
       grouped.set(docId, {
         id: docId,
@@ -991,8 +1268,11 @@ async function handleImportFile(file) {
         notesBase: get('notes_base').slice(0, 200),
         imageUrl: gallery[0],
         images: gallery,
-        variantTier1Name: (get('tier1_name') || 'Ukuran').slice(0, 40),
-        variantTier2Name: get('tier2_name').slice(0, 40),
+        hasVariants,
+        variantTiers: [],
+        variantTier1Name: (tierNamesRaw[0] || get('tier1_name') || 'Ukuran').slice(0, 40),
+        variantTier2Name: (tierNamesRaw[1] || get('tier2_name') || '').slice(0, 40),
+        _tierNamesCsv: tierNamesRaw,
         minOrderQty,
         maxOrderQty,
         variants: [variant],
@@ -1005,7 +1285,41 @@ async function handleImportFile(file) {
       });
     });
 
-    const parsed = Array.from(grouped.values());
+    const parsed = Array.from(grouped.values()).map((prod) => {
+      if (prod.hasVariants === false) {
+        delete prod._tierNamesCsv;
+        return prod;
+      }
+      const names = prod._tierNamesCsv || [];
+      const maxCols = Math.max(
+        names.length,
+        ...prod.variants.map((v) => (v.tierValues ? v.tierValues.length : 1)),
+      );
+      const tiers = [];
+      for (let idx = 0; idx < maxCols; idx += 1) {
+        const seen = new Set();
+        const opts = [];
+        for (const v of prod.variants) {
+          const val = String((v.tierValues && v.tierValues[idx]) || '').trim();
+          if (!val) continue;
+          const k = val.toLowerCase();
+          if (!seen.has(k)) {
+            seen.add(k);
+            opts.push({ id: makeOptId(idx, opts.length), label: val, description: '' });
+          }
+        }
+        if (opts.length > 0) {
+          tiers.push({
+            id: makeTierId(idx),
+            name: names[idx] || (idx === 0 ? prod.variantTier1Name : idx === 1 ? prod.variantTier2Name : `Variasi ${idx + 1}`) || `Variasi ${idx + 1}`,
+            options: opts,
+          });
+        }
+      }
+      prod.variantTiers = tiers;
+      delete prod._tierNamesCsv;
+      return prod;
+    });
     if (parsed.length === 0) {
       throw new Error('Tidak ada baris produk yang valid dalam file CSV.');
     }
@@ -1042,6 +1356,8 @@ async function confirmImportProducts() {
             notesBase: item.notesBase,
             imageUrl: item.imageUrl,
             images: item.images || [item.imageUrl],
+            hasVariants: typeof item.hasVariants === 'boolean' ? item.hasVariants : true,
+            variantTiers: Array.isArray(item.variantTiers) ? item.variantTiers : [],
             variantTier1Name: item.variantTier1Name || 'Ukuran',
             variantTier2Name: item.variantTier2Name || '',
             minOrderQty: Math.max(1, item.minOrderQty || 1),
@@ -1074,7 +1390,11 @@ async function confirmImportProducts() {
   }
 }
 
-async function syncStoreSettingsDoc(nextPromos = promos, nextReviews = sReviews) {
+async function syncStoreSettingsDoc(
+  nextPromos = promos,
+  nextReviews = sReviews,
+  nextCategories = sCategories,
+) {
   const cleanVouchers = nextPromos
     .filter((p) => p.active)
     .slice(0, 30)
@@ -1094,6 +1414,8 @@ async function syncStoreSettingsDoc(nextPromos = promos, nextReviews = sReviews)
     variantNote: (r.variantNote || '').trim().slice(0, 80),
     dateLabel: (r.dateLabel || '').trim().slice(0, 40) || 'Hari ini',
   }));
+
+  const cleanCats = getResolvedCategories({ categories: nextCategories });
 
   await setDoc(doc(db, 'storeSettings', 'main'), {
     storeName:
@@ -1128,10 +1450,177 @@ async function syncStoreSettingsDoc(nextPromos = promos, nextReviews = sReviews)
     storeRating: Math.min(5, Math.max(0, Number(Number(settingsForm.storeRating || 5).toFixed(1)))),
     shippingEstimate: settingsForm.shippingEstimate.trim().slice(0, 30),
     locationLabel: settingsForm.locationLabel.trim().slice(0, 40),
+    categories: cleanCats,
     reviews: cleanReviews,
     publicVouchers: cleanVouchers,
     updatedAt: serverTimestamp(),
   });
+}
+
+async function applyCategoryUpdateToProducts(transformCatsFn) {
+  const toUpdate = [];
+  for (const prod of products) {
+    const oldCats =
+      Array.isArray(prod.categories) && prod.categories.length > 0
+        ? prod.categories
+        : [prod.category || getActiveCategories()[0]];
+    const nextCats = transformCatsFn(oldCats);
+    const changed =
+      nextCats.length !== oldCats.length ||
+      nextCats.some((c, idx) => c !== oldCats[idx]) ||
+      nextCats[0] !== prod.category;
+    if (changed && nextCats.length > 0) {
+      toUpdate.push({ id: prod.id, nextCats: nextCats.slice(0, 10) });
+    }
+  }
+  for (let i = 0; i < toUpdate.length; i += 250) {
+    const chunk = toUpdate.slice(i, i + 250);
+    const batch = writeBatch(db);
+    for (const item of chunk) {
+      batch.update(doc(db, 'products', item.id), {
+        category: item.nextCats[0],
+        categories: item.nextCats,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    await batch.commit();
+  }
+  return toUpdate.length;
+}
+
+async function handleAddCategory(rawName) {
+  const name = String(rawName || '').trim().slice(0, 60);
+  if (!name) {
+    showToast('Masukkan nama kategori terlebih dahulu.');
+    return false;
+  }
+  if (name.toLowerCase() === 'semua') {
+    showToast('Nama "Semua" dicadangkan untuk filter semua produk.');
+    return false;
+  }
+  const current = getActiveCategories();
+  if (current.some((c) => c.toLowerCase() === name.toLowerCase())) {
+    showToast(`Kategori "${name}" sudah ada.`);
+    return false;
+  }
+  if (current.length >= 50) {
+    showToast('Maksimal 50 kategori.');
+    return false;
+  }
+  const next = [...current, name];
+  sCategories = next;
+  savingCategories = true;
+  render();
+  try {
+    await syncStoreSettingsDoc(promos, sReviews, next);
+    showToast(`Kategori "${name}" ditambahkan.`);
+    return true;
+  } catch (err) {
+    sCategories = current;
+    showToast('Gagal menyimpan kategori.');
+    handleFirestoreError(err, OperationType.WRITE, 'storeSettings/main');
+    return false;
+  } finally {
+    savingCategories = false;
+    render();
+  }
+}
+
+async function handleRenameCategory(oldName, rawNewName) {
+  const newName = String(rawNewName || '').trim().slice(0, 60);
+  if (!newName) {
+    showToast('Nama kategori tidak boleh kosong.');
+    return;
+  }
+  if (newName.toLowerCase() === 'semua') {
+    showToast('Nama "Semua" dicadangkan untuk filter semua produk.');
+    return;
+  }
+  const current = getActiveCategories();
+  if (
+    newName.toLowerCase() !== oldName.toLowerCase() &&
+    current.some((c) => c.toLowerCase() === newName.toLowerCase())
+  ) {
+    showToast(`Kategori "${newName}" sudah ada.`);
+    return;
+  }
+  if (newName === oldName) {
+    editingCatOldName = null;
+    editingCatDraftName = '';
+    render();
+    return;
+  }
+  const next = current.map((c) => (c === oldName ? newName : c));
+  sCategories = next;
+  savingCategories = true;
+  render();
+  try {
+    await syncStoreSettingsDoc(promos, sReviews, next);
+    const updatedCount = await applyCategoryUpdateToProducts((oldCats) => {
+      const seen = new Set();
+      const out = [];
+      for (const c of oldCats) {
+        const mapped = c === oldName ? newName : c;
+        if (mapped && !seen.has(mapped.toLowerCase())) {
+          seen.add(mapped.toLowerCase());
+          out.push(mapped);
+        }
+      }
+      return out.length > 0 ? out : [next[0]];
+    });
+    if (pCategories.includes(oldName)) {
+      pCategories = pCategories.map((c) => (c === oldName ? newName : c));
+    }
+    editingCatOldName = null;
+    editingCatDraftName = '';
+    showToast(
+      updatedCount > 0
+        ? `Kategori diubah ke "${newName}" & ${updatedCount} produk diperbarui.`
+        : `Kategori diubah menjadi "${newName}".`,
+    );
+  } catch (err) {
+    sCategories = current;
+    showToast('Gagal mengubah kategori.');
+    handleFirestoreError(err, OperationType.WRITE, 'storeSettings/main');
+  } finally {
+    savingCategories = false;
+    render();
+  }
+}
+
+async function handleDeleteCategory(catName) {
+  const current = getActiveCategories();
+  if (current.length <= 1) {
+    showToast('Minimal harus ada 1 kategori produk.');
+    return;
+  }
+  const next = current.filter((c) => c !== catName);
+  sCategories = next;
+  savingCategories = true;
+  render();
+  try {
+    await syncStoreSettingsDoc(promos, sReviews, next);
+    await applyCategoryUpdateToProducts((oldCats) => {
+      const filtered = oldCats.filter((c) => c !== catName);
+      return filtered.length > 0 ? filtered : [next[0]];
+    });
+    if (pCategories.includes(catName)) {
+      const filteredForm = pCategories.filter((c) => c !== catName);
+      pCategories = filteredForm.length > 0 ? filteredForm : [next[0]];
+    }
+    if (editingCatOldName === catName) {
+      editingCatOldName = null;
+      editingCatDraftName = '';
+    }
+    showToast(`Kategori "${catName}" dihapus.`);
+  } catch (err) {
+    sCategories = current;
+    showToast('Gagal menghapus kategori.');
+    handleFirestoreError(err, OperationType.WRITE, 'storeSettings/main');
+  } finally {
+    savingCategories = false;
+    render();
+  }
 }
 
 function getOrderDraft(order) {
@@ -1342,6 +1831,7 @@ function renderProductsTabHtml() {
           <button type="button" id="btn-export-csv" class="btn btn-outline">${icon('download', 14)}<span>Export CSV</span></button>
           <button type="button" id="btn-open-import" class="btn btn-outline">${icon('upload', 14)}<span>Import Produk</span></button>
           <button type="button" id="btn-seed-starter" class="btn btn-outline">${icon('upload', 14)}<span>Reset Katalog Awal</span></button>
+          <button type="button" id="btn-manage-cats" class="btn btn-outline">${icon('layers', 14)}<span>Kelola Kategori (${getActiveCategories().length})</span></button>
           <button type="button" id="btn-add-product" class="btn btn-dark">${icon('plus', 14)}<span>Tambah Produk</span></button>
         </div>
       </div>
@@ -1393,7 +1883,7 @@ function renderProductsTabHtml() {
                               <div>
                                 <div style="font-weight:600;color:var(--ink)">${esc(product.title)}</div>
                                 <div style="font-size:11px;color:var(--muted)">
-                                  ${(product.variants || []).length} varian ·
+                                  ${product.hasVariants === false ? 'Produk Single' : `${(product.variants || []).length} varian`} ·
                                   ${imgCount > 1 ? `${imgCount} foto · ` : ''}
                                   Terjual <span class="tabular-nums">${Number(product.soldCount || 0)}</span>
                                 </div>
@@ -1749,6 +2239,72 @@ function renderSettingsTabHtml() {
           </div>
         </div>
 
+        <div id="cat-manage-card" class="card-box" style="display:flex;flex-direction:column;gap:14px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+            <div>
+              <h2 style="margin:0;font-size:16px;font-weight:600">Kelola Kategori Produk</h2>
+              <p style="margin:2px 0 0;font-size:12px;color:var(--muted)">Tampil di modal filter Kategori toko dan pilihan kategori produk.</p>
+            </div>
+            <span class="tabular-nums" style="font-size:12px;font-weight:500;color:var(--muted)">${getActiveCategories().length} kategori</span>
+          </div>
+
+          <form id="cat-create-form" style="display:flex;gap:8px;align-items:center">
+            <input
+              type="text"
+              id="cat-new-input"
+              maxlength="60"
+              class="input"
+              style="flex:1"
+              value="${esc(newCatName)}"
+              placeholder="Nama kategori baru (mis. Unisex, Woody, Gift Set)"
+              ${savingCategories ? 'disabled' : ''}
+            />
+            <button type="submit" class="btn btn-dark" style="padding:9px 14px;flex-shrink:0" ${savingCategories ? 'disabled' : ''}>
+              ${icon('plus', 14)}<span>Tambah</span>
+            </button>
+          </form>
+
+          <div style="border-top:1px solid var(--hairline)">
+            ${getActiveCategories()
+              .map((cat) => {
+                const isEditing = editingCatOldName === cat;
+                const usedCount = products.filter((p) => {
+                  const list = Array.isArray(p.categories) && p.categories.length > 0 ? p.categories : [p.category];
+                  return list.includes(cat);
+                }).length;
+                if (isEditing) {
+                  return `
+                    <form data-cat-edit-form="${esc(cat)}" style="padding:10px 0;border-bottom:1px solid var(--hairline);display:flex;align-items:center;gap:8px">
+                      <input
+                        type="text"
+                        id="cat-edit-input"
+                        maxlength="60"
+                        required
+                        class="input"
+                        style="flex:1;padding:6px 10px;font-size:13px"
+                        value="${esc(editingCatDraftName)}"
+                        ${savingCategories ? 'disabled' : ''}
+                      />
+                      <button type="submit" class="btn btn-dark" style="padding:6px 12px" ${savingCategories ? 'disabled' : ''}>Simpan</button>
+                      <button type="button" id="cat-edit-cancel" class="btn btn-outline" style="padding:6px 10px" ${savingCategories ? 'disabled' : ''}>Batal</button>
+                    </form>`;
+                }
+                return `
+                  <div style="padding:10px 0;border-bottom:1px solid var(--hairline);display:flex;align-items:center;justify-content:space-between;gap:10px">
+                    <div style="min-width:0">
+                      <p style="margin:0;font-size:13px;font-weight:600;color:var(--ink)">${esc(cat)}</p>
+                      <p class="tabular-nums" style="margin:2px 0 0;font-size:11px;color:var(--muted)">${usedCount} produk memakai kategori ini</p>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
+                      <button type="button" data-cat-edit="${esc(cat)}" class="btn btn-outline" style="padding:5px 10px" ${savingCategories ? 'disabled' : ''}>${icon('edit', 12)}<span>Edit</span></button>
+                      <button type="button" data-cat-del="${esc(cat)}" class="btn btn-danger-outline" style="padding:5px 10px" ${savingCategories || getActiveCategories().length <= 1 ? 'disabled' : ''}>${icon('trash', 12)}<span>Hapus</span></button>
+                    </div>
+                  </div>`;
+              })
+              .join('')}
+          </div>
+        </div>
+
         <div class="card-box" style="display:flex;flex-direction:column;gap:14px">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
             <div>
@@ -1827,13 +2383,220 @@ function renderSettingsTabHtml() {
     </div>`;
 }
 
+function renderTierOptionItemHtml(tIdx, opt, oIdx, totalOpts, isDraft) {
+  return `
+    <div class="var-opt-item" ${isDraft ? `data-opt-draft="${tIdx}"` : `data-opt-row="${tIdx}:${oIdx}"`}>
+      <div class="var-opt-inputs">
+        <input
+          type="text"
+          maxlength="40"
+          class="var-opt-in-label"
+          ${isDraft ? `data-draft-label="${tIdx}"` : `data-opt-label="${tIdx}:${oIdx}"`}
+          value="${esc(opt.label)}"
+          placeholder="Masukkan"
+        />
+        <input
+          type="text"
+          maxlength="120"
+          class="var-opt-in-desc"
+          ${isDraft ? `data-draft-desc="${tIdx}"` : `data-opt-desc="${tIdx}:${oIdx}"`}
+          value="${esc(opt.description)}"
+          placeholder="Tulis penjelasan"
+        />
+      </div>
+      <div class="var-opt-actions" ${isDraft ? 'style="visibility:hidden"' : ''}>
+        <button
+          type="button"
+          class="var-opt-btn"
+          data-opt-move="${tIdx}:${oIdx}"
+          title="Geser urutan opsi"
+          aria-label="Geser urutan opsi"
+          ${totalOpts <= 1 ? 'disabled' : ''}
+        >${icon('move', 13)}</button>
+        <button
+          type="button"
+          class="var-opt-btn"
+          data-opt-del="${tIdx}:${oIdx}"
+          title="Hapus opsi"
+          aria-label="Hapus opsi"
+        >${icon('trash', 13)}</button>
+      </div>
+    </div>`;
+}
+
+function renderTiersBuilderHtml() {
+  return `
+    <div id="pf-tiers-list" style="display:flex;flex-direction:column;gap:12px">
+      ${pVariantTiers
+        .map((tier, tIdx) => {
+          const opts = tier.options || [];
+          return `
+            <div class="var-tier-card" data-tier-card="${tIdx}">
+              <div class="var-tier-head">
+                <span style="font-size:12px;font-weight:600;color:#334155">Variasi ${tIdx + 1}</span>
+                ${
+                  pVariantTiers.length > 1
+                    ? `<button type="button" data-tier-del="${tIdx}" class="var-opt-btn" title="Hapus tingkat variasi" aria-label="Hapus tingkat variasi">${icon('x', 15)}</button>`
+                    : '<span></span>'
+                }
+              </div>
+
+              <div style="max-width:340px">
+                <input
+                  type="text"
+                  maxlength="40"
+                  data-tier-name="${tIdx}"
+                  class="input"
+                  style="font-size:12px"
+                  value="${esc(tier.name)}"
+                  placeholder="Nama variasi (mis. Ukuran, Ketahanan, Botol)"
+                />
+              </div>
+
+              <div>
+                <span class="label" style="font-size:11px;margin-bottom:6px">Opsi</span>
+                <div class="var-opt-grid" data-tier-opt-grid="${tIdx}">
+                  ${opts.map((opt, oIdx) => renderTierOptionItemHtml(tIdx, opt, oIdx, opts.length, false)).join('')}
+                  ${renderTierOptionItemHtml(
+                    tIdx,
+                    { label: tier.draftLabel || '', description: tier.draftDescription || '' },
+                    opts.length,
+                    opts.length,
+                    true,
+                  )}
+                </div>
+              </div>
+            </div>`;
+        })
+        .join('')}
+
+      <div>
+        <button type="button" id="pf-add-tier" class="btn btn-outline" style="border-style:dashed;width:100%;padding:9px 14px">
+          ${icon('plus', 14)}<span>Tambah Variasi</span>
+        </button>
+      </div>
+    </div>`;
+}
+
+function renderVariantMatrixHtml() {
+  const activeTiers = pVariantTiers
+    .map((t, idx) => ({
+      name: String(t.name || `Variasi ${idx + 1}`).trim() || `Variasi ${idx + 1}`,
+      hasOpts: (t.options || []).some((o) => String(o.label || '').trim() !== ''),
+    }))
+    .filter((t) => t.hasOpts);
+  const emptyTierNames = pVariantTiers
+    .map((t, idx) => ({
+      name: String(t.name || `Variasi ${idx + 1}`).trim() || `Variasi ${idx + 1}`,
+      hasOpts: (t.options || []).some((o) => String(o.label || '').trim() !== ''),
+    }))
+    .filter((t) => !t.hasOpts)
+    .map((t) => t.name);
+
+  if (pVariants.length === 0) {
+    return `<div class="card-box" style="text-align:center;color:var(--muted);font-size:12px;padding:24px">Ketik minimal 1 opsi pada <strong>Variasi 1</strong> (di kolom <em>Masukkan</em>) agar baris varian otomatis muncul di sini.</div>`;
+  }
+
+  return `
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px">
+        <span style="font-size:12px;font-weight:600">Daftar Kombinasi Varian (<span class="tabular-nums">${pVariants.length}</span> baris otomatis)</span>
+        ${
+          emptyTierNames.length > 0
+            ? `<span style="font-size:11px;color:#b45309">Isi opsi di ${esc(emptyTierNames.join(', '))} untuk menambahkan kombinasinya.</span>`
+            : ''
+        }
+      </div>
+
+      <div class="var-bulk-bar">
+        <span style="font-size:11px;font-weight:600;color:#475569">Atur Massal:</span>
+        <input type="number" min="0" id="pf-bulk-price" class="input tabular-nums" value="${esc(pBulkPrice)}" placeholder="Harga Jual" />
+        <input type="number" min="0" id="pf-bulk-orig" class="input tabular-nums" value="${esc(pBulkOrigPrice)}" placeholder="Harga Coret" />
+        <input type="number" min="0" id="pf-bulk-stock" class="input tabular-nums" value="${esc(pBulkStock)}" placeholder="Stok" />
+        <input type="number" min="10" id="pf-bulk-weight" class="input tabular-nums" value="${esc(pBulkWeight)}" placeholder="Gram" />
+        <button type="button" id="pf-bulk-apply" class="btn btn-dark" style="padding:6px 12px">Terapkan ke Semua</button>
+      </div>
+
+      <div class="var-table-wrap">
+        <table class="var-matrix-table">
+          <thead>
+            <tr>
+              ${activeTiers.map((t, i) => `<th class="tier-col-head" data-tier-head-idx="${i}">${esc(t.name)}</th>`).join('')}
+              <th>Kode SKU</th>
+              <th>Harga Jual (Rp)</th>
+              <th>Harga Coret (Rp)</th>
+              <th>Stok</th>
+              <th>Gram</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${pVariants
+              .map((v, idx) => {
+                const vals = getVariantTierValues(v);
+                return `
+                  <tr>
+                    ${activeTiers
+                      .map(
+                        (_, cIdx) =>
+                          `<td style="font-weight:500;color:var(--ink);white-space:nowrap">${esc(vals[cIdx] || '-')}</td>`,
+                      )
+                      .join('')}
+                    <td><input type="text" maxlength="40" data-var-idx="${idx}" data-var-field="sku" class="input" style="text-transform:uppercase;min-width:110px" value="${esc(v.sku || '')}" placeholder="PS-SKU-01" /></td>
+                    <td><input type="number" min="0" data-var-idx="${idx}" data-var-field="price" class="input tabular-nums" value="${Number(v.price || 0)}" /></td>
+                    <td><input type="number" min="0" data-var-idx="${idx}" data-var-field="originalPrice" class="input tabular-nums" value="${Number(v.originalPrice || 0)}" /></td>
+                    <td><input type="number" min="0" data-var-idx="${idx}" data-var-field="stock" class="input tabular-nums" style="min-width:68px" value="${Number(v.stock || 0)}" /></td>
+                    <td><input type="number" min="10" data-var-idx="${idx}" data-var-field="weightGrams" class="input tabular-nums" style="min-width:68px" value="${Number(v.weightGrams || 150)}" /></td>
+                  </tr>`;
+              })
+              .join('')}
+          </tbody>
+        </table>
+      </div>
+    </div>`;
+}
+
+function renderVariationSectionHtml() {
+  if (!pHasVariants) {
+    return `
+      <div class="var-single-grid">
+        <div>
+          <label class="label" style="font-size:11px">Kode SKU</label>
+          <input type="text" maxlength="40" id="pf-single-sku" class="input" style="text-transform:uppercase;font-size:12px" value="${esc(pSingleVariant.sku)}" placeholder="PS-SINGLE-01" />
+        </div>
+        <div>
+          <label class="label" style="font-size:11px">Harga Jual (Rp)</label>
+          <input type="number" min="0" id="pf-single-price" class="input tabular-nums" style="font-size:12px" value="${Number(pSingleVariant.price || 0)}" />
+        </div>
+        <div>
+          <label class="label" style="font-size:11px">Harga Coret (Rp)</label>
+          <input type="number" min="0" id="pf-single-orig" class="input tabular-nums" style="font-size:12px" value="${Number(pSingleVariant.originalPrice || 0)}" />
+        </div>
+        <div>
+          <label class="label" style="font-size:11px">Stok</label>
+          <input type="number" min="0" id="pf-single-stock" class="input tabular-nums" style="font-size:12px" value="${Number(pSingleVariant.stock || 0)}" />
+        </div>
+        <div>
+          <label class="label" style="font-size:11px">Gram</label>
+          <input type="number" min="10" id="pf-single-weight" class="input tabular-nums" style="font-size:12px" value="${Number(pSingleVariant.weightGrams || 150)}" />
+        </div>
+      </div>`;
+  }
+
+  return `
+    <div style="display:flex;flex-direction:column;gap:14px">
+      ${renderTiersBuilderHtml()}
+      <div id="pf-variants-list">
+        ${renderVariantMatrixHtml()}
+      </div>
+    </div>`;
+}
+
 function renderProductFormModalHtml() {
   if (!showProductForm) return '';
-  const showTier2Col = pTier2Name.trim() !== '' || pVariants.some((v) => Boolean(v.tier2Value));
 
   return `
     <div id="prod-modal-overlay" class="overlay center">
-      <form id="prod-form" class="sheet wide" style="max-width:780px">
+      <form id="prod-form" class="sheet wide" style="max-width:840px">
         <div class="sheet-header">
           <h2>${editingProduct ? 'Edit Produk' : 'Tambah Produk Baru'}</h2>
           <button type="button" id="prod-modal-close" class="btn-icon" aria-label="Tutup">${icon('x', 18)}</button>
@@ -1848,12 +2611,16 @@ function renderProductFormModalHtml() {
           <div>
             <label class="label">Kategori Produk (bisa pilih lebih dari satu)</label>
             <div style="display:flex;flex-wrap:wrap;gap:8px">
-              ${CATEGORIES.filter((c) => c !== 'Semua')
+              ${getProductModalCategories()
                 .map((cat) => {
                   const selected = pCategories.includes(cat);
                   return `<button type="button" data-pf-cat="${esc(cat)}" class="btn ${selected ? 'btn-dark' : 'btn-outline'}" style="padding:6px 12px">${selected ? `✓ ${esc(cat)}` : esc(cat)}</button>`;
                 })
                 .join('')}
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;margin-top:8px;max-width:340px">
+              <input type="text" id="pf-quick-cat-input" maxlength="60" class="input" style="padding:6px 10px;font-size:12px" value="${esc(pfQuickCatName)}" placeholder="Tambah kategori baru..." />
+              <button type="button" id="pf-quick-cat-add" class="btn btn-outline" style="padding:6px 10px;font-size:12px;flex-shrink:0" ${savingCategories ? 'disabled' : ''}>${icon('plus', 12)}<span>Tambah</span></button>
             </div>
           </div>
 
@@ -1930,74 +2697,23 @@ function renderProductFormModalHtml() {
           </div>
 
           <div style="padding-top:12px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:12px">
-            <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px">
               <div style="display:flex;align-items:center;gap:6px">
                 ${icon('layers', 15)}
-                <span style="font-size:12px;font-weight:600">Variasi Bertingkat, Kode SKU &amp; Harga Coret per Varian</span>
+                <span style="font-size:13px;font-weight:600">Variasi Produk</span>
               </div>
-              <button type="button" id="pf-add-variant" class="btn btn-outline" style="padding:5px 10px" ${pVariants.length >= 30 ? 'disabled' : ''}>+ Tambah Baris Varian</button>
-            </div>
-
-            <div class="grid-2" style="background:var(--bg-soft);border:1px solid var(--border);border-radius:10px;padding:12px;gap:12px">
-              <div>
-                <label class="label" style="font-size:11px">Nama Variasi Tingkat 1 (mis. Ukuran / Paket)</label>
-                <input type="text" id="pf-t1-name" maxlength="40" class="input" style="font-size:12px;margin-bottom:8px" value="${esc(pTier1Name)}" placeholder="Ukuran" />
-                <input type="text" id="pf-t1-opts" class="input" style="font-size:12px" value="${esc(pTier1OptionsText)}" placeholder="Opsi dipisah koma: 10 ml, 30 ml, 50 ml" />
-              </div>
-              <div>
-                <label class="label" style="font-size:11px">Nama Variasi Tingkat 2 (Opsional, mis. Kualitas)</label>
-                <input type="text" id="pf-t2-name" maxlength="40" class="input" style="font-size:12px;margin-bottom:8px" value="${esc(pTier2Name)}" placeholder="Kosongkan jika hanya 1 tingkat" />
-                <div style="display:flex;gap:8px">
-                  <input type="text" id="pf-t2-opts" class="input" style="font-size:12px" value="${esc(pTier2OptionsText)}" placeholder="Opsi tingkat 2: Original, Premium" />
-                  <button type="button" id="pf-gen-variants" class="btn btn-dark" style="padding:6px 12px">Terapkan</button>
-                </div>
+              <div class="var-mode-row">
+                <button type="button" data-var-mode="single" class="var-mode-btn ${!pHasVariants ? 'active' : ''}">
+                  <span class="var-mode-dot"></span><span>Produk Single (Tanpa Varian)</span>
+                </button>
+                <button type="button" data-var-mode="tiered" class="var-mode-btn ${pHasVariants ? 'active' : ''}">
+                  <span class="var-mode-dot"></span><span>Memiliki Varian (Bertingkat)</span>
+                </button>
               </div>
             </div>
 
-            <div style="display:flex;flex-direction:column;gap:8px">
-              ${pVariants
-                .map(
-                  (v, idx) => `
-                <div class="variant-row-card ${showTier2Col ? '' : 'single-tier'}">
-                  <div>
-                    <label class="label tier1-col-label" style="font-size:10px">${esc(pTier1Name.trim() || 'Tingkat 1')}</label>
-                    <input type="text" required data-var-idx="${idx}" data-var-field="tier1Value" class="input" style="font-size:12px;padding:6px 8px" value="${esc(v.tier1Value ?? v.label)}" placeholder="30 ml" />
-                  </div>
-                  ${
-                    showTier2Col
-                      ? `
-                    <div>
-                      <label class="label tier2-col-label" style="font-size:10px">${esc(pTier2Name.trim() || 'Tingkat 2')}</label>
-                      <input type="text" data-var-idx="${idx}" data-var-field="tier2Value" class="input" style="font-size:12px;padding:6px 8px" value="${esc(v.tier2Value || '')}" placeholder="Premium" />
-                    </div>`
-                      : ''
-                  }
-                  <div>
-                    <label class="label" style="font-size:10px">Kode SKU</label>
-                    <input type="text" maxlength="40" data-var-idx="${idx}" data-var-field="sku" class="input" style="font-size:12px;padding:6px 8px;text-transform:uppercase" value="${esc(v.sku || '')}" placeholder="PS-SKU-01" />
-                  </div>
-                  <div>
-                    <label class="label" style="font-size:10px">Harga Jual (Rp)</label>
-                    <input type="number" min="0" data-var-idx="${idx}" data-var-field="price" class="input tabular-nums" style="font-size:12px;padding:6px 8px" value="${Number(v.price || 0)}" />
-                  </div>
-                  <div>
-                    <label class="label" style="font-size:10px">Harga Coret (Rp)</label>
-                    <input type="number" min="0" data-var-idx="${idx}" data-var-field="originalPrice" class="input tabular-nums" style="font-size:12px;padding:6px 8px" value="${Number(v.originalPrice || 0)}" />
-                  </div>
-                  <div>
-                    <label class="label" style="font-size:10px">Stok</label>
-                    <input type="number" min="0" data-var-idx="${idx}" data-var-field="stock" class="input tabular-nums" style="font-size:12px;padding:6px 8px" value="${Number(v.stock || 0)}" />
-                  </div>
-                  <div style="display:flex;align-items:end;gap:4px">
-                    <div style="flex:1;min-width:0">
-                      <label class="label" style="font-size:10px">Gram</label>
-                      <input type="number" min="10" data-var-idx="${idx}" data-var-field="weightGrams" class="input tabular-nums" style="font-size:12px;padding:6px 8px" value="${Number(v.weightGrams || 150)}" />
-                    </div>
-                    <button type="button" data-del-var="${idx}" class="btn-icon" aria-label="Hapus varian" ${pVariants.length <= 1 ? 'disabled' : ''}>${icon('trash', 15)}</button>
-                  </div>
-                </div>`,
-                )
-                .join('')}
+            <div id="pf-variation-area">
+              ${renderVariationSectionHtml()}
             </div>
           </div>
 
@@ -2170,6 +2886,7 @@ function bindDashboardEvents() {
     const expCsv = root.querySelector('#btn-export-csv');
     const openImp = root.querySelector('#btn-open-import');
     const seedBtn = root.querySelector('#btn-seed-starter');
+    const manageCatsBtn = root.querySelector('#btn-manage-cats');
     const addBtn = root.querySelector('#btn-add-product');
     if (expJson) expJson.onclick = exportJson;
     if (expCsv) expCsv.onclick = exportCsv;
@@ -2183,6 +2900,15 @@ function bindDashboardEvents() {
       };
     }
     if (seedBtn) seedBtn.onclick = seedStarterProducts;
+    if (manageCatsBtn) {
+      manageCatsBtn.onclick = () => {
+        activeTab = 'settings';
+        render();
+        window.setTimeout(() => {
+          document.getElementById('cat-manage-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 40);
+      };
+    }
     if (addBtn) addBtn.onclick = openAddProduct;
 
     root.querySelectorAll('[data-edit-product]').forEach((btn) => {
@@ -2459,6 +3185,62 @@ function bindDashboardEvents() {
       };
     });
 
+    // Category CRUD
+    const catNewIn = root.querySelector('#cat-new-input');
+    if (catNewIn) catNewIn.oninput = (e) => (newCatName = e.target.value);
+
+    const catCreateForm = root.querySelector('#cat-create-form');
+    if (catCreateForm) {
+      catCreateForm.onsubmit = async (e) => {
+        e.preventDefault();
+        const ok = await handleAddCategory(newCatName);
+        if (ok) {
+          newCatName = '';
+          render();
+        }
+      };
+    }
+
+    root.querySelectorAll('[data-cat-edit]').forEach((btn) => {
+      btn.onclick = () => {
+        const cat = btn.getAttribute('data-cat-edit');
+        if (!cat) return;
+        editingCatOldName = cat;
+        editingCatDraftName = cat;
+        render();
+        root.querySelector('#cat-edit-input')?.focus();
+      };
+    });
+
+    const catEditIn = root.querySelector('#cat-edit-input');
+    if (catEditIn) catEditIn.oninput = (e) => (editingCatDraftName = e.target.value);
+
+    const catEditCancel = root.querySelector('#cat-edit-cancel');
+    if (catEditCancel) {
+      catEditCancel.onclick = () => {
+        editingCatOldName = null;
+        editingCatDraftName = '';
+        render();
+      };
+    }
+
+    root.querySelectorAll('[data-cat-edit-form]').forEach((formEl) => {
+      formEl.onsubmit = async (e) => {
+        e.preventDefault();
+        const oldName = formEl.getAttribute('data-cat-edit-form');
+        if (!oldName) return;
+        await handleRenameCategory(oldName, editingCatDraftName);
+      };
+    });
+
+    root.querySelectorAll('[data-cat-del]').forEach((btn) => {
+      btn.onclick = async () => {
+        const cat = btn.getAttribute('data-cat-del');
+        if (!cat) return;
+        await handleDeleteCategory(cat);
+      };
+    });
+
     // Review CRUD
     const revName = root.querySelector('#rev-name');
     const revRating = root.querySelector('#rev-rating');
@@ -2573,7 +3355,7 @@ function bindDashboardEvents() {
       showProductForm = false;
       render();
     };
-    root.querySelector('#pf-form').onsubmit = saveProductForm;
+    root.querySelector('#prod-form').onsubmit = saveProductForm;
 
     root.querySelector('#pf-title').oninput = (e) => {
       pTitle = e.target.value;
@@ -2599,6 +3381,31 @@ function bindDashboardEvents() {
         render();
       };
     });
+
+    const quickCatIn = root.querySelector('#pf-quick-cat-input');
+    const quickCatBtn = root.querySelector('#pf-quick-cat-add');
+    if (quickCatIn) {
+      quickCatIn.oninput = (e) => (pfQuickCatName = e.target.value);
+      quickCatIn.onkeydown = (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          quickCatBtn?.click();
+        }
+      };
+    }
+    if (quickCatBtn) {
+      quickCatBtn.onclick = async () => {
+        const candidate = pfQuickCatName.trim().slice(0, 60);
+        const ok = await handleAddCategory(candidate);
+        if (ok) {
+          if (!pCategories.includes(candidate)) {
+            pCategories = [...pCategories, candidate];
+          }
+          pfQuickCatName = '';
+          render();
+        }
+      };
+    }
 
     root.querySelector('#pf-images-input').onchange = async (e) => {
       const files = Array.from(e.target.files || []);
@@ -2639,63 +3446,290 @@ function bindDashboardEvents() {
       };
     });
 
-    root.querySelector('#pf-t1-name').oninput = (e) => {
-      pTier1Name = e.target.value;
-      root.querySelectorAll('.tier1-col-label').forEach((lbl) => {
-        lbl.textContent = pTier1Name.trim() || 'Tingkat 1';
-      });
-    };
-    root.querySelector('#pf-t1-opts').oninput = (e) => (pTier1OptionsText = e.target.value);
-    const t2NameEl = root.querySelector('#pf-t2-name');
-    t2NameEl.oninput = (e) => {
-      pTier2Name = e.target.value;
-      root.querySelectorAll('.tier2-col-label').forEach((lbl) => {
-        lbl.textContent = pTier2Name.trim() || 'Tingkat 2';
-      });
-    };
-    t2NameEl.onchange = () => render();
-    root.querySelector('#pf-t2-opts').oninput = (e) => (pTier2OptionsText = e.target.value);
-    root.querySelector('#pf-gen-variants').onclick = generateTieredVariants;
-
-    root.querySelector('#pf-add-variant').onclick = () => {
-      if (pVariants.length >= 30) return;
-      pVariants.push({
-        id: `v-${Date.now()}`,
-        label: '50 ml',
-        tier1Value: '50 ml',
-        tier2Value: pTier2Name.trim() ? 'Original' : '',
-        sku: '',
-        price: 65000,
-        originalPrice: 0,
-        stock: 20,
-        weightGrams: 220,
-      });
-      render();
+    const refreshVariantMatrixInPlace = () => {
+      const listEl = root.querySelector('#pf-variants-list');
+      if (!listEl) return;
+      listEl.innerHTML = renderVariantMatrixHtml();
+      bindMatrixEvents();
     };
 
-    root.querySelectorAll('[data-var-idx]').forEach((inp) => {
-      inp.oninput = (e) => {
-        const idx = Number(inp.getAttribute('data-var-idx'));
-        const field = inp.getAttribute('data-var-field');
-        const v = pVariants[idx];
-        if (!v || !field) return;
-        if (field === 'price' || field === 'originalPrice' || field === 'stock' || field === 'weightGrams') {
-          v[field] = Number(e.target.value);
-        } else {
-          v[field] = e.target.value;
-          v.label = v.tier2Value ? `${v.tier1Value || ''} / ${v.tier2Value}` : v.tier1Value || v.label;
+    const refreshVariationArea = () => {
+      const area = root.querySelector('#pf-variation-area');
+      if (!area) return;
+      area.innerHTML = renderVariationSectionHtml();
+      root.querySelectorAll('[data-var-mode]').forEach((btn) => {
+        const mode = btn.getAttribute('data-var-mode');
+        btn.classList.toggle('active', (mode === 'tiered') === pHasVariants);
+      });
+      bindVariationEvents();
+    };
+
+    const bindMatrixEvents = () => {
+      root.querySelectorAll('[data-var-idx]').forEach((inp) => {
+        inp.oninput = (e) => {
+          const idx = Number(inp.getAttribute('data-var-idx'));
+          const field = inp.getAttribute('data-var-field');
+          const v = pVariants[idx];
+          if (!v || !field) return;
+          if (field === 'price' || field === 'originalPrice' || field === 'stock' || field === 'weightGrams') {
+            v[field] = Number(e.target.value);
+          } else {
+            v[field] = e.target.value;
+          }
+        };
+      });
+
+      const bulkPriceEl = root.querySelector('#pf-bulk-price');
+      const bulkOrigEl = root.querySelector('#pf-bulk-orig');
+      const bulkStockEl = root.querySelector('#pf-bulk-stock');
+      const bulkWeightEl = root.querySelector('#pf-bulk-weight');
+      const bulkApplyBtn = root.querySelector('#pf-bulk-apply');
+
+      if (bulkPriceEl) bulkPriceEl.oninput = (e) => (pBulkPrice = e.target.value);
+      if (bulkOrigEl) bulkOrigEl.oninput = (e) => (pBulkOrigPrice = e.target.value);
+      if (bulkStockEl) bulkStockEl.oninput = (e) => (pBulkStock = e.target.value);
+      if (bulkWeightEl) bulkWeightEl.oninput = (e) => (pBulkWeight = e.target.value);
+      if (bulkApplyBtn) {
+        bulkApplyBtn.onclick = () => {
+          const hasP = pBulkPrice.trim() !== '';
+          const hasO = pBulkOrigPrice.trim() !== '';
+          const hasS = pBulkStock.trim() !== '';
+          const hasW = pBulkWeight.trim() !== '';
+          if (!hasP && !hasO && !hasS && !hasW) {
+            showToast('Isi minimal satu kolom massal sebelum klik Terapkan.');
+            return;
+          }
+          pVariants.forEach((v) => {
+            if (hasP) v.price = Math.max(0, Math.round(Number(pBulkPrice) || 0));
+            if (hasO) v.originalPrice = Math.max(0, Math.round(Number(pBulkOrigPrice) || 0));
+            if (hasS) v.stock = Math.max(0, Math.round(Number(pBulkStock) || 0));
+            if (hasW) v.weightGrams = Math.max(10, Math.round(Number(pBulkWeight) || 150));
+          });
+          refreshVariantMatrixInPlace();
+          showToast(`Diterapkan ke ${pVariants.length} baris varian.`);
+        };
+      }
+    };
+
+    const bindOptionRowEvents = (rowEl, tIdx, oIdx) => {
+      const lblIn = rowEl.querySelector('[data-opt-label]');
+      const descIn = rowEl.querySelector('[data-opt-desc]');
+      const moveBtn = rowEl.querySelector('[data-opt-move]');
+      const delBtn = rowEl.querySelector('[data-opt-del]');
+
+      if (lblIn) {
+        lblIn.oninput = (e) => {
+          const opt = pVariantTiers[tIdx]?.options?.[oIdx];
+          if (!opt) return;
+          opt.label = e.target.value;
+          rebuildVariantsFromTiers();
+          refreshVariantMatrixInPlace();
+        };
+      }
+      if (descIn) {
+        descIn.oninput = (e) => {
+          const opt = pVariantTiers[tIdx]?.options?.[oIdx];
+          if (!opt) return;
+          opt.description = e.target.value;
+        };
+      }
+      if (moveBtn) {
+        moveBtn.onclick = () => {
+          const opts = pVariantTiers[tIdx]?.options;
+          if (!opts || opts.length < 2) return;
+          const targetIdx = (oIdx + 1) % opts.length;
+          const tmp = opts[oIdx];
+          opts[oIdx] = opts[targetIdx];
+          opts[targetIdx] = tmp;
+          rebuildVariantsFromTiers();
+          refreshVariationArea();
+        };
+      }
+      if (delBtn) {
+        delBtn.onclick = () => {
+          const opts = pVariantTiers[tIdx]?.options;
+          if (!opts) return;
+          opts.splice(oIdx, 1);
+          rebuildVariantsFromTiers();
+          refreshVariationArea();
+        };
+      }
+    };
+
+    const bindDraftRowEvents = (draftEl, tIdx) => {
+      const draftLblIn = draftEl.querySelector('[data-draft-label]');
+      const draftDescIn = draftEl.querySelector('[data-draft-desc]');
+
+      const promoteDraftToOption = (focusDesc) => {
+        const tier = pVariantTiers[tIdx];
+        if (!tier) return;
+        const val = String(tier.draftLabel || '').trim();
+        if (!val && !focusDesc) return;
+        const newIdx = tier.options.length;
+        const newOpt = {
+          id: makeOptId(),
+          label: tier.draftLabel,
+          description: tier.draftDescription || '',
+        };
+        tier.options.push(newOpt);
+        tier.draftLabel = '';
+        tier.draftDescription = '';
+
+        // Promote current DOM element in-place so cursor & focus never get lost
+        draftEl.removeAttribute('data-opt-draft');
+        draftEl.setAttribute('data-opt-row', `${tIdx}:${newIdx}`);
+        if (draftLblIn) {
+          draftLblIn.removeAttribute('data-draft-label');
+          draftLblIn.setAttribute('data-opt-label', `${tIdx}:${newIdx}`);
         }
+        if (draftDescIn) {
+          draftDescIn.removeAttribute('data-draft-desc');
+          draftDescIn.setAttribute('data-opt-desc', `${tIdx}:${newIdx}`);
+        }
+        const actionsEl = draftEl.querySelector('.var-opt-actions');
+        if (actionsEl) {
+          actionsEl.style.visibility = 'visible';
+          const mv = actionsEl.querySelector('[data-opt-move]');
+          const dl = actionsEl.querySelector('[data-opt-del]');
+          if (mv) {
+            mv.setAttribute('data-opt-move', `${tIdx}:${newIdx}`);
+            mv.disabled = tier.options.length <= 1;
+          }
+          if (dl) dl.setAttribute('data-opt-del', `${tIdx}:${newIdx}`);
+        }
+        bindOptionRowEvents(draftEl, tIdx, newIdx);
+
+        // Enable move buttons on sibling rows now that >= 2 options exist
+        const gridEl = draftEl.parentElement;
+        if (gridEl) {
+          gridEl.querySelectorAll('[data-opt-move]').forEach((b) => {
+            b.disabled = tier.options.length <= 1;
+          });
+          const tempWrap = document.createElement('div');
+          tempWrap.innerHTML = renderTierOptionItemHtml(
+            tIdx,
+            { label: '', description: '' },
+            tier.options.length,
+            tier.options.length,
+            true,
+          );
+          const nextDraftEl = tempWrap.firstElementChild;
+          if (nextDraftEl) {
+            gridEl.appendChild(nextDraftEl);
+            bindDraftRowEvents(nextDraftEl, tIdx);
+          }
+        }
+
+        rebuildVariantsFromTiers();
+        refreshVariantMatrixInPlace();
+      };
+
+      if (draftLblIn) {
+        draftLblIn.oninput = (e) => {
+          const tier = pVariantTiers[tIdx];
+          if (!tier) return;
+          tier.draftLabel = e.target.value;
+          if (e.target.value.trim() !== '') {
+            promoteDraftToOption(false);
+          }
+        };
+      }
+      if (draftDescIn) {
+        draftDescIn.oninput = (e) => {
+          const tier = pVariantTiers[tIdx];
+          if (!tier) return;
+          tier.draftDescription = e.target.value;
+        };
+      }
+    };
+
+    const bindVariationEvents = () => {
+      if (!pHasVariants) {
+        const sSku = root.querySelector('#pf-single-sku');
+        const sPrice = root.querySelector('#pf-single-price');
+        const sOrig = root.querySelector('#pf-single-orig');
+        const sStock = root.querySelector('#pf-single-stock');
+        const sWeight = root.querySelector('#pf-single-weight');
+        if (sSku) sSku.oninput = (e) => (pSingleVariant.sku = e.target.value);
+        if (sPrice) sPrice.oninput = (e) => (pSingleVariant.price = Number(e.target.value));
+        if (sOrig) sOrig.oninput = (e) => (pSingleVariant.originalPrice = Number(e.target.value));
+        if (sStock) sStock.oninput = (e) => (pSingleVariant.stock = Number(e.target.value));
+        if (sWeight) sWeight.oninput = (e) => (pSingleVariant.weightGrams = Number(e.target.value));
+        return;
+      }
+
+      root.querySelectorAll('[data-tier-name]').forEach((inp) => {
+        inp.oninput = (e) => {
+          const tIdx = Number(inp.getAttribute('data-tier-name'));
+          if (!pVariantTiers[tIdx]) return;
+          pVariantTiers[tIdx].name = e.target.value;
+          const activeIdx = pVariantTiers
+            .slice(0, tIdx)
+            .filter((t) => (t.options || []).some((o) => String(o.label || '').trim() !== '')).length;
+          const hasOpts = (pVariantTiers[tIdx].options || []).some(
+            (o) => String(o.label || '').trim() !== '',
+          );
+          if (hasOpts) {
+            const th = root.querySelector(`[data-tier-head-idx="${activeIdx}"]`);
+            if (th) th.textContent = e.target.value.trim() || `Variasi ${tIdx + 1}`;
+          }
+        };
+      });
+
+      root.querySelectorAll('[data-tier-del]').forEach((btn) => {
+        btn.onclick = () => {
+          const tIdx = Number(btn.getAttribute('data-tier-del'));
+          if (pVariantTiers.length <= 1) return;
+          pVariantTiers.splice(tIdx, 1);
+          rebuildVariantsFromTiers();
+          refreshVariationArea();
+        };
+      });
+
+      root.querySelectorAll('[data-opt-row]').forEach((rowEl) => {
+        const [tStr, oStr] = String(rowEl.getAttribute('data-opt-row') || '').split(':');
+        bindOptionRowEvents(rowEl, Number(tStr), Number(oStr));
+      });
+
+      root.querySelectorAll('[data-opt-draft]').forEach((draftEl) => {
+        const tIdx = Number(draftEl.getAttribute('data-opt-draft'));
+        bindDraftRowEvents(draftEl, tIdx);
+      });
+
+      const addTierBtn = root.querySelector('#pf-add-tier');
+      if (addTierBtn) {
+        addTierBtn.onclick = () => {
+          pVariantTiers.push({
+            id: makeTierId(),
+            name: `Variasi ${pVariantTiers.length + 1}`,
+            options: [],
+            draftLabel: '',
+            draftDescription: '',
+          });
+          refreshVariationArea();
+        };
+      }
+
+      bindMatrixEvents();
+    };
+
+    root.querySelectorAll('[data-var-mode]').forEach((btn) => {
+      btn.onclick = () => {
+        const mode = btn.getAttribute('data-var-mode');
+        const nextHasVariants = mode === 'tiered';
+        if (nextHasVariants === pHasVariants) return;
+        pHasVariants = nextHasVariants;
+        if (pHasVariants) {
+          if (pVariantTiers.length === 0) {
+            pVariantTiers = createDefaultTiers().tiers;
+          }
+          rebuildVariantsFromTiers();
+        }
+        refreshVariationArea();
       };
     });
 
-    root.querySelectorAll('[data-del-var]').forEach((btn) => {
-      btn.onclick = () => {
-        const idx = Number(btn.getAttribute('data-del-var'));
-        if (pVariants.length <= 1) return;
-        pVariants = pVariants.filter((_, i) => i !== idx);
-        render();
-      };
-    });
+    bindVariationEvents();
   }
 
   if (showImportModal) {

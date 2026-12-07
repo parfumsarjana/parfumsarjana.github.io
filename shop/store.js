@@ -1,11 +1,11 @@
 import {
   CART_STORAGE_KEY,
-  CATEGORIES,
   DEFAULT_STORE_SETTINGS,
   STARTER_PRODUCTS,
   esc,
   formatCompactIdr,
   formatSoldCount,
+  getResolvedCategories,
   getStoredJson,
   icon,
   renderBadgeHtml,
@@ -183,6 +183,7 @@ function renderCatalog() {
 }
 
 function renderCategoryModal() {
+  const allCats = ['Semua', ...getResolvedCategories(storeSettings)];
   categoryModalEl.innerHTML = `
     <div class="sheet" style="max-width:448px" id="cat-sheet">
       <div class="sheet-header">
@@ -190,7 +191,7 @@ function renderCategoryModal() {
         <button type="button" class="btn-icon" id="cat-close" aria-label="Tutup">${icon('x', 18)}</button>
       </div>
       <div class="sheet-body" style="display:flex;flex-direction:column;gap:6px">
-        ${CATEGORIES.map((cat) => {
+        ${allCats.map((cat) => {
           const active = selectedCategory === cat;
           return `
             <button type="button" data-cat="${esc(cat)}" class="btn ${active ? 'btn-dark' : 'btn-soft'}" style="width:100%;justify-content:space-between;padding:11px 14px;font-size:13px">
@@ -281,6 +282,14 @@ onAuthStateChanged(auth, () => {
     (snap) => {
       if (snap.exists()) {
         storeSettings = { ...DEFAULT_STORE_SETTINGS, ...snap.data() };
+        const dynamicCats = ['Semua', ...getResolvedCategories(storeSettings)];
+        if (!dynamicCats.includes(selectedCategory)) {
+          selectedCategory = 'Semua';
+          selectedCategoryLabel.textContent = 'Kategori';
+        }
+        if (!categoryModalEl.classList.contains('hidden')) {
+          renderCategoryModal();
+        }
         renderCatalog();
       }
     },

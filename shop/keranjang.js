@@ -136,10 +136,16 @@ function render() {
                   <button type="button" data-remove-key="${esc(item.key)}" class="btn-icon" style="padding:2px" aria-label="Hapus ${esc(item.title)}">${icon('trash', 15)}</button>
                 </div>
                 <div style="margin-top:6px;display:flex;flex-wrap:wrap;align-items:center;gap:8px">
-                  ${matched && variants.length > 1 ? `
+                  ${matched?.hasVariants === false
+                    ? ''
+                    : matched && variants.length > 1
+                      ? `
                     <select data-variant-select="${esc(item.key)}" aria-label="Pilih varian ${esc(item.title)}" class="select" style="width:auto;padding:4px 8px;font-size:12px;background:#f1f5f9;border-color:transparent">
                       ${variants.map((v) => `<option value="${esc(v.id)}" ${v.id === item.variantId ? 'selected' : ''} ${v.stock <= 0 ? 'disabled' : ''}>${esc(v.label)}</option>`).join('')}
-                    </select>` : `<span style="background:#f1f5f9;color:#334155;font-size:12px;font-weight:500;padding:4px 10px;border-radius:4px">${esc(item.variantLabel)}</span>`}
+                    </select>`
+                      : item.variantLabel && item.variantLabel.toLowerCase() !== 'standar'
+                        ? `<span style="background:#f1f5f9;color:#334155;font-size:12px;font-weight:500;padding:4px 10px;border-radius:4px">${esc(item.variantLabel)}</span>`
+                        : ''}
                   ${item.sku ? `<span class="tabular-nums" style="font-size:10px;color:var(--muted-light)">SKU: ${esc(item.sku)}</span>` : ''}
                 </div>
                 <div style="margin-top:10px;display:flex;align-items:center;justify-content:space-between;gap:8px">
