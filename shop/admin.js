@@ -77,6 +77,7 @@ let biteshipBusyOrder = null;
 // Product Form Modal state
 let showProductForm = false;
 let editingProduct = null;
+let isDuplicatingProduct = false;
 let pTitle = '';
 let pSlug = '';
 let pCategories = [DEFAULT_CATEGORIES[0]];
@@ -632,8 +633,30 @@ function hydrateVariationStateFromProduct(product) {
   }
 }
 
+function buildUniqueCopyIdentity(baseTitle) {
+  const cleanBase = String(baseTitle || 'Produk')
+    .replace(/\s*\(Salinan(?:\s+\d+)?\)\s*$/i, '')
+    .trim() || 'Produk';
+  const existingSlugs = new Set(
+    products.flatMap((p) => [p.id, p.slug].filter(Boolean).map((s) => String(s).toLowerCase())),
+  );
+  let n = 1;
+  while (n < 500) {
+    const suffix = n === 1 ? ' (Salinan)' : ` (Salinan ${n})`;
+    const title = `${cleanBase.slice(0, Math.max(1, 120 - suffix.length))}${suffix}`;
+    const slug = slugify(title).slice(0, 140) || `produk-salinan-${n}`;
+    if (!existingSlugs.has(slug.toLowerCase())) {
+      return { title, slug };
+    }
+    n += 1;
+  }
+  const fallbackSlug = `${slugify(cleanBase).slice(0, 110)}-${Date.now()}`;
+  return { title: `${cleanBase.slice(0, 108)} (Salinan)`, slug: fallbackSlug };
+}
+
 function openAddProduct() {
   editingProduct = null;
+  isDuplicatingProduct = false;
   pTitle = '';
   pSlug = '';
   pCategories = [getActiveCategories()[0]];
@@ -694,6 +717,7 @@ function openAddProduct() {
 
 function openEditProduct(product) {
   editingProduct = product;
+  isDuplicatingProduct = false;
   pTitle = product.title || '';
   pSlug = product.slug || '';
   pCategories =
@@ -723,6 +747,17 @@ function openEditProduct(product) {
   pMaxOrderQty = String(Math.max(0, product.maxOrderQty || 0));
   showProductForm = true;
   render();
+}
+
+function openDuplicateProduct(product) {
+  openEditProduct(product);
+  const copy = buildUniqueCopyIdentity(product.title);
+  editingProduct = null;
+  isDuplicatingProduct = true;
+  pTitle = copy.title;
+  pSlug = copy.slug;
+  render();
+  showToast('Produk diduplikat. Ubah nama/SKU bila perlu lalu klik Simpan Produk.');
 }
 
 async function seedStarterProducts() {
@@ -894,7 +929,18 @@ async function saveProductForm(e) {
   const minPrice = Math.min(...prices);
   const maxPrice = Math.max(...prices);
   const totalStock = cleanVariants.reduce((sum, v) => sum + v.stock, 0);
-  const docId = editingProduct ? editingProduct.id : cleanSlug;
+  let finalSlug = cleanSlug;
+  let docId = editingProduct ? editingProduct.id : cleanSlug;
+  if (!editingProduct) {
+    const existingIds = new Set(products.map((p) => String(p.id || '').toLowerCase()));
+    let suffixNum = 2;
+    while (existingIds.has(docId.toLowerCase()) && suffixNum < 500) {
+      const candidate = `${cleanSlug.slice(0, 120)}-${suffixNum}`;
+      docId = candidate;
+      finalSlug = candidate;
+      suffixNum += 1;
+    }
+  }
 
   savingProduct = true;
   render();
@@ -903,7 +949,7 @@ async function saveProductForm(e) {
       doc(db, 'products', docId),
       {
         title,
-        slug: cleanSlug,
+        slug: finalSlug,
         category: cleanCategories[0],
         categories: cleanCategories,
         description: pDescription.trim().slice(0, 2000),
@@ -1895,6 +1941,7 @@ function renderProductsTabHtml() {
                           <td class="tabular-nums">${Number(product.totalStock || 0)}</td>
                           <td class="tabular-nums" style="font-size:12px;color:#475569">Min ${minOrder} · ${esc(maxOrderLabel)}</td>
                           <td style="text-align:right;white-space:nowrap">
+                            <button type="button" data-duplicate-product="${esc(product.id)}" class="btn btn-outline" style="padding:6px 10px;margin-right:6px" title="Duplikat produk">${icon('copy', 13)}<span>Duplikat</span></button>
                             <button type="button" data-edit-product="${esc(product.id)}" class="btn btn-outline" style="padding:6px 10px;margin-right:6px">${icon('edit', 13)}<span>Edit</span></button>
                             <button type="button" data-delete-product="${esc(product.id)}" class="btn btn-danger-outline" style="padding:6px 10px">${icon('trash', 13)}<span>Hapus</span></button>
                           </td>
@@ -2598,7 +2645,7 @@ function renderProductFormModalHtml() {
     <div id="prod-modal-overlay" class="overlay center">
       <form id="prod-form" class="sheet wide" style="max-width:840px">
         <div class="sheet-header">
-          <h2>${editingProduct ? 'Edit Produk' : 'Tambah Produk Baru'}</h2>
+          <h2>${editingProduct ? 'Edit Produk' : isDuplicatingProduct ? 'Duplikat Produk' : 'Tambah Produk Baru'}</h2>
           <button type="button" id="prod-modal-close" class="btn-icon" aria-label="Tutup">${icon('x', 18)}</button>
         </div>
 
@@ -2911,6 +2958,13 @@ function bindDashboardEvents() {
     }
     if (addBtn) addBtn.onclick = openAddProduct;
 
+    root.querySelectorAll('[data-duplicate-product]').forEach((btn) => {
+      btn.onclick = () => {
+        const id = btn.getAttribute('data-duplicate-product');
+        const prod = products.find((p) => p.id === id);
+        if (prod) openDuplicateProduct(prod);
+      };
+    });
     root.querySelectorAll('[data-edit-product]').forEach((btn) => {
       btn.onclick = () => {
         const id = btn.getAttribute('data-edit-product');
