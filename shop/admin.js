@@ -152,6 +152,14 @@ let rVariantNote = '';
 let rDateLabel = 'Hari ini';
 let rComment = '';
 
+// Bulk Review Import Modal state
+let showReviewImportModal = false;
+let reviewImportPreview = [];
+let reviewImportSourceName = '';
+let reviewImportError = '';
+let reviewImportMode = 'append'; // 'append' | 'replace'
+let importingReviews = false;
+
 // Promo form draft
 let newPromoCode = '';
 let newPromoType = 'shipping';
@@ -1052,6 +1060,7 @@ function exportCsv() {
     'variant_id',
     'variant_sku',
     'variant_tier_values',
+    'variant_tier_descriptions',
     'variant_tier1',
     'variant_tier2',
     'variant_price',
@@ -1066,12 +1075,22 @@ function exportCsv() {
     const gallery = (Array.isArray(p.images) && p.images.length > 0 ? p.images : [p.imageUrl])
       .filter((img) => img && !String(img).startsWith('data:'))
       .join('|');
+    const tiers = Array.isArray(p.variantTiers) ? p.variantTiers : [];
     const tierNames =
-      Array.isArray(p.variantTiers) && p.variantTiers.length > 0
-        ? p.variantTiers.map((t) => t.name).filter(Boolean).join('|')
-        : [p.variantTier1Name || 'Ukuran', p.variantTier2Name || ''].filter(Boolean).join('|');
+      p.hasVariants === false
+        ? ''
+        : tiers.length > 0
+          ? tiers.map((t) => t.name).filter(Boolean).join('|')
+          : [p.variantTier1Name || 'Ukuran', p.variantTier2Name || ''].filter(Boolean).join('|');
     for (const v of p.variants || []) {
-      const vals = getVariantTierValues(v);
+      const vals = p.hasVariants === false ? [] : getVariantTierValues(v);
+      const descs = vals.map((val, idx) => {
+        const opts = Array.isArray(tiers[idx]?.options) ? tiers[idx].options : [];
+        const matched = opts.find(
+          (o) => String(o.label || '').trim().toLowerCase() === val.toLowerCase(),
+        );
+        return String(matched?.description || '').trim();
+      });
       lines.push(
         [
           p.id,
@@ -1084,8 +1103,8 @@ function exportCsv() {
           p.notesBase,
           p.hasVariants === false ? 'false' : 'true',
           tierNames,
-          vals.length > 0 ? p.variantTier1Name || 'Ukuran' : '',
-          p.variantTier2Name || '',
+          p.hasVariants === false ? '' : p.variantTier1Name || 'Ukuran',
+          p.hasVariants === false ? '' : p.variantTier2Name || '',
           Math.max(1, p.minOrderQty || 1),
           Math.max(0, p.maxOrderQty || 0),
           p.soldCount || 0,
@@ -1093,6 +1112,7 @@ function exportCsv() {
           v.id,
           v.sku || '',
           vals.join('|'),
+          descs.some(Boolean) ? descs.join('|') : '',
           vals[0] || v.tier1Value || v.label,
           vals[1] || v.tier2Value || '',
           v.price,
@@ -1115,9 +1135,10 @@ function exportCsv() {
 
 function downloadCsvTemplate() {
   const sample = [
-    'product_id,title,slug,categories,description,notes_top,notes_middle,notes_base,tier1_name,tier2_name,min_order_qty,max_order_qty,sold_count,image_urls,variant_id,variant_sku,variant_tier1,variant_tier2,variant_price,variant_original_price,variant_stock,variant_weight_grams',
-    'contoh-amber-royal,Contoh Amber Royal,contoh-amber-royal,"Extrait de Parfum|Eau de Parfum","Parfum hangat elegan untuk acara malam.","Bergamot, Saffron","Agarwood, Rose","Amber, Musk",Ukuran,Kualitas,1,5,0,,v-10-ori,PS-AMB-10-ORI,10 ml,Original,25000,32000,30,80',
-    'contoh-amber-royal,Contoh Amber Royal,contoh-amber-royal,"Extrait de Parfum|Eau de Parfum","Parfum hangat elegan untuk acara malam.","Bergamot, Saffron","Agarwood, Rose","Amber, Musk",Ukuran,Kualitas,1,5,0,,v-30-prm,PS-AMB-30-PRM,30 ml,Premium,59000,72000,20,160',
+    'product_id,title,slug,categories,description,notes_top,notes_middle,notes_base,has_variants,tier_names,tier1_name,tier2_name,min_order_qty,max_order_qty,sold_count,image_urls,variant_id,variant_sku,variant_tier_values,variant_tier_descriptions,variant_tier1,variant_tier2,variant_price,variant_original_price,variant_stock,variant_weight_grams',
+    'contoh-amber-royal,Contoh Amber Royal,contoh-amber-royal,"Extrait de Parfum|Eau de Parfum","Parfum hangat elegan untuk acara malam.","Bergamot, Saffron","Agarwood, Rose","Amber, Musk",true,Ukuran|Kualitas,Ukuran,Kualitas,1,5,0,,v-10-ori,PS-AMB-10-ORI,10 ml|Original,"Botol travel saku|Aroma harian 4-6 jam",10 ml,Original,25000,32000,30,80',
+    'contoh-amber-royal,Contoh Amber Royal,contoh-amber-royal,"Extrait de Parfum|Eau de Parfum","Parfum hangat elegan untuk acara malam.","Bergamot, Saffron","Agarwood, Rose","Amber, Musk",true,Ukuran|Kualitas,Ukuran,Kualitas,1,5,0,,v-30-prm,PS-AMB-30-PRM,30 ml|Premium,"Botol 30 ml eksklusif|Konsentrasi pekat 8-12 jam",30 ml,Premium,59000,72000,20,160',
+    'contoh-parfum-single,Contoh Parfum Single,contoh-parfum-single,Eau de Parfum,"Contoh produk tanpa varian (Produk Single).","Lemon, Pear","Jasmine, Vanilla","White Musk",false,,,,1,0,0,,v-single,PS-SINGLE-01,,,,,45000,55000,25,150',
   ].join('\n');
   triggerDownload('template-import-produk.csv', '\uFEFF' + sample, 'text/csv;charset=utf-8');
 }
@@ -1251,15 +1272,30 @@ async function handleImportFile(file) {
         .split('|')
         .map((s) => s.trim().slice(0, 40))
         .filter(Boolean);
-      const t1 = (rawTierValues[0] || get('variant_tier1') || get('variant_label') || '30 ml').slice(0, 40);
-      const t2 = (rawTierValues[1] || get('variant_tier2') || '').slice(0, 40);
-      const resolvedVals = rawTierValues.length > 0 ? rawTierValues : t2 ? [t1, t2] : [t1];
+      const rawTierDescs = (
+        get('variant_tier_descriptions') ||
+        get('tier_descriptions') ||
+        get('variant_descriptions')
+      )
+        .split('|')
+        .map((s) => s.trim().slice(0, 120));
       const rawHasVar = get('has_variants').toLowerCase();
       const hasVariants = rawHasVar === 'false' || rawHasVar === '0' ? false : true;
+      const t1 = hasVariants
+        ? (rawTierValues[0] || get('variant_tier1') || get('variant_label') || '30 ml').slice(0, 40)
+        : 'Standar';
+      const t2 = hasVariants ? (rawTierValues[1] || get('variant_tier2') || '').slice(0, 40) : '';
+      const resolvedVals = !hasVariants
+        ? []
+        : rawTierValues.length > 0
+          ? rawTierValues
+          : t2
+            ? [t1, t2]
+            : [t1];
 
       const variant = {
-        id: get('variant_id') || `v-${rIdx + 1}`,
-        label: resolvedVals.join(' / ').slice(0, 80),
+        id: get('variant_id') || (hasVariants ? `v-${rIdx + 1}` : 'v-single'),
+        label: hasVariants ? resolvedVals.join(' / ').slice(0, 80) : 'Standar',
         tierValues: resolvedVals,
         tier1Value: t1,
         tier2Value: t2,
@@ -1268,6 +1304,7 @@ async function handleImportFile(file) {
         originalPrice: Math.max(0, Math.round(Number(get('variant_original_price')) || 0)),
         stock: Math.max(0, Math.round(Number(get('variant_stock')) || 0)),
         weightGrams: Math.max(10, Math.round(Number(get('variant_weight_grams')) || 150)),
+        _tierDescs: hasVariants ? rawTierDescs : [],
       };
 
       const existing = grouped.get(docId);
@@ -1316,8 +1353,8 @@ async function handleImportFile(file) {
         images: gallery,
         hasVariants,
         variantTiers: [],
-        variantTier1Name: (tierNamesRaw[0] || get('tier1_name') || 'Ukuran').slice(0, 40),
-        variantTier2Name: (tierNamesRaw[1] || get('tier2_name') || '').slice(0, 40),
+        variantTier1Name: hasVariants ? (tierNamesRaw[0] || get('tier1_name') || 'Ukuran').slice(0, 40) : '',
+        variantTier2Name: hasVariants ? (tierNamesRaw[1] || get('tier2_name') || '').slice(0, 40) : '',
         _tierNamesCsv: tierNamesRaw,
         minOrderQty,
         maxOrderQty,
@@ -1333,6 +1370,11 @@ async function handleImportFile(file) {
 
     const parsed = Array.from(grouped.values()).map((prod) => {
       if (prod.hasVariants === false) {
+        prod.variants = prod.variants.slice(0, 1).map((v) => {
+          const cleanV = { ...v, tierOptionIds: [] };
+          delete cleanV._tierDescs;
+          return cleanV;
+        });
         delete prod._tierNamesCsv;
         return prod;
       }
@@ -1343,17 +1385,23 @@ async function handleImportFile(file) {
       );
       const tiers = [];
       for (let idx = 0; idx < maxCols; idx += 1) {
-        const seen = new Set();
-        const opts = [];
+        const byKey = new Map();
         for (const v of prod.variants) {
           const val = String((v.tierValues && v.tierValues[idx]) || '').trim();
           if (!val) continue;
+          const desc = String((v._tierDescs && v._tierDescs[idx]) || '').trim().slice(0, 120);
           const k = val.toLowerCase();
-          if (!seen.has(k)) {
-            seen.add(k);
-            opts.push({ id: makeOptId(idx, opts.length), label: val, description: '' });
+          if (!byKey.has(k)) {
+            byKey.set(k, {
+              id: makeOptId(idx, byKey.size),
+              label: val,
+              description: desc,
+            });
+          } else if (desc && !byKey.get(k).description) {
+            byKey.get(k).description = desc;
           }
         }
+        const opts = Array.from(byKey.values());
         if (opts.length > 0) {
           tiers.push({
             id: makeTierId(idx),
@@ -1363,6 +1411,16 @@ async function handleImportFile(file) {
         }
       }
       prod.variantTiers = tiers;
+      prod.variants = prod.variants.map((v) => {
+        const tierOptionIds = tiers.map((tier, idx) => {
+          const valLow = String((v.tierValues && v.tierValues[idx]) || '').trim().toLowerCase();
+          const matched = tier.options.find((o) => o.label.toLowerCase() === valLow);
+          return matched ? matched.id : makeOptId(idx, 0);
+        });
+        const cleanV = { ...v, tierOptionIds };
+        delete cleanV._tierDescs;
+        return cleanV;
+      });
       delete prod._tierNamesCsv;
       return prod;
     });
@@ -1436,6 +1494,163 @@ async function confirmImportProducts() {
   }
 }
 
+function exportReviewsCsv() {
+  const headers = ['reviewer_name', 'rating', 'variant_note', 'date_label', 'comment'];
+  const lines = [headers.join(',')];
+  for (const r of sReviews) {
+    lines.push(
+      [
+        r.reviewerName || '',
+        Math.min(5, Math.max(1, Number(r.rating) || 5)),
+        r.variantNote || '',
+        r.dateLabel || 'Hari ini',
+        r.comment || '',
+      ]
+        .map(escapeCsvCell)
+        .join(','),
+    );
+  }
+  triggerDownload(
+    `ulasan-toko-parfum-sarjana-${new Date().toISOString().slice(0, 10)}.csv`,
+    '\uFEFF' + lines.join('\n'),
+    'text/csv;charset=utf-8',
+  );
+  showToast(`${sReviews.length} ulasan diexport ke CSV.`);
+}
+
+function downloadReviewCsvTemplate() {
+  const sample = [
+    'reviewer_name,rating,variant_note,date_label,comment',
+    'Nadia Pratama,5,Vanilla Sky 30 ml,Hari ini,"Wanginya tahan lama seharian, kemasan botol kaca rapi dan aman sampai tujuan."',
+    'Rizky Ramadhan,5,Midnight Oud 30 ml - CEO,2 hari lalu,"Aroma oud-nya elegan tidak menyengat, cocok dipakai acara formal malam hari."',
+    'Sinta Dewi,4,Rose Velvet 10 ml,Minggu lalu,"Botol travel praktis dibawa kemana-mana, pengiriman cepat."',
+  ].join('\n');
+  triggerDownload('template-import-ulasan.csv', '\uFEFF' + sample, 'text/csv;charset=utf-8');
+}
+
+function normalizeImportedReview(raw, idx) {
+  const reviewerName = String(
+    raw.reviewerName ?? raw.reviewer_name ?? raw.nama ?? raw.name ?? raw.pembeli ?? '',
+  )
+    .trim()
+    .slice(0, 60);
+  const comment = String(
+    raw.comment ?? raw.ulasan ?? raw.komentar ?? raw.review ?? raw.isi ?? '',
+  )
+    .trim()
+    .slice(0, 500);
+  if (!reviewerName && !comment) return null;
+  const ratingRaw = Number(raw.rating ?? raw.bintang ?? raw.nilai ?? raw.stars ?? 5);
+  const rating = Number.isFinite(ratingRaw) ? Math.min(5, Math.max(1, Math.round(ratingRaw))) : 5;
+  const variantNote = String(
+    raw.variantNote ?? raw.variant_note ?? raw.varian ?? raw.variant ?? raw.produk ?? '',
+  )
+    .trim()
+    .slice(0, 80);
+  const dateLabel =
+    String(raw.dateLabel ?? raw.date_label ?? raw.tanggal ?? raw.date ?? '')
+      .trim()
+      .slice(0, 40) || 'Hari ini';
+  return {
+    id: `rev-${Date.now()}-${idx + 1}`,
+    reviewerName: reviewerName || 'Pembeli',
+    rating,
+    variantNote,
+    dateLabel,
+    comment: comment || 'Wangi mantap dan kemasan rapi.',
+  };
+}
+
+async function handleReviewImportFile(file) {
+  if (!file) return;
+  reviewImportError = '';
+  reviewImportSourceName = file.name;
+  try {
+    const text = await file.text();
+    let parsed = [];
+    if (file.name.toLowerCase().endsWith('.json') || text.trim().startsWith('[')) {
+      const rawList = JSON.parse(text);
+      if (!Array.isArray(rawList)) {
+        throw new Error('File JSON ulasan harus berupa array daftar ulasan.');
+      }
+      parsed = rawList.map((raw, idx) => normalizeImportedReview(raw || {}, idx)).filter(Boolean);
+    } else {
+      const rows = parseCsvRows(text);
+      if (rows.length < 2) {
+        throw new Error('File CSV ulasan kosong atau hanya berisi header.');
+      }
+      const header = rows[0].map((h) => h.trim().toLowerCase());
+      const findCol = (aliases) => {
+        for (const a of aliases) {
+          const i = header.indexOf(a);
+          if (i >= 0) return i;
+        }
+        return -1;
+      };
+      const nameIdx = findCol(['reviewer_name', 'reviewername', 'nama', 'name', 'pembeli', 'customer_name']);
+      const ratingIdx = findCol(['rating', 'bintang', 'nilai', 'stars']);
+      const variantIdx = findCol(['variant_note', 'variantnote', 'varian', 'variant', 'produk', 'product']);
+      const dateIdx = findCol(['date_label', 'datelabel', 'tanggal', 'date']);
+      const commentIdx = findCol(['comment', 'ulasan', 'komentar', 'review', 'isi']);
+
+      if (nameIdx < 0 && commentIdx < 0) {
+        throw new Error('Header CSV harus memiliki kolom "reviewer_name" atau "comment" (ulasan).');
+      }
+
+      parsed = rows
+        .slice(1)
+        .map((cells, idx) =>
+          normalizeImportedReview(
+            {
+              reviewerName: nameIdx >= 0 ? cells[nameIdx] : '',
+              rating: ratingIdx >= 0 ? cells[ratingIdx] : 5,
+              variantNote: variantIdx >= 0 ? cells[variantIdx] : '',
+              dateLabel: dateIdx >= 0 ? cells[dateIdx] : '',
+              comment: commentIdx >= 0 ? cells[commentIdx] : '',
+            },
+            idx,
+          ),
+        )
+        .filter(Boolean);
+    }
+
+    if (parsed.length === 0) {
+      throw new Error('Tidak ada baris ulasan valid yang ditemukan dalam file.');
+    }
+    reviewImportPreview = parsed.slice(0, 300);
+  } catch (err) {
+    reviewImportPreview = [];
+    reviewImportError = err instanceof Error ? err.message : 'Gagal membaca file ulasan.';
+  }
+  render();
+}
+
+async function confirmImportReviews() {
+  if (reviewImportPreview.length === 0) return;
+  importingReviews = true;
+  render();
+  try {
+    const merged =
+      reviewImportMode === 'replace'
+        ? reviewImportPreview.slice(0, 300)
+        : [...reviewImportPreview, ...sReviews].slice(0, 300);
+    await syncStoreSettingsDoc(promos, merged, sCategories);
+    const importedCount = Math.min(reviewImportPreview.length, 300);
+    sReviews = merged;
+    showReviewImportModal = false;
+    reviewImportPreview = [];
+    reviewImportSourceName = '';
+    reviewImportError = '';
+    showToast(`${importedCount} ulasan toko berhasil disimpan (total ${merged.length} ulasan).`);
+  } catch (err) {
+    showToast('Gagal mengimport ulasan.');
+    handleFirestoreError(err, OperationType.WRITE, 'storeSettings/main');
+  } finally {
+    importingReviews = false;
+    render();
+  }
+}
+
 async function syncStoreSettingsDoc(
   nextPromos = promos,
   nextReviews = sReviews,
@@ -1452,7 +1667,7 @@ async function syncStoreSettingsDoc(
       active: true,
     }));
 
-  const cleanReviews = nextReviews.slice(0, 100).map((r) => ({
+  const cleanReviews = nextReviews.slice(0, 300).map((r) => ({
     id: r.id,
     reviewerName: (r.reviewerName || '').trim().slice(0, 60) || 'Pembeli',
     rating: Math.min(5, Math.max(1, Number(r.rating) || 5)),
@@ -2353,12 +2568,16 @@ function renderSettingsTabHtml() {
         </div>
 
         <div class="card-box" style="display:flex;flex-direction:column;gap:14px">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px">
             <div>
               <h2 style="margin:0;font-size:16px;font-weight:600">Kelola Penilaian &amp; Ulasan Toko</h2>
               <p style="margin:2px 0 0;font-size:12px;color:var(--muted)">Tampil saat pembeli menekan Penilaian Toko di halaman Info Produk.</p>
             </div>
-            <span class="tabular-nums" style="font-size:12px;font-weight:500;color:var(--muted)">${sReviews.length} ulasan</span>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <span class="tabular-nums" style="font-size:12px;font-weight:500;color:var(--muted)">${sReviews.length}/300 ulasan</span>
+              <button type="button" id="btn-export-rev-csv" class="btn btn-outline" style="padding:6px 10px" ${sReviews.length === 0 ? 'disabled' : ''}>${icon('download', 13)}<span>Export CSV</span></button>
+              <button type="button" id="btn-open-rev-import" class="btn btn-dark" style="padding:6px 12px">${icon('upload', 13)}<span>Import Massal</span></button>
+            </div>
           </div>
 
           <form id="review-form" class="card-box" style="background:var(--bg-soft);display:flex;flex-direction:column;gap:10px">
@@ -2790,7 +3009,7 @@ function renderImportModalHtml() {
           <div style="padding:16px;border-radius:10px;background:var(--bg-soft);border:1px dashed #cbd5e1;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px">
             <div style="flex:1;min-width:200px;font-size:12px;color:#475569">
               <p style="margin:0;font-weight:600;color:var(--ink)">${esc(importSourceName || 'Pilih file .json atau .csv hasil export')}</p>
-              <p style="margin:4px 0 0">File JSON menyimpan seluruh foto terupload. Untuk CSV, pisahkan multi-kategori menggunakan tanda <code>|</code>.</p>
+              <p style="margin:4px 0 0">File JSON menyimpan seluruh foto terupload. Untuk CSV, pisahkan multi-kategori, tingkat variasi (<code>tier_names</code>), opsi variasi (<code>variant_tier_values</code>), dan penjelasan variasi (<code>variant_tier_descriptions</code>) menggunakan tanda <code>|</code>.</p>
             </div>
             <div style="display:flex;flex-wrap:wrap;gap:8px">
               <button type="button" id="imp-template" class="btn btn-outline">${icon('download', 14)}<span>Template CSV</span></button>
@@ -2816,7 +3035,7 @@ function renderImportModalHtml() {
                     <div style="min-width:0">
                       <p class="truncate" style="margin:0;font-weight:600">${esc(item.title)}</p>
                       <p style="margin:2px 0 0;color:var(--muted)">
-                        ${esc((item.categories || [item.category]).join(', '))} · ${item.variants.length} varian · Min ${item.minOrderQty || 1}${item.variants[0]?.sku ? ` · SKU ${esc(item.variants[0].sku)}` : ''}
+                        ${esc((item.categories || [item.category]).join(', '))} · ${item.hasVariants === false ? 'Produk Single' : `${item.variants.length} varian`} · Min ${item.minOrderQty || 1}${item.variants[0]?.sku ? ` · SKU ${esc(item.variants[0].sku)}` : ''}
                       </p>
                     </div>
                     <span class="tabular-nums" style="font-weight:600;flex-shrink:0">${formatIdr(item.minPrice)}</span>
@@ -2832,6 +3051,95 @@ function renderImportModalHtml() {
             <button type="button" id="imp-close-btn" class="btn btn-outline">Tutup</button>
             <button type="button" id="imp-confirm" class="btn btn-dark" ${importingProducts || importPreview.length === 0 ? 'disabled' : ''}>
               ${importingProducts ? 'Mengimport...' : `Import ${importPreview.length} Produk`}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderReviewImportModalHtml() {
+  if (!showReviewImportModal) return '';
+  const totalAfter =
+    reviewImportMode === 'replace'
+      ? Math.min(300, reviewImportPreview.length)
+      : Math.min(300, sReviews.length + reviewImportPreview.length);
+  const willTruncate =
+    reviewImportMode === 'append' && sReviews.length + reviewImportPreview.length > 300;
+  return `
+    <div id="rev-imp-modal-overlay" class="overlay center">
+      <div class="sheet wide" style="max-width:640px">
+        <div class="sheet-header">
+          <div>
+            <h2 style="margin:0;font-size:16px">Import Massal Penilaian Toko (CSV / JSON)</h2>
+            <p style="margin:2px 0 0;font-size:11px;color:var(--muted)">Upload banyak ulasan sekaligus (maks. 300 ulasan tersimpan di toko).</p>
+          </div>
+          <button type="button" id="rev-imp-close" class="btn-icon" aria-label="Tutup">${icon('x', 18)}</button>
+        </div>
+
+        <div class="sheet-body" style="display:flex;flex-direction:column;gap:14px">
+          <div style="padding:16px;border-radius:10px;background:var(--bg-soft);border:1px dashed #cbd5e1;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px">
+            <div style="flex:1;min-width:200px;font-size:12px;color:#475569">
+              <p style="margin:0;font-weight:600;color:var(--ink)">${esc(reviewImportSourceName || 'Pilih file .csv atau .json daftar ulasan')}</p>
+              <p style="margin:4px 0 0">Kolom CSV: <code>reviewer_name</code>, <code>rating</code> (1-5), <code>variant_note</code>, <code>date_label</code>, <code>comment</code>.</p>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px">
+              <button type="button" id="rev-imp-template" class="btn btn-outline">${icon('download', 14)}<span>Template CSV</span></button>
+              <label class="btn btn-dark" style="cursor:pointer">
+                ${icon('upload', 14)}<span>Pilih File</span>
+                <input type="file" id="rev-imp-file" accept=".csv,.json,text/csv,application/json" class="hidden" />
+              </label>
+            </div>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:6px">
+            <span class="label" style="margin:0">Mode Penggabungan Ulasan</span>
+            <div class="var-mode-row">
+              <button type="button" data-rev-imp-mode="append" class="var-mode-btn ${reviewImportMode === 'append' ? 'active' : ''}">
+                <span class="var-mode-dot"></span><span>Tambahkan ke ${sReviews.length} ulasan saat ini</span>
+              </button>
+              <button type="button" data-rev-imp-mode="replace" class="var-mode-btn ${reviewImportMode === 'replace' ? 'active' : ''}">
+                <span class="var-mode-dot"></span><span>Ganti semua ulasan lama</span>
+              </button>
+            </div>
+          </div>
+
+          ${reviewImportError ? `<p class="alert-error" style="margin:0">${esc(reviewImportError)}</p>` : ''}
+          ${
+            willTruncate
+              ? `<p style="margin:0;font-size:12px;padding:10px 12px;border-radius:8px;background:#fef3c7;color:#92400e">Batas maksimal toko adalah 300 ulasan. Sebagian ulasan paling lama tidak akan ikut tersimpan.</p>`
+              : ''
+          }
+
+          ${
+            reviewImportPreview.length > 0
+              ? `
+            <div>
+              <p style="margin:0 0 8px;font-size:12px;font-weight:600">Pratinjau (${reviewImportPreview.length} ulasan dibaca · Total akhir ${totalAfter} ulasan)</p>
+              <div style="max-height:240px;overflow-y:auto;border:1px solid var(--border);border-radius:10px">
+                ${reviewImportPreview
+                  .map(
+                    (rev) => `
+                  <div style="padding:10px 12px;border-bottom:1px solid var(--hairline);font-size:12px">
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                      <span style="font-weight:600;color:var(--ink)">${esc(rev.reviewerName)}</span>
+                      <span style="display:inline-flex;align-items:center;gap:3px;font-weight:600;color:#d97706">${icon('star', 11, 'fill="#f59e0b"')} ${rev.rating}</span>
+                      ${rev.variantNote ? `<span style="color:var(--muted)">· ${esc(rev.variantNote)}</span>` : ''}
+                      <span style="color:var(--muted-light);margin-left:auto">${esc(rev.dateLabel)}</span>
+                    </div>
+                    <p style="margin:4px 0 0;color:#334155">${esc(rev.comment)}</p>
+                  </div>`,
+                  )
+                  .join('')}
+              </div>
+            </div>`
+              : ''
+          }
+
+          <div style="display:flex;justify-content:flex-end;gap:10px;padding-top:10px;border-top:1px solid var(--hairline)">
+            <button type="button" id="rev-imp-close-btn" class="btn btn-outline">Tutup</button>
+            <button type="button" id="rev-imp-confirm" class="btn btn-dark" ${importingReviews || reviewImportPreview.length === 0 ? 'disabled' : ''}>
+              ${importingReviews ? 'Menyimpan...' : `Import ${reviewImportPreview.length} Ulasan`}
             </button>
           </div>
         </div>
@@ -2911,6 +3219,7 @@ function render() {
 
     ${renderProductFormModalHtml()}
     ${renderImportModalHtml()}
+    ${renderReviewImportModalHtml()}
   `;
 
   bindDashboardEvents();
@@ -3294,6 +3603,22 @@ function bindDashboardEvents() {
         await handleDeleteCategory(cat);
       };
     });
+
+    // Bulk Review Import triggers
+    const expRevCsvBtn = root.querySelector('#btn-export-rev-csv');
+    if (expRevCsvBtn) expRevCsvBtn.onclick = exportReviewsCsv;
+
+    const openRevImpBtn = root.querySelector('#btn-open-rev-import');
+    if (openRevImpBtn) {
+      openRevImpBtn.onclick = () => {
+        showReviewImportModal = true;
+        reviewImportPreview = [];
+        reviewImportSourceName = '';
+        reviewImportError = '';
+        reviewImportMode = 'append';
+        render();
+      };
+    }
 
     // Review CRUD
     const revName = root.querySelector('#rev-name');
@@ -3809,6 +4134,53 @@ function bindDashboardEvents() {
       if (file) handleImportFile(file);
     };
     root.querySelector('#imp-confirm').onclick = confirmImportProducts;
+  }
+
+  if (showReviewImportModal) {
+    const ov = root.querySelector('#rev-imp-modal-overlay');
+    if (ov) {
+      ov.onclick = (e) => {
+        if (e.target === ov) {
+          showReviewImportModal = false;
+          render();
+        }
+      };
+    }
+    const closeTop = root.querySelector('#rev-imp-close');
+    if (closeTop) {
+      closeTop.onclick = () => {
+        showReviewImportModal = false;
+        render();
+      };
+    }
+    const closeBottom = root.querySelector('#rev-imp-close-btn');
+    if (closeBottom) {
+      closeBottom.onclick = () => {
+        showReviewImportModal = false;
+        render();
+      };
+    }
+    const tplBtn = root.querySelector('#rev-imp-template');
+    if (tplBtn) tplBtn.onclick = downloadReviewCsvTemplate;
+    const fileIn = root.querySelector('#rev-imp-file');
+    if (fileIn) {
+      fileIn.onchange = (e) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (file) handleReviewImportFile(file);
+      };
+    }
+    root.querySelectorAll('[data-rev-imp-mode]').forEach((btn) => {
+      btn.onclick = () => {
+        const mode = btn.getAttribute('data-rev-imp-mode');
+        if (mode === 'append' || mode === 'replace') {
+          reviewImportMode = mode;
+          render();
+        }
+      };
+    });
+    const confirmBtn = root.querySelector('#rev-imp-confirm');
+    if (confirmBtn) confirmBtn.onclick = confirmImportReviews;
   }
 }
 

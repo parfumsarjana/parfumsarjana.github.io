@@ -189,7 +189,7 @@ service cloud.firestore {
       && (!('storeRating' in data) || (data.storeRating is number && data.storeRating >= 0 && data.storeRating <= 5))
       && (!('shippingEstimate' in data) || (data.shippingEstimate is string && data.shippingEstimate.size() <= 30))
       && (!('locationLabel' in data) || (data.locationLabel is string && data.locationLabel.size() <= 40))
-      && (!('reviews' in data) || (data.reviews is list && data.reviews.size() <= 100))
+      && (!('reviews' in data) || (data.reviews is list && data.reviews.size() <= 300))
       && data.updatedAt is timestamp;
     }
 
