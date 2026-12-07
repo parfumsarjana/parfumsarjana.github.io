@@ -4,6 +4,7 @@ import {
   STARTER_PRODUCTS,
   esc,
   formatCompactIdr,
+  formatDisplayReviewCount,
   formatSoldCount,
   getStoredJson,
   icon,
@@ -441,6 +442,7 @@ function render() {
 
   const hasVouchers = Boolean((storeSettings.publicVouchers || []).some((v) => v.active));
   const reviews = storeSettings.reviews || [];
+  const displayReviewCount = formatDisplayReviewCount(storeSettings, reviews.length);
   const storeAvgRating =
     typeof storeSettings.storeRating === 'number' && storeSettings.storeRating > 0
       ? storeSettings.storeRating
@@ -553,7 +555,7 @@ function render() {
             <span class="tabular-nums" style="font-size:14px;font-weight:600;color:var(--ink)">${storeAvgRating.toFixed(1)}</span>
             <span style="color:var(--amber);display:inline-flex">${icon('star', 16, 'fill="#f59e0b"')}</span>
             <span style="font-size:14px;font-weight:500;color:var(--ink)">Penilaian Toko</span>
-            <span class="tabular-nums" style="font-size:12px;color:var(--muted)">(${reviews.length} ulasan)</span>
+            <span class="tabular-nums" style="font-size:12px;color:var(--muted)">(${esc(displayReviewCount)} ulasan)</span>
           </div>
           <span style="display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:500;color:var(--muted)">
             <span>Lihat Semua</span>${icon('chevronRight', 16)}
@@ -665,11 +667,14 @@ function render() {
             <div style="display:flex;align-items:center;gap:8px">
               <span class="tabular-nums" style="font-size:16px;font-weight:700">${storeAvgRating.toFixed(1)}</span>
               <span style="color:var(--amber);display:inline-flex">${icon('star', 16, 'fill="#f59e0b"')}</span>
-              <h3 style="margin:0;font-size:14px;font-weight:600">Penilaian Toko (${reviews.length})</h3>
+              <h3 style="margin:0;font-size:14px;font-weight:600">Penilaian Toko (${esc(displayReviewCount)})</h3>
             </div>
             <button type="button" id="pdp-reviews-close" class="btn-icon" aria-label="Tutup ulasan">${icon('x', 18)}</button>
           </div>
           <div class="sheet-body">
+            ${reviews.length > 0 && displayReviewCount !== String(reviews.length)
+              ? `<p style="margin:0 0 8px;font-size:12px;color:var(--muted);padding-bottom:8px;border-bottom:1px solid var(--hairline)">Menampilkan ${reviews.length} ulasan pilihan dari total ${esc(displayReviewCount)} ulasan toko.</p>`
+              : ''}
             ${reviews.length === 0
               ? '<p style="font-size:14px;color:var(--muted);text-align:center;padding:36px 0">Belum ada ulasan toko yang ditampilkan.</p>'
               : reviews.map((rev, idx) => `

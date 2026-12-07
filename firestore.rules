@@ -170,7 +170,7 @@ service cloud.firestore {
         'storeName', 'originPostalCode', 'originLabel', 'whatsappAdmin',
         'bankAccounts', 'qrisLabel', 'codNote', 'publicVouchers', 'categories',
         'storeAvatarUrl', 'badgeLabel', 'badgeColor',
-        'promoLabel', 'storeRating', 'shippingEstimate', 'locationLabel',
+        'promoLabel', 'storeRating', 'reviewCountLabel', 'shippingEstimate', 'locationLabel',
         'reviews', 'updatedAt'
       ])
       && data.storeName is string && data.storeName.size() >= 1 && data.storeName.size() <= 80
@@ -187,6 +187,7 @@ service cloud.firestore {
       && (!('badgeColor' in data) || (data.badgeColor is string && data.badgeColor.size() <= 20))
       && (!('promoLabel' in data) || (data.promoLabel is string && data.promoLabel.size() <= 40))
       && (!('storeRating' in data) || (data.storeRating is number && data.storeRating >= 0 && data.storeRating <= 5))
+      && (!('reviewCountLabel' in data) || (data.reviewCountLabel is string && data.reviewCountLabel.size() <= 30))
       && (!('shippingEstimate' in data) || (data.shippingEstimate is string && data.shippingEstimate.size() <= 30))
       && (!('locationLabel' in data) || (data.locationLabel is string && data.locationLabel.size() <= 40))
       && (!('reviews' in data) || (data.reviews is list && data.reviews.size() <= 300))
@@ -279,7 +280,7 @@ service cloud.firestore {
           'storeName', 'originPostalCode', 'originLabel', 'whatsappAdmin',
           'bankAccounts', 'qrisLabel', 'codNote', 'publicVouchers', 'categories',
           'storeAvatarUrl', 'badgeLabel', 'badgeColor',
-          'promoLabel', 'storeRating', 'shippingEstimate', 'locationLabel',
+          'promoLabel', 'storeRating', 'reviewCountLabel', 'shippingEstimate', 'locationLabel',
           'reviews', 'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(settingId);

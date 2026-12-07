@@ -5,6 +5,7 @@ import {
   STARTER_PRODUCTS,
   STUDIO_IMAGE_PRESETS,
   esc,
+  formatDisplayReviewCount,
   formatIdr,
   getApiUrl,
   getResolvedCategories,
@@ -132,6 +133,7 @@ let settingsForm = {
   badgeColor: DEFAULT_STORE_SETTINGS.badgeColor || '#d0011b',
   promoLabel: DEFAULT_STORE_SETTINGS.promoLabel || '',
   storeRating: String(DEFAULT_STORE_SETTINGS.storeRating ?? 5.0),
+  reviewCountLabel: DEFAULT_STORE_SETTINGS.reviewCountLabel || '',
   shippingEstimate: DEFAULT_STORE_SETTINGS.shippingEstimate ?? '1-3 Hari',
   locationLabel: DEFAULT_STORE_SETTINGS.locationLabel ?? 'Kartasura, Solo',
 };
@@ -204,6 +206,7 @@ function hydrateSettingsFromDoc(data) {
     badgeColor: storeSettings.badgeColor || '#d0011b',
     promoLabel: storeSettings.promoLabel || '',
     storeRating: String(storeSettings.storeRating ?? 5.0),
+    reviewCountLabel: storeSettings.reviewCountLabel || '',
     shippingEstimate: storeSettings.shippingEstimate !== undefined ? storeSettings.shippingEstimate : '1-3 Hari',
     locationLabel: storeSettings.locationLabel !== undefined ? storeSettings.locationLabel : 'Kartasura, Solo',
   };
@@ -819,6 +822,7 @@ async function seedStarterProducts() {
       badgeColor: storeSettings.badgeColor || '#d0011b',
       promoLabel: storeSettings.promoLabel || '',
       storeRating: storeSettings.storeRating ?? 5.0,
+      reviewCountLabel: storeSettings.reviewCountLabel || '',
       shippingEstimate:
         storeSettings.shippingEstimate !== undefined ? storeSettings.shippingEstimate : '1-3 Hari',
       locationLabel:
@@ -1708,7 +1712,15 @@ async function syncStoreSettingsDoc(
     badgeLabel: settingsForm.badgeLabel.trim().slice(0, 30),
     badgeColor: settingsForm.badgeColor.trim().slice(0, 20) || '#d0011b',
     promoLabel: settingsForm.promoLabel.trim().slice(0, 40),
-    storeRating: Math.min(5, Math.max(0, Number(Number(settingsForm.storeRating || 5).toFixed(1)))),
+    storeRating: (() => {
+      const n = Number(String(settingsForm.storeRating ?? '5').replace(',', '.'));
+      return Number.isFinite(n) ? Math.min(5, Math.max(0, Number(n.toFixed(1)))) : 5.0;
+    })(),
+    reviewCountLabel: String(settingsForm.reviewCountLabel || '')
+      .trim()
+      .replace(/\s*ulasan$/i, '')
+      .trim()
+      .slice(0, 30),
     shippingEstimate: settingsForm.shippingEstimate.trim().slice(0, 30),
     locationLabel: settingsForm.locationLabel.trim().slice(0, 40),
     categories: cleanCats,
@@ -2412,13 +2424,18 @@ function renderSettingsTabHtml() {
 
           <div class="grid-2" style="gap:10px">
             <div>
-              <label class="label">Label Promo Oranye (Semua Produk)</label>
-              <input type="text" id="set-promo-label" maxlength="40" class="input" value="${esc(settingsForm.promoLabel)}" placeholder="Opsional (mis. Promo Terbatas)" />
-            </div>
-            <div>
-              <label class="label">Rating Toko (0 - 5.0)</label>
+              <label class="label">Rating Bintang Toko (0 - 5.0)</label>
               <input type="number" id="set-store-rating" min="0" max="5" step="0.1" class="input tabular-nums" value="${esc(settingsForm.storeRating)}" />
             </div>
+            <div>
+              <label class="label">Jumlah Ulasan Ditampilkan</label>
+              <input type="text" id="set-review-count-label" maxlength="30" class="input" value="${esc(settingsForm.reviewCountLabel)}" placeholder="Mis. 10.000+ (kosong = otomatis)" />
+            </div>
+          </div>
+
+          <div>
+            <label class="label">Label Promo Oranye (Semua Produk)</label>
+            <input type="text" id="set-promo-label" maxlength="40" class="input" value="${esc(settingsForm.promoLabel)}" placeholder="Opsional (mis. Promo Terbatas)" />
           </div>
 
           <div class="grid-2" style="gap:10px">
@@ -2571,7 +2588,15 @@ function renderSettingsTabHtml() {
           <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px">
             <div>
               <h2 style="margin:0;font-size:16px;font-weight:600">Kelola Penilaian &amp; Ulasan Toko</h2>
-              <p style="margin:2px 0 0;font-size:12px;color:var(--muted)">Tampil saat pembeli menekan Penilaian Toko di halaman Info Produk.</p>
+              <p style="margin:2px 0 0;font-size:12px;color:var(--muted)">
+                Ditampilkan: <span id="set-review-preview"><strong>&#9733; ${(() => {
+                  const n = Number(String(settingsForm.storeRating || '').replace(',', '.'));
+                  if (n > 0) return Math.min(5, n).toFixed(1);
+                  return sReviews.length > 0
+                    ? (sReviews.reduce((s, r) => s + Number(r.rating || 5), 0) / sReviews.length).toFixed(1)
+                    : '5.0';
+                })()}</strong> (${esc(formatDisplayReviewCount({ reviewCountLabel: settingsForm.reviewCountLabel }, sReviews.length))} ulasan)</span> · Maks. 300 ulasan terbaca.
+              </p>
             </div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
               <span class="tabular-nums" style="font-size:12px;font-weight:500;color:var(--muted)">${sReviews.length}/300 ulasan</span>
@@ -3387,7 +3412,36 @@ function bindDashboardEvents() {
     bindSetting('#set-cod-note', 'codNote');
     bindSetting('#set-avatar-url', 'storeAvatarUrl');
     bindSetting('#set-promo-label', 'promoLabel');
-    bindSetting('#set-store-rating', 'storeRating');
+    const reviewSummaryPreviewEl = root.querySelector('#set-review-preview');
+    const refreshReviewSummaryPreview = () => {
+      if (!reviewSummaryPreviewEl) return;
+      const n = Number(String(settingsForm.storeRating || '').replace(',', '.'));
+      const starTxt =
+        n > 0
+          ? Math.min(5, n).toFixed(1)
+          : sReviews.length > 0
+            ? (sReviews.reduce((s, r) => s + Number(r.rating || 5), 0) / sReviews.length).toFixed(1)
+            : '5.0';
+      const cntTxt = formatDisplayReviewCount(
+        { reviewCountLabel: settingsForm.reviewCountLabel },
+        sReviews.length,
+      );
+      reviewSummaryPreviewEl.innerHTML = `<strong>&#9733; ${esc(starTxt)}</strong> (${esc(cntTxt)} ulasan)`;
+    };
+    const ratingEl = root.querySelector('#set-store-rating');
+    if (ratingEl) {
+      ratingEl.oninput = (e) => {
+        settingsForm.storeRating = e.target.value;
+        refreshReviewSummaryPreview();
+      };
+    }
+    const revCntEl = root.querySelector('#set-review-count-label');
+    if (revCntEl) {
+      revCntEl.oninput = (e) => {
+        settingsForm.reviewCountLabel = e.target.value;
+        refreshReviewSummaryPreview();
+      };
+    }
     bindSetting('#set-ship-est', 'shippingEstimate');
     bindSetting('#set-loc-label', 'locationLabel');
 

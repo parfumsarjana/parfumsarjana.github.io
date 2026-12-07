@@ -192,6 +192,7 @@
         "badgeColor": { "type": "string", "maxLength": 20 },
         "promoLabel": { "type": "string", "maxLength": 40 },
         "storeRating": { "type": "number" },
+        "reviewCountLabel": { "type": "string", "maxLength": 30 },
         "shippingEstimate": { "type": "string", "maxLength": 30 },
         "locationLabel": { "type": "string", "maxLength": 40 },
         "reviews": { "type": "array" },

@@ -75,6 +75,7 @@ export const DEFAULT_STORE_SETTINGS = {
   badgeColor: '#d0011b',
   promoLabel: '',
   storeRating: 5.0,
+  reviewCountLabel: '',
   shippingEstimate: '1-3 Hari',
   locationLabel: 'Kartasura, Solo',
   publicVouchers: [],
@@ -370,6 +371,15 @@ export function formatSoldCount(count) {
     return `${Math.floor(n / 1000)}RB+`;
   }
   return String(n);
+}
+
+export function formatDisplayReviewCount(settings, fallbackCount = 0) {
+  const raw = String(settings?.reviewCountLabel || '')
+    .trim()
+    .replace(/\s*ulasan$/i, '')
+    .trim()
+    .slice(0, 30);
+  return raw || String(Math.max(0, Number(fallbackCount) || 0));
 }
 
 export function slugify(text) {
