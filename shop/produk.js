@@ -563,45 +563,32 @@ function render() {
         ${!isSingleMode && (tiers.length > 0 || variants.length > 1) ? `
           <section class="pdp-block pdp-mobile-quick-variants">
             <button type="button" data-open-variant-popup style="width:100%;border:0;background:transparent;padding:0;display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;text-align:left">
-              <span style="font-size:13px;font-weight:600;color:var(--ink)">Pilih Varian</span>
+              <span style="font-size:13px;font-weight:600;color:var(--ink)">${esc(tiers[0]?.name || (product.variantTier1Name || '').trim() || 'Pilih Varian')}</span>
               <span style="display:inline-flex;align-items:center;gap:4px;min-width:0;color:var(--muted);font-size:12px">
                 <span class="truncate" style="max-width:190px">${esc(String(activeVariant?.label || '').replace(/\s*\/\s*/g, ', '))}</span>
                 ${icon('chevronRight', 15)}
               </span>
             </button>
-            <div class="variant-preview-row">
+            <div class="variant-scroll-strip">
               ${tiers.length > 0
-                ? tiers
-                    .map((tier, tIdx) => {
-                      const curVal = (selectedValues[tIdx] || '').toLowerCase();
-                      return `
-                        <div class="variant-preview-group">
-                          <span class="variant-preview-label">${esc(tier.name)}:</span>
-                          ${tier.options
-                            .map((opt) => {
-                              const optLow = opt.label.toLowerCase();
-                              const isSel = optLow === curVal;
-                              const hasStock = variants.some((v) => {
-                                if ((v.stock || 0) <= 0) return false;
-                                const vals = getVariantTierValues(v);
-                                return (vals[tIdx] || '').toLowerCase() === optLow;
-                              });
-                              return `<button type="button" data-open-variant-popup class="variant-option-btn ${isSel ? 'selected' : ''} ${!hasStock ? 'opacity-50' : ''}" style="padding:5px 11px">${esc(opt.label)}</button>`;
-                            })
-                            .join('')}
-                        </div>`;
+                ? tiers[0].options
+                    .map((opt) => {
+                      const optLow = opt.label.toLowerCase();
+                      const isSel = optLow === (selectedValues[0] || '').toLowerCase();
+                      const hasStock = variants.some((v) => {
+                        if ((v.stock || 0) <= 0) return false;
+                        const vals = getVariantTierValues(v);
+                        return (vals[0] || '').toLowerCase() === optLow;
+                      });
+                      return `<button type="button" data-open-variant-popup class="variant-option-btn ${isSel ? 'selected' : ''} ${!hasStock ? 'opacity-50' : ''}" style="padding:6px 12px">${esc(opt.label)}</button>`;
                     })
                     .join('')
-                : `
-                  <div class="variant-preview-group">
-                    <span class="variant-preview-label">${esc((product.variantTier1Name || '').trim() || 'Varian')}:</span>
-                    ${variants
-                      .map((v) => {
-                        const isSel = v.id === activeVariant?.id;
-                        return `<button type="button" data-open-variant-popup class="variant-option-btn ${isSel ? 'selected' : ''}" style="padding:5px 11px">${esc(v.tier1Value || v.label)}</button>`;
-                      })
-                      .join('')}
-                  </div>`}
+                : variants
+                    .map((v) => {
+                      const isSel = v.id === activeVariant?.id;
+                      return `<button type="button" data-open-variant-popup class="variant-option-btn ${isSel ? 'selected' : ''}" style="padding:6px 12px">${esc(v.tier1Value || v.label)}</button>`;
+                    })
+                    .join('')}
             </div>
           </section>` : `
           <section class="pdp-block pdp-mobile-quick-variants" data-open-variant-popup style="cursor:pointer;flex-direction:row;align-items:center;justify-content:space-between;font-size:12px">

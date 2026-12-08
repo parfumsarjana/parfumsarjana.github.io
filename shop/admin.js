@@ -28,6 +28,7 @@ import {
   doc,
   getDoc,
   handleFirestoreError,
+  limit,
   onAuthStateChanged,
   onSnapshot,
   OperationType,
@@ -61,17 +62,56 @@ const root = document.getElementById('admin-root');
 let authReady = false;
 let currentUser = null;
 let authError = '';
-let activeTab = 'products'; // 'products' | 'orders' | 'settings'
+let activeTab = 'products'; // 'products' | 'orders' | 'gallery' | 'settings'
 let statusFilter = 'all';
 
 let products = [];
 let orders = [];
 let promos = [];
+let galleryDocs = [];
 let storeSettings = { ...DEFAULT_STORE_SETTINGS };
 
 let unsubProducts = null;
 let unsubOrders = null;
 let unsubPromos = null;
+let unsubGallery = null;
+
+// Products filter & bulk edit state
+let productSearch = '';
+let productCategoryFilter = 'all';
+let selectedProductIds = new Set();
+let confirmBulkDelete = false;
+let bulkDeleting = false;
+
+let showBulkEditModal = false;
+let bulkStatusMode = 'keep'; // 'keep' | 'active' | 'inactive'
+let bulkCategoryMode = 'keep'; // 'keep' | 'add' | 'replace'
+let bulkCategories = [];
+let bulkMinQty = '';
+let bulkMaxQty = '';
+let bulkPriceMode = 'keep'; // 'keep' | 'set' | 'delta_rp' | 'delta_pct'
+let bulkPriceVal = '';
+let bulkOrigMode = 'keep'; // 'keep' | 'set' | 'clear'
+let bulkOrigVal = '';
+let bulkStockMode = 'keep'; // 'keep' | 'set' | 'delta'
+let bulkStockVal = '';
+let bulkWeightVal = '';
+let bulkImageMode = 'keep'; // 'keep' | 'cover' | 'append'
+let bulkImageUrl = '';
+let savingBulkEdit = false;
+
+// Gallery & Gallery Picker state
+let galleryFilter = 'all'; // 'all' | 'used' | 'saved' | 'presets'
+let gallerySearch = '';
+let galleryUrlLabel = '';
+let galleryUrlInput = '';
+let savingGallery = false;
+let confirmDeleteGalleryId = null;
+
+let showGalleryPicker = false;
+let galleryPickerTarget = 'product'; // 'product' | 'bulk'
+let galleryPickerSearch = '';
+let galleryPickerSelected = [];
 
 let biteshipHealth = {
   available: false,
@@ -356,6 +396,10 @@ function stopAdminListeners() {
     unsubPromos();
     unsubPromos = null;
   }
+  if (unsubGallery) {
+    unsubGallery();
+    unsubGallery = null;
+  }
 }
 
 function startAdminListeners() {
@@ -365,6 +409,10 @@ function startAdminListeners() {
     collection(db, 'products'),
     (snap) => {
       products = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      const validIds = new Set(products.map((p) => p.id));
+      for (const id of Array.from(selectedProductIds)) {
+        if (!validIds.has(id)) selectedProductIds.delete(id);
+      }
       render();
     },
     (err) => handleFirestoreError(err, OperationType.LIST, 'products'),
@@ -387,6 +435,15 @@ function startAdminListeners() {
       render();
     },
     (err) => handleFirestoreError(err, OperationType.LIST, 'promos'),
+  );
+
+  unsubGallery = onSnapshot(
+    query(collection(db, 'galleryImages'), orderBy('createdAt', 'desc'), limit(200)),
+    (snap) => {
+      galleryDocs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      render();
+    },
+    (err) => handleFirestoreError(err, OperationType.LIST, 'galleryImages'),
   );
 }
 
@@ -2192,12 +2249,460 @@ async function cancelBiteship(order, biteshipId) {
   }
 }
 
+function getGalleryItems() {
+  const byKey = new Map();
+
+  const ensureEntry = (rawUrl, fallbackLabel) => {
+    const cleanRaw = String(rawUrl || '').trim();
+    if (!cleanRaw) return null;
+    const norm = normalizeImageUrl(cleanRaw);
+    const key = norm;
+    let entry = byKey.get(key);
+    if (!entry) {
+      entry = {
+        key,
+        url: norm,
+        rawUrl: cleanRaw,
+        label: String(fallbackLabel || '').trim() || 'Foto Toko',
+        docId: null,
+        inGalleryCollection: false,
+        isPreset: false,
+        usedInAvatar: false,
+        usedInProducts: [],
+      };
+      byKey.set(key, entry);
+    }
+    return entry;
+  };
+
+  for (const g of galleryDocs) {
+    const entry = ensureEntry(g.url, g.label || 'Foto Galeri');
+    if (!entry) continue;
+    entry.docId = g.id;
+    entry.inGalleryCollection = true;
+    if (g.label) entry.label = String(g.label).trim();
+  }
+
+  for (const prod of products) {
+    const list =
+      Array.isArray(prod.images) && prod.images.length > 0
+        ? prod.images
+        : prod.imageUrl
+          ? [prod.imageUrl]
+          : [];
+    const seenOnProd = new Set();
+    for (let idx = 0; idx < list.length; idx += 1) {
+      const entry = ensureEntry(list[idx], `${prod.title || 'Produk'} (${idx + 1})`);
+      if (!entry || seenOnProd.has(entry.key)) continue;
+      seenOnProd.add(entry.key);
+      entry.usedInProducts.push({ id: prod.id, title: prod.title || prod.slug || prod.id });
+    }
+  }
+
+  if (storeSettings.storeAvatarUrl) {
+    const av = ensureEntry(storeSettings.storeAvatarUrl, 'Foto Profil Toko');
+    if (av) av.usedInAvatar = true;
+  }
+
+  for (const preset of STUDIO_IMAGE_PRESETS) {
+    const entry = ensureEntry(preset.url, preset.label);
+    if (!entry) continue;
+    entry.isPreset = true;
+    if (!entry.inGalleryCollection && entry.usedInProducts.length === 0) {
+      entry.label = preset.label;
+    }
+  }
+
+  return Array.from(byKey.values());
+}
+
+async function persistImagesToGallery(entries, silent = false) {
+  const validEntries = (entries || [])
+    .map((item) => ({
+      label: String(item.label || 'Foto Toko').trim().slice(0, 120) || 'Foto Toko',
+      url: String(item.url || '').trim().slice(0, 250000),
+    }))
+    .filter((item) => item.url.length > 0);
+  if (validEntries.length === 0) return 0;
+
+  const existingKeys = new Set(galleryDocs.map((g) => normalizeImageUrl(g.url)));
+  const toSave = [];
+  for (const item of validEntries) {
+    const norm = normalizeImageUrl(item.url);
+    if (existingKeys.has(norm)) continue;
+    existingKeys.add(norm);
+    toSave.push(item);
+  }
+  if (toSave.length === 0) return 0;
+
+  let savedCount = 0;
+  try {
+    for (let i = 0; i < toSave.length; i += 200) {
+      const chunk = toSave.slice(i, i + 200);
+      const batch = writeBatch(db);
+      for (let j = 0; j < chunk.length; j += 1) {
+        const docId = `gal-${Date.now().toString(36)}-${i + j}-${Math.random().toString(36).slice(2, 6)}`;
+        batch.set(doc(db, 'galleryImages', docId), {
+          label: chunk[j].label,
+          url: chunk[j].url,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        savedCount += 1;
+      }
+      await batch.commit();
+    }
+    return savedCount;
+  } catch (err) {
+    if (!silent) {
+      showToast('Gagal menyimpan foto ke galeri.');
+      handleFirestoreError(err, OperationType.WRITE, 'galleryImages');
+    }
+    return 0;
+  }
+}
+
+async function handleGalleryUploadFiles(files) {
+  if (!files || files.length === 0) return;
+  savingGallery = true;
+  render();
+  try {
+    const compressed = await Promise.all(
+      Array.from(files)
+        .slice(0, 20)
+        .map(async (file) => ({
+          label: String(file.name || 'Foto')
+            .replace(/\.[^.]+$/, '')
+            .replace(/[-_]+/g, ' ')
+            .trim()
+            .slice(0, 120) || 'Foto Toko',
+          url: await compressImageToDataUrl(file, 500, 0.72),
+        })),
+    );
+    const saved = await persistImagesToGallery(compressed);
+    showToast(
+      saved > 0
+        ? `${saved} foto ditambahkan ke Galeri Toko.`
+        : 'Foto tersebut sudah tersedia di Galeri.',
+    );
+  } catch {
+    showToast('Gagal memproses file foto.');
+  } finally {
+    savingGallery = false;
+    render();
+  }
+}
+
+async function handleGalleryAddUrl(e) {
+  e.preventDefault();
+  const rawUrl = galleryUrlInput.trim().slice(0, 250000);
+  if (
+    !rawUrl ||
+    (!/^https?:\/\//i.test(rawUrl) && !rawUrl.startsWith('/shop/') && !rawUrl.startsWith('data:image/'))
+  ) {
+    showToast('Masukkan URL foto valid (https://... atau /shop/img/...).');
+    return;
+  }
+  const label = galleryUrlLabel.trim().slice(0, 120) || 'Foto Galeri';
+  savingGallery = true;
+  render();
+  try {
+    const saved = await persistImagesToGallery([{ label, url: rawUrl }]);
+    galleryUrlInput = '';
+    galleryUrlLabel = '';
+    showToast(saved > 0 ? 'Foto berhasil disimpan ke Galeri.' : 'Foto sudah ada di Galeri.');
+  } finally {
+    savingGallery = false;
+    render();
+  }
+}
+
+async function handleDeleteGalleryDoc(docId) {
+  if (!docId) return;
+  try {
+    await deleteDoc(doc(db, 'galleryImages', docId));
+    confirmDeleteGalleryId = null;
+    showToast('Foto dihapus dari daftar Galeri.');
+  } catch (err) {
+    showToast('Gagal menghapus foto dari Galeri.');
+    handleFirestoreError(err, OperationType.DELETE, `galleryImages/${docId}`);
+  }
+}
+
+function getFilteredProducts() {
+  const q = productSearch.trim().toLowerCase();
+  return products.filter((p) => {
+    const cats =
+      Array.isArray(p.categories) && p.categories.length > 0 ? p.categories : [p.category];
+    if (productCategoryFilter !== 'all' && !cats.includes(productCategoryFilter)) {
+      return false;
+    }
+    if (!q) return true;
+    const matchTitle = String(p.title || '').toLowerCase().includes(q);
+    const matchSku = (p.variants || []).some((v) =>
+      String(v.sku || '').toLowerCase().includes(q),
+    );
+    return matchTitle || matchSku;
+  });
+}
+
+function openBulkEditModal() {
+  if (selectedProductIds.size === 0) return;
+  bulkStatusMode = 'keep';
+  bulkCategoryMode = 'keep';
+  bulkCategories = [];
+  bulkMinQty = '';
+  bulkMaxQty = '';
+  bulkPriceMode = 'keep';
+  bulkPriceVal = '';
+  bulkOrigMode = 'keep';
+  bulkOrigVal = '';
+  bulkStockMode = 'keep';
+  bulkStockVal = '';
+  bulkWeightVal = '';
+  bulkImageMode = 'keep';
+  bulkImageUrl = '';
+  showBulkEditModal = true;
+  render();
+}
+
+async function handleBulkDeleteProducts() {
+  const targets = products.filter((p) => selectedProductIds.has(p.id));
+  if (targets.length === 0) return;
+  bulkDeleting = true;
+  render();
+  try {
+    for (let i = 0; i < targets.length; i += 250) {
+      const chunk = targets.slice(i, i + 250);
+      const batch = writeBatch(db);
+      for (const prod of chunk) {
+        batch.delete(doc(db, 'products', prod.id));
+      }
+      await batch.commit();
+    }
+    const count = targets.length;
+    selectedProductIds.clear();
+    confirmBulkDelete = false;
+    showToast(`${count} produk berhasil dihapus.`);
+  } catch (err) {
+    showToast('Gagal menghapus sebagian produk.');
+    handleFirestoreError(err, OperationType.DELETE, 'products/bulk');
+  } finally {
+    bulkDeleting = false;
+    render();
+  }
+}
+
+async function handleSaveBulkEdit(e) {
+  e.preventDefault();
+  const selectedList = products.filter((p) => selectedProductIds.has(p.id));
+  if (selectedList.length === 0) return;
+
+  const hasMinQty = bulkMinQty.trim() !== '';
+  const hasMaxQty = bulkMaxQty.trim() !== '';
+  const hasPriceEdit = bulkPriceMode !== 'keep' && bulkPriceVal.trim() !== '';
+  const hasOrigEdit =
+    bulkOrigMode === 'clear' || (bulkOrigMode === 'set' && bulkOrigVal.trim() !== '');
+  const hasStockEdit = bulkStockMode !== 'keep' && bulkStockVal.trim() !== '';
+  const hasWeightEdit = bulkWeightVal.trim() !== '';
+  const hasCatEdit = bulkCategoryMode !== 'keep' && bulkCategories.length > 0;
+  const hasImgEdit = bulkImageMode !== 'keep' && bulkImageUrl.trim() !== '';
+  const hasStatusEdit = bulkStatusMode !== 'keep';
+
+  if (
+    !hasStatusEdit &&
+    !hasCatEdit &&
+    !hasMinQty &&
+    !hasMaxQty &&
+    !hasPriceEdit &&
+    !hasOrigEdit &&
+    !hasStockEdit &&
+    !hasWeightEdit &&
+    !hasImgEdit
+  ) {
+    showToast('Pilih minimal satu perubahan untuk diterapkan ke produk.');
+    return;
+  }
+
+  savingBulkEdit = true;
+  render();
+  try {
+    for (let i = 0; i < selectedList.length; i += 250) {
+      const chunk = selectedList.slice(i, i + 250);
+      const batch = writeBatch(db);
+
+      for (const prod of chunk) {
+        const updatePayload = { updatedAt: serverTimestamp() };
+
+        if (hasStatusEdit) {
+          updatePayload.active = bulkStatusMode === 'active';
+        }
+
+        if (hasCatEdit) {
+          const oldCats =
+            Array.isArray(prod.categories) && prod.categories.length > 0
+              ? prod.categories
+              : [prod.category || getActiveCategories()[0]];
+          let nextCats;
+          if (bulkCategoryMode === 'replace') {
+            nextCats = [...bulkCategories];
+          } else {
+            const seen = new Set(oldCats.map((c) => c.toLowerCase()));
+            nextCats = [...oldCats];
+            for (const c of bulkCategories) {
+              if (!seen.has(c.toLowerCase())) {
+                seen.add(c.toLowerCase());
+                nextCats.push(c);
+              }
+            }
+          }
+          const cleanCats = nextCats
+            .map((c) => String(c || '').trim().slice(0, 60))
+            .filter(Boolean)
+            .slice(0, 10);
+          if (cleanCats.length > 0) {
+            updatePayload.category = cleanCats[0];
+            updatePayload.categories = cleanCats;
+          }
+        }
+
+        if (hasMinQty || hasMaxQty) {
+          const nextMin = hasMinQty
+            ? Math.min(1000, Math.max(1, Math.round(Number(bulkMinQty) || 1)))
+            : Math.max(1, Number(prod.minOrderQty) || 1);
+          const rawMax = hasMaxQty
+            ? Math.min(10000, Math.max(0, Math.round(Number(bulkMaxQty) || 0)))
+            : Math.max(0, Number(prod.maxOrderQty) || 0);
+          const nextMax = rawMax > 0 && rawMax < nextMin ? nextMin : rawMax;
+          updatePayload.minOrderQty = nextMin;
+          updatePayload.maxOrderQty = nextMax;
+        }
+
+        if (hasImgEdit) {
+          const cleanImg = bulkImageUrl.trim().slice(0, 250000);
+          const existingImgs =
+            Array.isArray(prod.images) && prod.images.length > 0
+              ? prod.images.filter(Boolean)
+              : prod.imageUrl
+                ? [prod.imageUrl]
+                : [];
+          const normTarget = normalizeImageUrl(cleanImg);
+          let nextImgs;
+          if (bulkImageMode === 'cover') {
+            nextImgs = [
+              cleanImg,
+              ...existingImgs.filter((im) => normalizeImageUrl(im) !== normTarget),
+            ].slice(0, 6);
+          } else {
+            const alreadyHas = existingImgs.some((im) => normalizeImageUrl(im) === normTarget);
+            nextImgs = alreadyHas ? existingImgs : [...existingImgs, cleanImg].slice(0, 6);
+          }
+          if (nextImgs.length > 0) {
+            updatePayload.imageUrl = nextImgs[0];
+            updatePayload.images = nextImgs;
+          }
+        }
+
+        if (hasPriceEdit || hasOrigEdit || hasStockEdit || hasWeightEdit) {
+          const oldVars =
+            Array.isArray(prod.variants) && prod.variants.length > 0
+              ? prod.variants
+              : [
+                  {
+                    id: 'v-single',
+                    label: 'Standar',
+                    tierValues: [],
+                    tierOptionIds: [],
+                    tier1Value: 'Standar',
+                    tier2Value: '',
+                    sku: '',
+                    price: Number(prod.minPrice || 0),
+                    originalPrice: Number(prod.originalPrice || 0),
+                    stock: Number(prod.totalStock || 0),
+                    weightGrams: 150,
+                  },
+                ];
+
+          const nextVars = oldVars.map((v) => {
+            let nextPrice = Math.max(0, Math.round(Number(v.price) || 0));
+            if (hasPriceEdit) {
+              const pVal = Number(bulkPriceVal) || 0;
+              if (bulkPriceMode === 'set') {
+                nextPrice = Math.max(0, Math.round(pVal));
+              } else if (bulkPriceMode === 'delta_rp') {
+                nextPrice = Math.max(0, Math.round(nextPrice + pVal));
+              } else if (bulkPriceMode === 'delta_pct') {
+                nextPrice = Math.max(0, Math.round(nextPrice * (1 + pVal / 100)));
+              }
+            }
+
+            let nextOrig = Math.max(0, Math.round(Number(v.originalPrice) || 0));
+            if (hasOrigEdit) {
+              nextOrig =
+                bulkOrigMode === 'clear' ? 0 : Math.max(0, Math.round(Number(bulkOrigVal) || 0));
+            }
+
+            let nextStock = Math.max(0, Math.round(Number(v.stock) || 0));
+            if (hasStockEdit) {
+              const sVal = Number(bulkStockVal) || 0;
+              if (bulkStockMode === 'set') {
+                nextStock = Math.max(0, Math.round(sVal));
+              } else if (bulkStockMode === 'delta') {
+                nextStock = Math.max(0, Math.round(nextStock + sVal));
+              }
+            }
+
+            const nextWeight = hasWeightEdit
+              ? Math.max(10, Math.round(Number(bulkWeightVal) || 150))
+              : Math.max(10, Math.round(Number(v.weightGrams) || 150));
+
+            return {
+              ...v,
+              price: nextPrice,
+              originalPrice: nextOrig,
+              stock: nextStock,
+              weightGrams: nextWeight,
+            };
+          });
+
+          const prices = nextVars.map((v) => v.price);
+          updatePayload.variants = nextVars;
+          updatePayload.minPrice = Math.min(...prices);
+          updatePayload.maxPrice = Math.max(...prices);
+          updatePayload.totalStock = nextVars.reduce((sum, v) => sum + v.stock, 0);
+        }
+
+        batch.update(doc(db, 'products', prod.id), updatePayload);
+      }
+
+      await batch.commit();
+    }
+
+    const updatedCount = selectedList.length;
+    showBulkEditModal = false;
+    selectedProductIds.clear();
+    confirmBulkDelete = false;
+    showToast(`${updatedCount} produk berhasil diperbarui secara massal.`);
+  } catch (err) {
+    showToast('Gagal menyimpan perubahan massal.');
+    handleFirestoreError(err, OperationType.UPDATE, 'products/bulk');
+  } finally {
+    savingBulkEdit = false;
+    render();
+  }
+}
+
 function renderProductsTabHtml() {
+  const filtered = getFilteredProducts();
+  const allFilteredSelected =
+    filtered.length > 0 && filtered.every((p) => selectedProductIds.has(p.id));
+  const selectedCount = selectedProductIds.size;
+
   return `
     <div style="margin-top:24px">
-      <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px">
+      <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px">
         <p style="margin:0;font-size:13px;color:#475569">
-          Kelola katalog parfum, variasi bertingkat, kode SKU, harga coret per varian, stok, dan import/export produk.
+          Kelola katalog parfum, edit massal harga/stok/kategori, variasi bertingkat, dan import/export produk.
         </p>
         <div style="display:flex;flex-wrap:wrap;gap:8px">
           <button type="button" id="btn-export-json" class="btn btn-outline">${icon('download', 14)}<span>Export JSON</span></button>
@@ -2209,11 +2714,76 @@ function renderProductsTabHtml() {
         </div>
       </div>
 
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:14px">
+        <div style="position:relative;flex:1;min-width:200px;max-width:340px">
+          <input
+            type="text"
+            id="prod-search-in"
+            class="input"
+            style="padding-left:34px"
+            value="${esc(productSearch)}"
+            placeholder="Cari nama produk atau SKU..."
+          />
+          <span style="position:absolute;left:11px;top:50%;transform:translateY(-50%);color:#94a3b8;display:inline-flex;pointer-events:none">${icon('search', 14)}</span>
+        </div>
+        <select id="prod-cat-filter" class="select" style="width:auto;min-width:170px">
+          <option value="all" ${productCategoryFilter === 'all' ? 'selected' : ''}>Semua Kategori</option>
+          ${getActiveCategories()
+            .map((cat) => `<option value="${esc(cat)}" ${productCategoryFilter === cat ? 'selected' : ''}>${esc(cat)}</option>`)
+            .join('')}
+        </select>
+        <span class="tabular-nums" style="font-size:12px;color:var(--muted);margin-left:auto">
+          Menampilkan ${filtered.length} dari ${products.length} produk
+        </span>
+      </div>
+
+      ${
+        selectedCount > 0
+          ? `
+        <div class="admin-bulk-bar">
+          <div style="display:flex;align-items:center;gap:10px;font-size:13px;font-weight:600">
+            <span class="tabular-nums">${selectedCount} produk dipilih</span>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+            <button type="button" id="btn-open-bulk-edit" class="btn" style="background:#ffffff;color:#000000;border:1px solid #ffffff">
+              ${icon('edit', 14)}<span>Edit Massal (${selectedCount})</span>
+            </button>
+            ${
+              confirmBulkDelete
+                ? `
+                  <button type="button" id="btn-bulk-delete-confirm" class="btn" style="background:#dc2626;color:#ffffff;border:1px solid #dc2626" ${bulkDeleting ? 'disabled' : ''}>
+                    ${bulkDeleting ? 'Menghapus...' : `Ya, Hapus ${selectedCount} Produk`}
+                  </button>
+                  <button type="button" id="btn-bulk-delete-cancel" class="btn" style="background:transparent;color:#ffffff;border:1px solid rgba(255,255,255,0.35)">Batal</button>
+                `
+                : `
+                  <button type="button" id="btn-bulk-delete-ask" class="btn" style="background:rgba(220,38,38,0.18);color:#fecaca;border:1px solid rgba(248,113,113,0.45)">
+                    ${icon('trash', 14)}<span>Hapus Massal</span>
+                  </button>
+                `
+            }
+            <button type="button" id="btn-bulk-clear" class="btn" style="background:transparent;color:#cbd5e1;border:1px solid rgba(255,255,255,0.25)">Batal Pilih</button>
+          </div>
+        </div>`
+          : ''
+      }
+
       <div class="table-wrap">
         <table class="admin-table">
           <thead>
             <tr>
+              <th style="width:40px;text-align:center">
+                <input
+                  type="checkbox"
+                  id="prod-select-all"
+                  class="admin-check"
+                  aria-label="Pilih semua produk tampil"
+                  ${allFilteredSelected ? 'checked' : ''}
+                  ${filtered.length === 0 ? 'disabled' : ''}
+                />
+              </th>
               <th>Produk</th>
+              <th>Status</th>
               <th>Kategori</th>
               <th>Harga</th>
               <th>Stok Total</th>
@@ -2223,10 +2793,12 @@ function renderProductsTabHtml() {
           </thead>
           <tbody>
             ${
-              products.length === 0
-                ? '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:32px">Belum ada produk di Firebase. Klik "Reset Katalog Awal" atau "Tambah Produk".</td></tr>'
-                : products
+              filtered.length === 0
+                ? '<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:32px">Tidak ada produk yang cocok. Klik "Tambah Produk" atau ubah filter pencarian.</td></tr>'
+                : filtered
                     .map((product) => {
+                      const isChecked = selectedProductIds.has(product.id);
+                      const isActive = product.active !== false;
                       const imgSrc =
                         (Array.isArray(product.images) && product.images[0]) || product.imageUrl;
                       const cats =
@@ -2247,7 +2819,16 @@ function renderProductsTabHtml() {
                           : 'Tanpa Maks';
 
                       return `
-                        <tr>
+                        <tr style="${isChecked ? 'background:#f8fafc' : ''}">
+                          <td style="text-align:center">
+                            <input
+                              type="checkbox"
+                              data-prod-select="${esc(product.id)}"
+                              class="admin-check"
+                              aria-label="Pilih ${esc(product.title)}"
+                              ${isChecked ? 'checked' : ''}
+                            />
+                          </td>
                           <td>
                             <div style="display:flex;align-items:center;gap:12px">
                               <div style="width:48px;height:36px;border-radius:6px;overflow:hidden;border:1px solid var(--border);flex-shrink:0">
@@ -2262,6 +2843,9 @@ function renderProductsTabHtml() {
                                 </div>
                               </div>
                             </div>
+                          </td>
+                          <td>
+                            <span class="status-chip ${isActive ? 'active' : 'inactive'}">${isActive ? 'Aktif' : 'Nonaktif'}</span>
                           </td>
                           <td style="color:#475569">${esc(cats.join(', '))}</td>
                           <td class="tabular-nums" style="font-weight:500">${esc(priceLabel)}</td>
@@ -2279,6 +2863,130 @@ function renderProductsTabHtml() {
           </tbody>
         </table>
       </div>
+    </div>`;
+}
+
+function renderGalleryTabHtml() {
+  const allItems = getGalleryItems();
+  const q = gallerySearch.trim().toLowerCase();
+  const filtered = allItems.filter((item) => {
+    if (galleryFilter === 'used' && item.usedInProducts.length === 0 && !item.usedInAvatar) return false;
+    if (galleryFilter === 'saved' && !item.inGalleryCollection) return false;
+    if (galleryFilter === 'presets' && !item.isPreset) return false;
+    if (!q) return true;
+    const matchLabel = item.label.toLowerCase().includes(q);
+    const matchProd = item.usedInProducts.some((p) => p.title.toLowerCase().includes(q));
+    return matchLabel || matchProd;
+  });
+
+  return `
+    <div style="margin-top:24px;display:flex;flex-direction:column;gap:16px">
+      <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px">
+        <div>
+          <h2 style="margin:0;font-size:16px;font-weight:600">Galeri Foto /shop (<span class="tabular-nums">${allItems.length}</span> foto)</h2>
+          <p style="margin:2px 0 0;font-size:12px;color:var(--muted)">Menampilkan seluruh foto yang dipakai di produk, avatar toko, foto bawaan, serta foto tersimpan di Galeri.</p>
+        </div>
+        <label class="btn btn-dark" style="cursor:pointer">
+          ${icon('imagePlus', 14)}<span>${savingGallery ? 'Mengunggah...' : 'Unggah ke Galeri'}</span>
+          <input type="file" id="gal-upload-input" accept="image/*" multiple class="hidden" ${savingGallery ? 'disabled' : ''} />
+        </label>
+      </div>
+
+      <form id="gal-url-form" class="card-box" style="background:var(--bg-soft);display:flex;flex-wrap:wrap;align-items:end;gap:10px">
+        <div style="flex:1;min-width:160px">
+          <label class="label" style="font-size:11px">Nama / Label Foto</label>
+          <input type="text" id="gal-url-label" maxlength="120" class="input" value="${esc(galleryUrlLabel)}" placeholder="Mis. Botol Oud Terbaru" />
+        </div>
+        <div style="flex:2;min-width:220px">
+          <label class="label" style="font-size:11px">URL Gambar (https://... atau /shop/img/...)</label>
+          <input type="text" id="gal-url-in" class="input" value="${esc(galleryUrlInput)}" placeholder="https://contoh.com/parfum.jpg" />
+        </div>
+        <button type="submit" class="btn btn-dark" style="padding:9px 14px" ${savingGallery ? 'disabled' : ''}>
+          ${icon('plus', 14)}<span>Simpan URL</span>
+        </button>
+      </form>
+
+      <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px">
+        <div style="display:flex;flex-wrap:wrap;gap:6px">
+          ${[
+            { id: 'all', label: `Semua (${allItems.length})` },
+            {
+              id: 'used',
+              label: `Dipakai di /shop (${allItems.filter((i) => i.usedInProducts.length > 0 || i.usedInAvatar).length})`,
+            },
+            {
+              id: 'saved',
+              label: `Tersimpan di Galeri (${allItems.filter((i) => i.inGalleryCollection).length})`,
+            },
+            {
+              id: 'presets',
+              label: `Bawaan Toko (${allItems.filter((i) => i.isPreset).length})`,
+            },
+          ]
+            .map(
+              (f) =>
+                `<button type="button" data-gal-filter="${f.id}" class="btn ${galleryFilter === f.id ? 'btn-dark' : 'btn-outline'}" style="padding:6px 12px">${esc(f.label)}</button>`,
+            )
+            .join('')}
+        </div>
+        <div style="position:relative;min-width:210px;flex:1;max-width:300px">
+          <input
+            type="text"
+            id="gal-search-in"
+            class="input"
+            style="padding-left:34px"
+            value="${esc(gallerySearch)}"
+            placeholder="Cari label atau nama produk..."
+          />
+          <span style="position:absolute;left:11px;top:50%;transform:translateY(-50%);color:#94a3b8;display:inline-flex;pointer-events:none">${icon('search', 14)}</span>
+        </div>
+      </div>
+
+      ${
+        filtered.length === 0
+          ? `<div class="card-box" style="text-align:center;color:var(--muted);padding:36px;font-size:13px">Tidak ada foto yang sesuai filter saat ini.</div>`
+          : `
+        <div class="gallery-grid">
+          ${filtered
+            .map((item) => {
+              const usageParts = [];
+              if (item.usedInProducts.length > 0) usageParts.push(`${item.usedInProducts.length} produk`);
+              if (item.usedInAvatar) usageParts.push('Avatar');
+              if (item.isPreset) usageParts.push('Bawaan');
+              const usageText = usageParts.length > 0 ? usageParts.join(' · ') : 'Galeri';
+              const usedNames = item.usedInProducts.map((p) => p.title).join(', ');
+              const isConfirmingDel = item.docId && confirmDeleteGalleryId === item.docId;
+
+              return `
+                <div class="gallery-card">
+                  <div class="gallery-thumb">
+                    <div class="img-wrap">${renderImg(item.url, item.label)}</div>
+                    <span class="gallery-badge" title="${esc(usedNames || usageText)}">${esc(usageText)}</span>
+                  </div>
+                  <div class="gallery-card-body">
+                    <div class="truncate" style="font-size:12px;font-weight:600;color:var(--ink)" title="${esc(item.label)}">${esc(item.label)}</div>
+                    <div class="truncate" style="font-size:11px;color:var(--muted)" title="${esc(usedNames)}">
+                      ${item.usedInProducts.length > 0 ? `Dipakai: ${esc(usedNames)}` : item.usedInAvatar ? 'Foto profil toko' : item.inGalleryCollection ? 'Siap dipakai di produk' : 'Aset bawaan toko'}
+                    </div>
+                    <div style="display:flex;align-items:center;gap:6px;margin-top:auto;padding-top:4px;flex-wrap:wrap">
+                      <button type="button" data-gal-copy="${esc(item.url)}" class="btn btn-outline" style="padding:4px 8px;font-size:11px;flex:1">
+                        ${icon('copy', 11)}<span>Salin</span>
+                      </button>
+                      ${
+                        !item.inGalleryCollection
+                          ? `<button type="button" data-gal-save="${esc(item.key)}" class="btn btn-outline" style="padding:4px 8px;font-size:11px" title="Simpan permanen ke koleksi Galeri">${icon('plus', 11)}<span>Simpan</span></button>`
+                          : isConfirmingDel
+                            ? `<button type="button" data-gal-del-yes="${esc(item.docId)}" class="btn" style="padding:4px 8px;font-size:11px;background:#dc2626;color:#fff;border-color:#dc2626">Hapus?</button>
+                               <button type="button" id="gal-del-no" class="btn btn-outline" style="padding:4px 8px;font-size:11px">Batal</button>`
+                            : `<button type="button" data-gal-del="${esc(item.docId)}" class="btn btn-danger-outline" style="padding:4px 8px;font-size:11px" aria-label="Hapus dari Galeri">${icon('trash', 11)}</button>`
+                      }
+                    </div>
+                  </div>
+                </div>`;
+            })
+            .join('')}
+        </div>`
+      }
     </div>`;
 }
 
@@ -3019,12 +3727,17 @@ function renderProductFormModalHtml() {
             <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px">
               <div>
                 <p style="margin:0;font-size:12px;font-weight:600">Foto Produk (Maksimal 6 Foto)</p>
-                <p style="margin:2px 0 0;font-size:11px;color:var(--muted)">Foto pertama menjadi sampul utama di katalog. Unggah satu atau beberapa gambar sekaligus.</p>
+                <p style="margin:2px 0 0;font-size:11px;color:var(--muted)">Foto pertama menjadi sampul utama di katalog. Bisa unggah baru atau pilih foto dari Galeri.</p>
               </div>
-              <label class="btn btn-dark" style="cursor:pointer">
-                ${icon('imagePlus', 14)}<span>Unggah Foto (${pImages.length}/6)</span>
-                <input type="file" id="pf-images-input" accept="image/*" multiple class="hidden" />
-              </label>
+              <div style="display:flex;flex-wrap:wrap;gap:8px">
+                <button type="button" id="pf-open-gallery-picker" class="btn btn-outline" ${pImages.length >= 6 ? 'disabled' : ''}>
+                  ${icon('grid', 14)}<span>Pilih dari Galeri</span>
+                </button>
+                <label class="btn btn-dark" style="cursor:pointer">
+                  ${icon('imagePlus', 14)}<span>Unggah Foto (${pImages.length}/6)</span>
+                  <input type="file" id="pf-images-input" accept="image/*" multiple class="hidden" />
+                </label>
+              </div>
             </div>
 
             <div class="photo-grid">
@@ -3320,6 +4033,283 @@ function render() {
     return;
   }
 
+function renderBulkEditModalHtml() {
+  if (!showBulkEditModal) return '';
+  const selectedProds = products.filter((p) => selectedProductIds.has(p.id));
+  const totalVariants = selectedProds.reduce((sum, p) => sum + ((p.variants || []).length || 1), 0);
+
+  return `
+    <div id="bulk-edit-modal-overlay" class="overlay center">
+      <form id="bulk-edit-form" class="sheet wide" style="max-width:760px">
+        <div class="sheet-header">
+          <div>
+            <h2 style="margin:0;font-size:16px">Edit Produk Massal (${selectedProds.length} Produk)</h2>
+            <p style="margin:2px 0 0;font-size:11px;color:var(--muted)">Hanya bagian yang diubah yang akan memperbarui ${selectedProds.length} produk (${totalVariants} varian).</p>
+          </div>
+          <button type="button" id="bulk-modal-close" class="btn-icon" aria-label="Tutup">${icon('x', 18)}</button>
+        </div>
+
+        <div class="sheet-body" style="display:flex;flex-direction:column;gap:14px">
+          <div style="display:flex;flex-wrap:wrap;gap:6px;padding:8px 10px;border-radius:8px;background:var(--bg-soft);border:1px solid var(--hairline)">
+            ${selectedProds
+              .slice(0, 8)
+              .map(
+                (p) =>
+                  `<span style="font-size:11px;font-weight:500;padding:3px 8px;border-radius:6px;background:#ffffff;border:1px solid var(--border)">${esc(p.title)}</span>`,
+              )
+              .join('')}
+            ${selectedProds.length > 8 ? `<span style="font-size:11px;color:var(--muted);padding:3px 6px">+${selectedProds.length - 8} lainnya</span>` : ''}
+          </div>
+
+          <div class="grid-2" style="gap:12px">
+            <div class="bulk-section-card">
+              <label class="label" style="margin:0">Status Tampil di Toko</label>
+              <select id="be-status-mode" class="select">
+                <option value="keep" ${bulkStatusMode === 'keep' ? 'selected' : ''}>Tidak diubah</option>
+                <option value="active" ${bulkStatusMode === 'active' ? 'selected' : ''}>Aktifkan Semua (Tampil di /shop)</option>
+                <option value="inactive" ${bulkStatusMode === 'inactive' ? 'selected' : ''}>Nonaktifkan (Sembunyikan dari /shop)</option>
+              </select>
+            </div>
+
+            <div class="bulk-section-card">
+              <label class="label" style="margin:0">Batas Jumlah Pembelian</label>
+              <div class="grid-2" style="gap:8px">
+                <input type="number" min="1" max="1000" id="be-min-qty" class="input tabular-nums" value="${esc(bulkMinQty)}" placeholder="Min Qty (kosong = tetap)" />
+                <input type="number" min="0" max="10000" id="be-max-qty" class="input tabular-nums" value="${esc(bulkMaxQty)}" placeholder="Maks Qty (0 = bebas)" />
+              </div>
+            </div>
+          </div>
+
+          <div class="bulk-section-card">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px">
+              <label class="label" style="margin:0">Kategori Produk</label>
+              <select id="be-cat-mode" class="select" style="width:auto;min-width:190px">
+                <option value="keep" ${bulkCategoryMode === 'keep' ? 'selected' : ''}>Tidak diubah</option>
+                <option value="add" ${bulkCategoryMode === 'add' ? 'selected' : ''}>Tambahkan Kategori ke Produk</option>
+                <option value="replace" ${bulkCategoryMode === 'replace' ? 'selected' : ''}>Ganti Semua Kategori Produk</option>
+              </select>
+            </div>
+            ${
+              bulkCategoryMode !== 'keep'
+                ? `
+              <div style="display:flex;flex-wrap:wrap;gap:6px">
+                ${getActiveCategories()
+                  .map((cat) => {
+                    const sel = bulkCategories.includes(cat);
+                    return `<button type="button" data-be-cat="${esc(cat)}" class="btn ${sel ? 'btn-dark' : 'btn-outline'}" style="padding:5px 10px;font-size:12px">${sel ? `✓ ${esc(cat)}` : esc(cat)}</button>`;
+                  })
+                  .join('')}
+              </div>`
+                : `<p style="margin:0;font-size:11px;color:var(--muted)">Pilih mode Tambah atau Ganti untuk memilih kategori.</p>`
+            }
+          </div>
+
+          <div class="bulk-section-card">
+            <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px">
+              <label class="label" style="margin:0">Foto Produk (Pilih dari Galeri)</label>
+              <select id="be-img-mode" class="select" style="width:auto;min-width:210px">
+                <option value="keep" ${bulkImageMode === 'keep' ? 'selected' : ''}>Tidak diubah</option>
+                <option value="cover" ${bulkImageMode === 'cover' ? 'selected' : ''}>Jadikan Foto Sampul Utama</option>
+                <option value="append" ${bulkImageMode === 'append' ? 'selected' : ''}>Tambahkan ke Galeri Produk (Maks 6)</option>
+              </select>
+            </div>
+            ${
+              bulkImageMode !== 'keep'
+                ? `
+              <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+                ${
+                  bulkImageUrl
+                    ? `<div style="width:52px;height:52px;border-radius:8px;overflow:hidden;border:1px solid var(--border);flex-shrink:0"><div class="img-wrap">${renderImg(bulkImageUrl, 'Foto terpilih')}</div></div>`
+                    : ''
+                }
+                <button type="button" id="be-open-gallery-picker" class="btn btn-outline">${icon('grid', 14)}<span>${bulkImageUrl ? 'Ganti Foto dari Galeri' : 'Pilih Foto dari Galeri'}</span></button>
+                ${
+                  bulkImageUrl
+                    ? `<button type="button" id="be-clear-img" class="btn btn-danger-outline" style="padding:6px 10px">Hapus Pilihan</button>`
+                    : ''
+                }
+              </div>`
+                : `<p style="margin:0;font-size:11px;color:var(--muted)">Ubah foto sampul atau tambahkan foto yang sama ke banyak produk sekaligus dari Galeri.</p>`
+            }
+          </div>
+
+          <div class="bulk-section-card">
+            <p style="margin:0;font-size:12px;font-weight:600;color:var(--ink)">Harga, Stok &amp; Berat (Berlaku ke Semua Varian Produk Terpilih)</p>
+            <div class="grid-2" style="gap:10px">
+              <div>
+                <label class="label" style="font-size:11px">Harga Jual</label>
+                <div style="display:flex;gap:6px">
+                  <select id="be-price-mode" class="select" style="flex:1.2">
+                    <option value="keep" ${bulkPriceMode === 'keep' ? 'selected' : ''}>Tidak diubah</option>
+                    <option value="set" ${bulkPriceMode === 'set' ? 'selected' : ''}>Atur Nominal (Rp)</option>
+                    <option value="delta_rp" ${bulkPriceMode === 'delta_rp' ? 'selected' : ''}>Tambah/Kurangi (Rp)</option>
+                    <option value="delta_pct" ${bulkPriceMode === 'delta_pct' ? 'selected' : ''}>Ubah Persen (%)</option>
+                  </select>
+                  ${
+                    bulkPriceMode !== 'keep'
+                      ? `<input type="number" id="be-price-val" class="input tabular-nums" style="flex:1" value="${esc(bulkPriceVal)}" placeholder="${bulkPriceMode === 'delta_pct' ? '-10 / +15' : 'Nominal'}" />`
+                      : ''
+                  }
+                </div>
+              </div>
+
+              <div>
+                <label class="label" style="font-size:11px">Harga Coret (Asli)</label>
+                <div style="display:flex;gap:6px">
+                  <select id="be-orig-mode" class="select" style="flex:1.2">
+                    <option value="keep" ${bulkOrigMode === 'keep' ? 'selected' : ''}>Tidak diubah</option>
+                    <option value="set" ${bulkOrigMode === 'set' ? 'selected' : ''}>Atur Nominal (Rp)</option>
+                    <option value="clear" ${bulkOrigMode === 'clear' ? 'selected' : ''}>Hapus Harga Coret (0)</option>
+                  </select>
+                  ${
+                    bulkOrigMode === 'set'
+                      ? `<input type="number" min="0" id="be-orig-val" class="input tabular-nums" style="flex:1" value="${esc(bulkOrigVal)}" placeholder="Nominal Rp" />`
+                      : ''
+                  }
+                </div>
+              </div>
+
+              <div>
+                <label class="label" style="font-size:11px">Stok Varian</label>
+                <div style="display:flex;gap:6px">
+                  <select id="be-stock-mode" class="select" style="flex:1.2">
+                    <option value="keep" ${bulkStockMode === 'keep' ? 'selected' : ''}>Tidak diubah</option>
+                    <option value="set" ${bulkStockMode === 'set' ? 'selected' : ''}>Atur Stok Tetap</option>
+                    <option value="delta" ${bulkStockMode === 'delta' ? 'selected' : ''}>Tambah/Kurangi Stok</option>
+                  </select>
+                  ${
+                    bulkStockMode !== 'keep'
+                      ? `<input type="number" id="be-stock-val" class="input tabular-nums" style="flex:1" value="${esc(bulkStockVal)}" placeholder="Jumlah stok" />`
+                      : ''
+                  }
+                </div>
+              </div>
+
+              <div>
+                <label class="label" style="font-size:11px">Berat Varian (Gram)</label>
+                <input type="number" min="10" id="be-weight-val" class="input tabular-nums" value="${esc(bulkWeightVal)}" placeholder="Kosongkan jika tetap" />
+              </div>
+            </div>
+          </div>
+
+          <div style="display:flex;justify-content:flex-end;gap:10px;padding-top:10px;border-top:1px solid var(--hairline)">
+            <button type="button" id="bulk-cancel" class="btn btn-outline">Batal</button>
+            <button type="submit" id="bulk-submit" class="btn btn-dark" ${savingBulkEdit ? 'disabled' : ''}>
+              ${savingBulkEdit ? 'Menyimpan...' : `Terapkan ke ${selectedProds.length} Produk`}
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>`;
+}
+
+function renderGalleryPickerModalHtml() {
+  if (!showGalleryPicker) return '';
+  const allItems = getGalleryItems();
+  const q = galleryPickerSearch.trim().toLowerCase();
+  const filtered = q
+    ? allItems.filter(
+        (it) =>
+          it.label.toLowerCase().includes(q) ||
+          it.usedInProducts.some((p) => p.title.toLowerCase().includes(q)),
+      )
+    : allItems;
+
+  const isBulk = galleryPickerTarget === 'bulk';
+  const remainingSlots = isBulk ? 1 : Math.max(0, 6 - pImages.length);
+  const existingProductUrls = new Set(pImages.map(normalizeImageUrl));
+
+  return `
+    <div id="gallery-picker-overlay" class="overlay center overlay-high">
+      <div class="sheet wide" style="max-width:780px">
+        <div class="sheet-header">
+          <div>
+            <h2 style="margin:0;font-size:16px">Pilih Foto dari Galeri</h2>
+            <p style="margin:2px 0 0;font-size:11px;color:var(--muted)">
+              ${
+                isBulk
+                  ? 'Pilih 1 foto dari Galeri untuk diterapkan ke produk terpilih.'
+                  : `Pilih hingga ${remainingSlots} foto untuk ditambahkan ke produk (${pImages.length}/6 terisi).`
+              }
+            </p>
+          </div>
+          <button type="button" id="gp-close" class="btn-icon" aria-label="Tutup">${icon('x', 18)}</button>
+        </div>
+
+        <div class="sheet-body" style="display:flex;flex-direction:column;gap:12px">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px">
+            <div style="position:relative;flex:1;min-width:200px">
+              <input
+                type="text"
+                id="gp-search-in"
+                class="input"
+                style="padding-left:34px"
+                value="${esc(galleryPickerSearch)}"
+                placeholder="Cari foto di galeri..."
+              />
+              <span style="position:absolute;left:11px;top:50%;transform:translateY(-50%);color:#94a3b8;display:inline-flex;pointer-events:none">${icon('search', 14)}</span>
+            </div>
+            <label class="btn btn-outline" style="cursor:pointer">
+              ${icon('imagePlus', 14)}<span>${savingGallery ? 'Mengunggah...' : 'Unggah Foto Baru'}</span>
+              <input type="file" id="gp-upload-in" accept="image/*" multiple class="hidden" ${savingGallery ? 'disabled' : ''} />
+            </label>
+          </div>
+
+          <div style="max-height:380px;overflow-y:auto;padding:2px">
+            ${
+              filtered.length === 0
+                ? `<div style="text-align:center;padding:32px;color:var(--muted);font-size:13px">Belum ada foto di galeri yang cocok.</div>`
+                : `
+              <div class="gallery-grid" style="grid-template-columns:repeat(auto-fill,minmax(130px,1fr))">
+                ${filtered
+                  .map((item) => {
+                    const alreadyInProd = !isBulk && existingProductUrls.has(item.key);
+                    const isPicked = galleryPickerSelected.includes(item.key);
+                    return `
+                      <button
+                        type="button"
+                        data-gp-item="${esc(item.key)}"
+                        class="gallery-card ${isPicked ? 'selected' : ''}"
+                        style="text-align:left;cursor:${alreadyInProd ? 'not-allowed' : 'pointer'};padding:0;${alreadyInProd ? 'opacity:0.55' : ''}"
+                        ${alreadyInProd ? 'disabled' : ''}
+                      >
+                        <div class="gallery-thumb">
+                          <div class="img-wrap">${renderImg(item.url, item.label)}</div>
+                          <span class="gallery-picker-check">${isPicked || alreadyInProd ? icon('check', 13) : ''}</span>
+                          ${
+                            alreadyInProd
+                              ? `<span class="gallery-badge">Sudah dipilih</span>`
+                              : item.usedInProducts.length > 0
+                                ? `<span class="gallery-badge">${item.usedInProducts.length} produk</span>`
+                                : ''
+                          }
+                        </div>
+                        <div class="gallery-card-body" style="padding:6px 8px">
+                          <div class="truncate" style="font-size:11px;font-weight:600;color:var(--ink)">${esc(item.label)}</div>
+                        </div>
+                      </button>`;
+                  })
+                  .join('')}
+              </div>`
+            }
+          </div>
+
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:10px;border-top:1px solid var(--hairline)">
+            <span class="tabular-nums" style="font-size:12px;color:var(--muted)">
+              ${galleryPickerSelected.length} foto dipilih
+            </span>
+            <div style="display:flex;gap:8px">
+              <button type="button" id="gp-cancel" class="btn btn-outline">Batal</button>
+              <button type="button" id="gp-apply" class="btn btn-dark" ${galleryPickerSelected.length === 0 ? 'disabled' : ''}>
+                Gunakan Foto Terpilih
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
+
   root.innerHTML = `
     <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px;padding-bottom:20px;border-bottom:1px solid var(--border)">
       <div>
@@ -3335,16 +4325,20 @@ function render() {
     <div class="admin-tabs">
       <button type="button" data-tab="products" class="admin-tab ${activeTab === 'products' ? 'active' : ''}">Produk (${products.length})</button>
       <button type="button" data-tab="orders" class="admin-tab ${activeTab === 'orders' ? 'active' : ''}">Pesanan (${orders.length})</button>
+      <button type="button" data-tab="gallery" class="admin-tab ${activeTab === 'gallery' ? 'active' : ''}">Galeri Foto (${getGalleryItems().length})</button>
       <button type="button" data-tab="settings" class="admin-tab ${activeTab === 'settings' ? 'active' : ''}">Pengaturan &amp; Promo</button>
     </div>
 
     ${activeTab === 'products' ? renderProductsTabHtml() : ''}
     ${activeTab === 'orders' ? renderOrdersTabHtml() : ''}
+    ${activeTab === 'gallery' ? renderGalleryTabHtml() : ''}
     ${activeTab === 'settings' ? renderSettingsTabHtml() : ''}
 
     ${renderProductFormModalHtml()}
+    ${renderBulkEditModalHtml()}
     ${renderImportModalHtml()}
     ${renderReviewImportModalHtml()}
+    ${renderGalleryPickerModalHtml()}
   `;
 
   bindDashboardEvents();
@@ -3392,6 +4386,82 @@ function bindDashboardEvents() {
     }
     if (addBtn) addBtn.onclick = openAddProduct;
 
+    const prodSearchEl = root.querySelector('#prod-search-in');
+    if (prodSearchEl) {
+      prodSearchEl.oninput = (e) => {
+        productSearch = e.target.value;
+        const pos = e.target.selectionStart;
+        render();
+        const nextEl = root.querySelector('#prod-search-in');
+        if (nextEl) {
+          nextEl.focus();
+          if (typeof pos === 'number') nextEl.setSelectionRange(pos, pos);
+        }
+      };
+    }
+
+    const prodCatEl = root.querySelector('#prod-cat-filter');
+    if (prodCatEl) {
+      prodCatEl.onchange = (e) => {
+        productCategoryFilter = e.target.value;
+        render();
+      };
+    }
+
+    const selectAllEl = root.querySelector('#prod-select-all');
+    if (selectAllEl) {
+      selectAllEl.onchange = (e) => {
+        const filtered = getFilteredProducts();
+        if (e.target.checked) {
+          filtered.forEach((p) => selectedProductIds.add(p.id));
+        } else {
+          filtered.forEach((p) => selectedProductIds.delete(p.id));
+        }
+        confirmBulkDelete = false;
+        render();
+      };
+    }
+
+    root.querySelectorAll('[data-prod-select]').forEach((cb) => {
+      cb.onchange = (e) => {
+        const id = cb.getAttribute('data-prod-select');
+        if (!id) return;
+        if (e.target.checked) selectedProductIds.add(id);
+        else selectedProductIds.delete(id);
+        confirmBulkDelete = false;
+        render();
+      };
+    });
+
+    const openBulkEditBtn = root.querySelector('#btn-open-bulk-edit');
+    if (openBulkEditBtn) openBulkEditBtn.onclick = openBulkEditModal;
+
+    const bulkDelAskBtn = root.querySelector('#btn-bulk-delete-ask');
+    if (bulkDelAskBtn) {
+      bulkDelAskBtn.onclick = () => {
+        confirmBulkDelete = true;
+        render();
+      };
+    }
+    const bulkDelCancelBtn = root.querySelector('#btn-bulk-delete-cancel');
+    if (bulkDelCancelBtn) {
+      bulkDelCancelBtn.onclick = () => {
+        confirmBulkDelete = false;
+        render();
+      };
+    }
+    const bulkDelConfirmBtn = root.querySelector('#btn-bulk-delete-confirm');
+    if (bulkDelConfirmBtn) bulkDelConfirmBtn.onclick = handleBulkDeleteProducts;
+
+    const bulkClearBtn = root.querySelector('#btn-bulk-clear');
+    if (bulkClearBtn) {
+      bulkClearBtn.onclick = () => {
+        selectedProductIds.clear();
+        confirmBulkDelete = false;
+        render();
+      };
+    }
+
     root.querySelectorAll('[data-duplicate-product]').forEach((btn) => {
       btn.onclick = () => {
         const id = btn.getAttribute('data-duplicate-product');
@@ -3412,11 +4482,91 @@ function bindDashboardEvents() {
         if (!id) return;
         try {
           await deleteDoc(doc(db, 'products', id));
+          selectedProductIds.delete(id);
           showToast('Produk dihapus.');
         } catch (err) {
           showToast('Gagal menghapus produk.');
           handleFirestoreError(err, OperationType.DELETE, `products/${id}`);
         }
+      };
+    });
+  }
+
+  if (activeTab === 'gallery') {
+    const galUploadEl = root.querySelector('#gal-upload-input');
+    if (galUploadEl) {
+      galUploadEl.onchange = (e) => {
+        const files = e.target.files;
+        handleGalleryUploadFiles(files);
+        e.target.value = '';
+      };
+    }
+
+    const galUrlLbl = root.querySelector('#gal-url-label');
+    if (galUrlLbl) galUrlLbl.oninput = (e) => (galleryUrlLabel = e.target.value);
+    const galUrlIn = root.querySelector('#gal-url-in');
+    if (galUrlIn) galUrlIn.oninput = (e) => (galleryUrlInput = e.target.value);
+    const galUrlForm = root.querySelector('#gal-url-form');
+    if (galUrlForm) galUrlForm.onsubmit = handleGalleryAddUrl;
+
+    root.querySelectorAll('[data-gal-filter]').forEach((btn) => {
+      btn.onclick = () => {
+        galleryFilter = btn.getAttribute('data-gal-filter') || 'all';
+        render();
+      };
+    });
+
+    const galSearchEl = root.querySelector('#gal-search-in');
+    if (galSearchEl) {
+      galSearchEl.oninput = (e) => {
+        gallerySearch = e.target.value;
+        const pos = e.target.selectionStart;
+        render();
+        const nextEl = root.querySelector('#gal-search-in');
+        if (nextEl) {
+          nextEl.focus();
+          if (typeof pos === 'number') nextEl.setSelectionRange(pos, pos);
+        }
+      };
+    }
+
+    root.querySelectorAll('[data-gal-copy]').forEach((btn) => {
+      btn.onclick = () => {
+        const u = btn.getAttribute('data-gal-copy') || '';
+        navigator.clipboard?.writeText(u);
+        showToast('URL foto disalin.');
+      };
+    });
+
+    root.querySelectorAll('[data-gal-save]').forEach((btn) => {
+      btn.onclick = async () => {
+        const key = btn.getAttribute('data-gal-save');
+        const found = getGalleryItems().find((it) => it.key === key);
+        if (!found) return;
+        const saved = await persistImagesToGallery([{ label: found.label, url: found.url }]);
+        if (saved > 0) showToast('Foto disimpan permanen ke Galeri.');
+      };
+    });
+
+    root.querySelectorAll('[data-gal-del]').forEach((btn) => {
+      btn.onclick = () => {
+        confirmDeleteGalleryId = btn.getAttribute('data-gal-del');
+        render();
+      };
+    });
+
+    const galDelNo = root.querySelector('#gal-del-no');
+    if (galDelNo) {
+      galDelNo.onclick = () => {
+        confirmDeleteGalleryId = null;
+        render();
+      };
+    }
+
+    root.querySelectorAll('[data-gal-del-yes]').forEach((btn) => {
+      btn.onclick = () => {
+        const docId = btn.getAttribute('data-gal-del-yes');
+        if (docId) handleDeleteGalleryDoc(docId);
       };
     });
   }
@@ -3940,6 +5090,17 @@ function bindDashboardEvents() {
       };
     }
 
+    const openGalPickerBtn = root.querySelector('#pf-open-gallery-picker');
+    if (openGalPickerBtn) {
+      openGalPickerBtn.onclick = () => {
+        galleryPickerTarget = 'product';
+        galleryPickerSearch = '';
+        galleryPickerSelected = [];
+        showGalleryPicker = true;
+        render();
+      };
+    }
+
     root.querySelector('#pf-images-input').onchange = async (e) => {
       const files = Array.from(e.target.files || []);
       e.target.value = '';
@@ -3950,10 +5111,22 @@ function bindDashboardEvents() {
         return;
       }
       try {
+        const pickedFiles = files.slice(0, remaining);
         const compressed = await Promise.all(
-          files.slice(0, remaining).map((file) => compressImageToDataUrl(file, 500, 0.72)),
+          pickedFiles.map((file) => compressImageToDataUrl(file, 500, 0.72)),
         );
         pImages = [...pImages, ...compressed].slice(0, 6);
+        persistImagesToGallery(
+          pickedFiles.map((file, idx) => ({
+            label:
+              String(pTitle || file.name || 'Foto Produk')
+                .replace(/\.[^.]+$/, '')
+                .trim()
+                .slice(0, 120) || 'Foto Produk',
+            url: compressed[idx],
+          })),
+          true,
+        );
         showToast(`${compressed.length} foto ditambahkan & dikompresi.`);
         render();
       } catch {
@@ -4337,8 +5510,218 @@ function bindDashboardEvents() {
     if (confirmBtn) confirmBtn.onclick = confirmImportReviews;
   }
 
+  if (showBulkEditModal) {
+    const ov = root.querySelector('#bulk-edit-modal-overlay');
+    if (ov) {
+      ov.onclick = (e) => {
+        if (e.target === ov) {
+          showBulkEditModal = false;
+          render();
+        }
+      };
+    }
+    const closeBtn = root.querySelector('#bulk-modal-close');
+    if (closeBtn) {
+      closeBtn.onclick = () => {
+        showBulkEditModal = false;
+        render();
+      };
+    }
+    const cancelBtn = root.querySelector('#bulk-cancel');
+    if (cancelBtn) {
+      cancelBtn.onclick = () => {
+        showBulkEditModal = false;
+        render();
+      };
+    }
+    const bulkForm = root.querySelector('#bulk-edit-form');
+    if (bulkForm) bulkForm.onsubmit = handleSaveBulkEdit;
+
+    const statusSel = root.querySelector('#be-status-mode');
+    if (statusSel) statusSel.onchange = (e) => (bulkStatusMode = e.target.value);
+
+    const minQtyIn = root.querySelector('#be-min-qty');
+    if (minQtyIn) minQtyIn.oninput = (e) => (bulkMinQty = e.target.value);
+    const maxQtyIn = root.querySelector('#be-max-qty');
+    if (maxQtyIn) maxQtyIn.oninput = (e) => (bulkMaxQty = e.target.value);
+
+    const catModeSel = root.querySelector('#be-cat-mode');
+    if (catModeSel) {
+      catModeSel.onchange = (e) => {
+        bulkCategoryMode = e.target.value;
+        render();
+      };
+    }
+    root.querySelectorAll('[data-be-cat]').forEach((btn) => {
+      btn.onclick = () => {
+        const cat = btn.getAttribute('data-be-cat');
+        if (!cat) return;
+        if (bulkCategories.includes(cat)) {
+          bulkCategories = bulkCategories.filter((c) => c !== cat);
+        } else {
+          bulkCategories = [...bulkCategories, cat];
+        }
+        render();
+      };
+    });
+
+    const imgModeSel = root.querySelector('#be-img-mode');
+    if (imgModeSel) {
+      imgModeSel.onchange = (e) => {
+        bulkImageMode = e.target.value;
+        render();
+      };
+    }
+    const beOpenPicker = root.querySelector('#be-open-gallery-picker');
+    if (beOpenPicker) {
+      beOpenPicker.onclick = () => {
+        galleryPickerTarget = 'bulk';
+        galleryPickerSearch = '';
+        galleryPickerSelected = bulkImageUrl ? [normalizeImageUrl(bulkImageUrl)] : [];
+        showGalleryPicker = true;
+        render();
+      };
+    }
+    const beClearImg = root.querySelector('#be-clear-img');
+    if (beClearImg) {
+      beClearImg.onclick = () => {
+        bulkImageUrl = '';
+        render();
+      };
+    }
+
+    const priceModeSel = root.querySelector('#be-price-mode');
+    if (priceModeSel) {
+      priceModeSel.onchange = (e) => {
+        bulkPriceMode = e.target.value;
+        render();
+      };
+    }
+    const priceValIn = root.querySelector('#be-price-val');
+    if (priceValIn) priceValIn.oninput = (e) => (bulkPriceVal = e.target.value);
+
+    const origModeSel = root.querySelector('#be-orig-mode');
+    if (origModeSel) {
+      origModeSel.onchange = (e) => {
+        bulkOrigMode = e.target.value;
+        render();
+      };
+    }
+    const origValIn = root.querySelector('#be-orig-val');
+    if (origValIn) origValIn.oninput = (e) => (bulkOrigVal = e.target.value);
+
+    const stockModeSel = root.querySelector('#be-stock-mode');
+    if (stockModeSel) {
+      stockModeSel.onchange = (e) => {
+        bulkStockMode = e.target.value;
+        render();
+      };
+    }
+    const stockValIn = root.querySelector('#be-stock-val');
+    if (stockValIn) stockValIn.oninput = (e) => (bulkStockVal = e.target.value);
+
+    const weightValIn = root.querySelector('#be-weight-val');
+    if (weightValIn) weightValIn.oninput = (e) => (bulkWeightVal = e.target.value);
+  }
+
+  if (showGalleryPicker) {
+    const ov = root.querySelector('#gallery-picker-overlay');
+    if (ov) {
+      ov.onclick = (e) => {
+        if (e.target === ov) {
+          showGalleryPicker = false;
+          render();
+        }
+      };
+    }
+    const gpClose = root.querySelector('#gp-close');
+    if (gpClose) {
+      gpClose.onclick = () => {
+        showGalleryPicker = false;
+        render();
+      };
+    }
+    const gpCancel = root.querySelector('#gp-cancel');
+    if (gpCancel) {
+      gpCancel.onclick = () => {
+        showGalleryPicker = false;
+        render();
+      };
+    }
+    const gpSearch = root.querySelector('#gp-search-in');
+    if (gpSearch) {
+      gpSearch.oninput = (e) => {
+        galleryPickerSearch = e.target.value;
+        const pos = e.target.selectionStart;
+        render();
+        const nextEl = root.querySelector('#gp-search-in');
+        if (nextEl) {
+          nextEl.focus();
+          if (typeof pos === 'number') nextEl.setSelectionRange(pos, pos);
+        }
+      };
+    }
+    const gpUpload = root.querySelector('#gp-upload-in');
+    if (gpUpload) {
+      gpUpload.onchange = (e) => {
+        const files = e.target.files;
+        handleGalleryUploadFiles(files);
+        e.target.value = '';
+      };
+    }
+
+    root.querySelectorAll('[data-gp-item]').forEach((btn) => {
+      btn.onclick = () => {
+        const key = btn.getAttribute('data-gp-item');
+        if (!key) return;
+        if (galleryPickerTarget === 'bulk') {
+          galleryPickerSelected = galleryPickerSelected.includes(key) ? [] : [key];
+        } else if (galleryPickerSelected.includes(key)) {
+          galleryPickerSelected = galleryPickerSelected.filter((k) => k !== key);
+        } else {
+          const remaining = Math.max(0, 6 - pImages.length);
+          if (galleryPickerSelected.length >= remaining) {
+            showToast(`Maksimal ${remaining} foto tambahan dapat dipilih (batas 6 foto).`);
+            return;
+          }
+          galleryPickerSelected = [...galleryPickerSelected, key];
+        }
+        render();
+      };
+    });
+
+    const gpApply = root.querySelector('#gp-apply');
+    if (gpApply) {
+      gpApply.onclick = () => {
+        const itemsByKey = new Map(getGalleryItems().map((it) => [it.key, it]));
+        const resolvedUrls = galleryPickerSelected
+          .map((k) => itemsByKey.get(k)?.url || k)
+          .filter(Boolean);
+        if (resolvedUrls.length === 0) return;
+
+        if (galleryPickerTarget === 'bulk') {
+          bulkImageUrl = resolvedUrls[0];
+        } else {
+          const existingNorm = new Set(pImages.map(normalizeImageUrl));
+          const toAdd = resolvedUrls.filter((u) => !existingNorm.has(normalizeImageUrl(u)));
+          pImages = [...pImages, ...toAdd].slice(0, 6);
+          if (toAdd.length > 0) {
+            showToast(`${toAdd.length} foto dari Galeri ditambahkan ke produk.`);
+          }
+        }
+        showGalleryPicker = false;
+        galleryPickerSelected = [];
+        render();
+      };
+    }
+  }
+
   setPopupLayerOpen('admin-product', showProductForm, () => {
     showProductForm = false;
+    render();
+  });
+  setPopupLayerOpen('admin-bulk-edit', showBulkEditModal, () => {
+    showBulkEditModal = false;
     render();
   });
   setPopupLayerOpen('admin-import', showImportModal, () => {
@@ -4347,6 +5730,10 @@ function bindDashboardEvents() {
   });
   setPopupLayerOpen('admin-review-import', showReviewImportModal, () => {
     showReviewImportModal = false;
+    render();
+  });
+  setPopupLayerOpen('admin-gallery-picker', showGalleryPicker, () => {
+    showGalleryPicker = false;
     render();
   });
 }

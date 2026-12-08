@@ -245,6 +245,18 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["orderCodes", "lastOrderCode", "updatedAt"]
+    },
+    "GalleryImage": {
+      "title": "GalleryImage",
+      "description": "Reusable media asset stored in the admin shop gallery",
+      "type": "object",
+      "properties": {
+        "label": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "url": { "type": "string", "minLength": 1, "maxLength": 250000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["label", "url", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -275,6 +287,10 @@
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminUser" },
       "description": "Additional authorized admin accounts"
+    },
+    "/galleryImages/{imageId}": {
+      "schema": { "$ref": "#/entities/GalleryImage" },
+      "description": "Reusable gallery photos for /shop catalog and products"
     }
   }
 }

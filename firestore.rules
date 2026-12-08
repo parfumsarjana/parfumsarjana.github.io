@@ -219,6 +219,15 @@ service cloud.firestore {
       && data.updatedAt is timestamp;
     }
 
+    function isValidGalleryImage(data) {
+      return data.keys().hasAll(['label', 'url', 'createdAt', 'updatedAt'])
+      && data.keys().hasOnly(['label', 'url', 'createdAt', 'updatedAt'])
+      && data.label is string && data.label.size() >= 1 && data.label.size() <= 120
+      && data.url is string && data.url.size() >= 1 && data.url.size() <= 250000
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
     match /products/{productId} {
       allow get: if isValidId(productId) && (resource.data.active == true || isAdmin());
       allow list: if resource.data.active == true || isAdminToken();
@@ -336,6 +345,19 @@ service cloud.firestore {
       allow get: if isSignedIn() && request.auth.uid == adminId;
       allow list: if false;
       allow write: if false;
+    }
+
+    match /galleryImages/{imageId} {
+      allow get: if isAdmin() && isValidId(imageId);
+      allow list: if isAdminToken();
+      allow create: if isAdmin() && isValidId(imageId) && isValidGalleryImage(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(imageId) && isValidGalleryImage(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'url', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(imageId);
     }
 
     match /test/{docId} {
