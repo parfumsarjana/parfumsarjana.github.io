@@ -4,6 +4,7 @@ import {
   DEFAULT_STORE_SETTINGS,
   STARTER_PRODUCTS,
   STUDIO_IMAGE_PRESETS,
+  computeLookupId,
   esc,
   formatDisplayReviewCount,
   formatIdr,
@@ -11,6 +12,8 @@ import {
   getResolvedCategories,
   icon,
   normalizeImageUrl,
+  normalizeLookupEmail,
+  normalizeLookupPhone,
   renderBadgeHtml,
   renderImg,
   setPopupLayerOpen,
@@ -23,6 +26,7 @@ import {
   db,
   deleteDoc,
   doc,
+  getDoc,
   handleFirestoreError,
   onAuthStateChanged,
   onSnapshot,
@@ -370,6 +374,7 @@ function startAdminListeners() {
     query(collection(db, 'orders'), orderBy('createdAt', 'desc')),
     (snap) => {
       orders = snap.docs.map((d) => d.data());
+      syncOrderLookupsFromAdmin(orders);
       render();
     },
     (err) => handleFirestoreError(err, OperationType.LIST, 'orders'),
@@ -383,6 +388,80 @@ function startAdminListeners() {
     },
     (err) => handleFirestoreError(err, OperationType.LIST, 'promos'),
   );
+}
+
+let lookupSyncInFlight = false;
+const syncedLookupSignatures = new Map();
+
+async function syncOrderLookupsFromAdmin(ordersList) {
+  if (lookupSyncInFlight || !Array.isArray(ordersList) || ordersList.length === 0) return;
+  lookupSyncInFlight = true;
+  try {
+    const groups = new Map();
+    const sortedAsc = [...ordersList].reverse(); // oldest -> newest so lastOrderCode is newest
+    for (const ord of sortedAsc) {
+      const code = String(ord?.orderCode || '').trim();
+      if (!code || code.length < 6) continue;
+      const email = normalizeLookupEmail(ord?.customerEmail);
+      if (email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        const id = await computeLookupId('em', email);
+        if (id) {
+          const list = groups.get(id) || [];
+          if (!list.includes(code)) list.push(code);
+          groups.set(id, list);
+        }
+      }
+      const phone = normalizeLookupPhone(ord?.customerWhatsapp);
+      if (phone.length >= 8) {
+        const id = await computeLookupId('ph', phone);
+        if (id) {
+          const list = groups.get(id) || [];
+          if (!list.includes(code)) list.push(code);
+          groups.set(id, list);
+        }
+      }
+    }
+
+    for (const [lookupId, codes] of groups.entries()) {
+      const latestCodes = codes.slice(-100);
+      const sig = latestCodes.join(',');
+      if (syncedLookupSignatures.get(lookupId) === sig) continue;
+
+      try {
+        const lSnap = await getDoc(doc(db, 'orderLookups', lookupId));
+        const existingCodes =
+          lSnap.exists() && Array.isArray(lSnap.data()?.orderCodes)
+            ? lSnap.data().orderCodes
+            : [];
+        const merged = [...existingCodes];
+        let changed = !lSnap.exists();
+        for (const c of latestCodes) {
+          if (!merged.includes(c) && merged.length < 100) {
+            merged.push(c);
+            changed = true;
+          }
+        }
+        if (!changed) {
+          syncedLookupSignatures.set(lookupId, sig);
+          continue;
+        }
+        const candidateLast = merged[merged.length - 1];
+        const tSnap = await getDoc(doc(db, 'orderTracking', candidateLast));
+        if (!tSnap.exists()) continue;
+
+        await setDoc(doc(db, 'orderLookups', lookupId), {
+          orderCodes: merged,
+          lastOrderCode: candidateLast,
+          updatedAt: serverTimestamp(),
+        });
+        syncedLookupSignatures.set(lookupId, sig);
+      } catch {
+        // Ignore single lookup failure so UI never breaks
+      }
+    }
+  } finally {
+    lookupSyncInFlight = false;
+  }
 }
 
 function checkBackendHealth() {

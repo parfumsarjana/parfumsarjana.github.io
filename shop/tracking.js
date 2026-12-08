@@ -56,8 +56,6 @@ let queryInput =
       ? String(lastOrder?.email || '')
       : String(lastOrder?.phone || '');
 
-let biteshipOrderId = lastOrder?.biteshipOrderId || null;
-let biteshipError = lastOrder?.biteshipError || null;
 let dokuScriptUrl = 'https://sandbox.doku.com/jokul-checkout-js/v1/jokul-checkout-1.0.0.js';
 
 let trackingList = [];
@@ -66,7 +64,6 @@ let loading = false;
 let payingOrderCode = '';
 let payErrorByCode = {};
 let errorMsg = '';
-let copiedText = '';
 
 const root = document.getElementById('tracking-root');
 
@@ -233,6 +230,13 @@ async function lookupOrders(mode, rawValue) {
         lookupSnap && lookupSnap.exists() && Array.isArray(lookupSnap.data()?.orderCodes)
           ? lookupSnap.data().orderCodes.filter((c) => typeof c === 'string' && c.length >= 6)
           : [];
+      if (
+        codes.length === 0 &&
+        lastOrder?.orderCode &&
+        normalizeLookupEmail(lastOrder?.email) === cleanEmail
+      ) {
+        codes.push(String(lastOrder.orderCode).toUpperCase());
+      }
       if (codes.length === 0) {
         trackingList = [];
         errorMsg = 'Belum ada pesanan yang ditemukan untuk email tersebut.';
@@ -278,6 +282,13 @@ async function lookupOrders(mode, rawValue) {
         lookupSnap && lookupSnap.exists() && Array.isArray(lookupSnap.data()?.orderCodes)
           ? lookupSnap.data().orderCodes.filter((c) => typeof c === 'string' && c.length >= 6)
           : [];
+      if (
+        codes.length === 0 &&
+        lastOrder?.orderCode &&
+        normalizeLookupPhone(lastOrder?.phone) === cleanPhone
+      ) {
+        codes.push(String(lastOrder.orderCode).toUpperCase());
+      }
       if (codes.length === 0) {
         trackingList = [];
         errorMsg = 'Belum ada pesanan yang ditemukan untuk nomor HP tersebut.';
@@ -405,20 +416,6 @@ async function handleContinuePayment(order) {
   }
 }
 
-async function copyText(text) {
-  try {
-    await navigator.clipboard.writeText(text);
-    copiedText = text;
-    render();
-    window.setTimeout(() => {
-      copiedText = '';
-      render();
-    }, 1800);
-  } catch {
-    // Clipboard fallback ignored
-  }
-}
-
 function getInputMeta(mode) {
   if (mode === 'email') {
     return {
@@ -514,8 +511,6 @@ function renderOrderCardHtml(order) {
 
 function render() {
   const inputMeta = getInputMeta(searchMode);
-  const matchingBiteship =
-    biteshipOrderId && trackingList.some((o) => o.orderCode === lastOrder?.orderCode);
 
   root.innerHTML = `
     <div style="margin-bottom:24px">
@@ -542,17 +537,6 @@ function render() {
     </div>
 
     ${errorMsg ? `<p class="alert-error" style="margin-top:14px">${esc(errorMsg)}</p>` : ''}
-
-    ${matchingBiteship ? `
-      <div style="margin-top:16px;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:12px;padding:16px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px">
-        <div>
-          <p style="margin:0;font-size:12px;font-weight:600;color:#064e3b">Test Order Masuk ke Biteship Sandbox</p>
-          <p class="tabular-nums" style="margin:2px 0 0;font-size:14px;font-weight:700;color:#065f46">ID Order Biteship: ${esc(biteshipOrderId)}</p>
-        </div>
-        <button type="button" data-copy-text="${esc(biteshipOrderId)}" class="btn btn-outline">${copiedText === biteshipOrderId ? `${icon('check', 14)}<span>Disalin</span>` : `${icon('copy', 14)}<span>Salin ID</span>`}</button>
-      </div>` : ''}
-
-    ${biteshipError && hasSearched && trackingList.some((o) => o.orderCode === lastOrder?.orderCode) ? `<p class="alert-warn" style="margin-top:14px">Catatan Biteship: ${esc(biteshipError)}</p>` : ''}
 
     ${trackingList.length > 0 ? `
       <div style="margin-top:22px;display:flex;flex-direction:column;gap:16px">
@@ -588,12 +572,10 @@ function render() {
 
   root.querySelector('#tr-form').onsubmit = (e) => {
     e.preventDefault();
+    const liveValue = qInput ? qInput.value : queryInput;
+    queryInput = searchMode === 'code' ? String(liveValue || '').toUpperCase() : String(liveValue || '');
     lookupOrders(searchMode, queryInput);
   };
-
-  root.querySelectorAll('[data-copy-text]').forEach((btn) => {
-    btn.onclick = () => copyText(btn.getAttribute('data-copy-text') || '');
-  });
 
   root.querySelectorAll('[data-continue-pay]').forEach((btn) => {
     btn.onclick = () => {

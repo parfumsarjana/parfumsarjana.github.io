@@ -44,7 +44,7 @@ let selectedVariantId = '';
 let detailQty = 1;
 let activeImgIdx = 0;
 let expandedDesc = false;
-let actionPopupMode = null; // 'cart' | 'buy' | null
+let actionPopupMode = null; // 'variant' | 'cart' | 'buy' | null
 let showReviewsModal = false;
 
 let cartItems = Array.isArray(getStoredJson(CART_STORAGE_KEY, []))
@@ -560,6 +560,58 @@ function render() {
           </h2>
         </section>
 
+        ${!isSingleMode && (tiers.length > 0 || variants.length > 1) ? `
+          <section class="pdp-block pdp-mobile-quick-variants">
+            <button type="button" data-open-variant-popup style="width:100%;border:0;background:transparent;padding:0;display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;text-align:left">
+              <span style="font-size:13px;font-weight:600;color:var(--ink)">Pilih Varian</span>
+              <span style="display:inline-flex;align-items:center;gap:4px;min-width:0;color:var(--muted);font-size:12px">
+                <span class="truncate" style="max-width:190px">${esc(String(activeVariant?.label || '').replace(/\s*\/\s*/g, ', '))}</span>
+                ${icon('chevronRight', 15)}
+              </span>
+            </button>
+            <div class="variant-preview-row">
+              ${tiers.length > 0
+                ? tiers
+                    .map((tier, tIdx) => {
+                      const curVal = (selectedValues[tIdx] || '').toLowerCase();
+                      return `
+                        <div class="variant-preview-group">
+                          <span class="variant-preview-label">${esc(tier.name)}:</span>
+                          ${tier.options
+                            .map((opt) => {
+                              const optLow = opt.label.toLowerCase();
+                              const isSel = optLow === curVal;
+                              const hasStock = variants.some((v) => {
+                                if ((v.stock || 0) <= 0) return false;
+                                const vals = getVariantTierValues(v);
+                                return (vals[tIdx] || '').toLowerCase() === optLow;
+                              });
+                              return `<button type="button" data-open-variant-popup class="variant-option-btn ${isSel ? 'selected' : ''} ${!hasStock ? 'opacity-50' : ''}" style="padding:5px 11px">${esc(opt.label)}</button>`;
+                            })
+                            .join('')}
+                        </div>`;
+                    })
+                    .join('')
+                : `
+                  <div class="variant-preview-group">
+                    <span class="variant-preview-label">${esc((product.variantTier1Name || '').trim() || 'Varian')}:</span>
+                    ${variants
+                      .map((v) => {
+                        const isSel = v.id === activeVariant?.id;
+                        return `<button type="button" data-open-variant-popup class="variant-option-btn ${isSel ? 'selected' : ''}" style="padding:5px 11px">${esc(v.tier1Value || v.label)}</button>`;
+                      })
+                      .join('')}
+                  </div>`}
+            </div>
+          </section>` : `
+          <section class="pdp-block pdp-mobile-quick-variants" data-open-variant-popup style="cursor:pointer;flex-direction:row;align-items:center;justify-content:space-between;font-size:12px">
+            <span style="color:var(--muted)">Varian: <strong style="color:var(--ink)">${esc(activeVariant?.label || 'Standar')}</strong></span>
+            <span style="display:inline-flex;align-items:center;gap:4px;color:var(--muted)">
+              <span class="tabular-nums">Stok: ${maxStock}</span>
+              ${icon('chevronRight', 15)}
+            </span>
+          </section>`}
+
         <section class="pdp-block pdp-desktop-purchase">
           ${renderVariantSelectorsHtml(product, variants, activeVariant, tiers, selectedValues, isSingleMode)}
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;padding-top:4px">
@@ -684,13 +736,21 @@ function render() {
           </div>
 
           <div style="padding:12px;border-top:1px solid var(--hairline);background:#fff">
-            <button type="button" id="pdp-confirm-action" class="btn btn-black" style="width:100%;padding:12px;font-size:14px" ${outOfStock ? 'disabled' : ''}>
-              ${maxStock < minOrderQty
-                ? `Stok kurang dari min. pembelian (${minOrderQty})`
-                : actionPopupMode === 'cart'
-                  ? 'Masukkan Keranjang'
-                  : 'Beli Sekarang'}
-            </button>
+            ${maxStock < minOrderQty ? `
+              <button type="button" class="btn btn-black" style="width:100%;padding:12px;font-size:14px" disabled>
+                Stok kurang dari min. pembelian (${minOrderQty})
+              </button>` : actionPopupMode === 'variant' ? `
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+                <button type="button" id="pdp-popup-cart" class="btn btn-outline" style="width:100%;padding:12px;font-size:13px">
+                  ${icon('cart', 15)}<span>Keranjang</span>
+                </button>
+                <button type="button" id="pdp-popup-buy" class="btn btn-black" style="width:100%;padding:12px;font-size:13px">
+                  <span>${hasVouchers || hasActiveDiscount ? 'Beli Voucher' : 'Beli Sekarang'}</span>
+                </button>
+              </div>` : `
+              <button type="button" id="pdp-confirm-action" class="btn btn-black" style="width:100%;padding:12px;font-size:14px">
+                ${actionPopupMode === 'cart' ? 'Masukkan Keranjang' : 'Beli Sekarang'}
+              </button>`}
           </div>
         </div>
       </div>` : ''}
@@ -864,6 +924,9 @@ function bindEvents(images, variants, activeVariant, selectedValues, outOfStock)
   const mobileBuyBtn = rootEl.querySelector('#pdp-open-buy-popup');
   if (mobileCartBtn) mobileCartBtn.onclick = () => openPopup('cart');
   if (mobileBuyBtn) mobileBuyBtn.onclick = () => openPopup('buy');
+  rootEl.querySelectorAll('[data-open-variant-popup]').forEach((el) => {
+    el.onclick = () => openPopup('variant');
+  });
 
   setPopupLayerOpen('pdp-action', Boolean(actionPopupMode), () => {
     actionPopupMode = null;
@@ -886,15 +949,32 @@ function bindEvents(images, variants, activeVariant, selectedValues, outOfStock)
       actionPopupMode = null;
       render();
     };
-    rootEl.querySelector('#pdp-confirm-action').onclick = () => {
-      if (!activeVariant || outOfStock) return;
-      addToCart(
-        product,
-        activeVariant,
-        clampQty(detailQty, product, activeVariant),
-        actionPopupMode === 'buy',
-      );
-    };
+    const confirmBtn = rootEl.querySelector('#pdp-confirm-action');
+    if (confirmBtn) {
+      confirmBtn.onclick = () => {
+        if (!activeVariant || outOfStock) return;
+        addToCart(
+          product,
+          activeVariant,
+          clampQty(detailQty, product, activeVariant),
+          actionPopupMode === 'buy',
+        );
+      };
+    }
+    const popupCartBtn = rootEl.querySelector('#pdp-popup-cart');
+    if (popupCartBtn) {
+      popupCartBtn.onclick = () => {
+        if (!activeVariant || outOfStock) return;
+        addToCart(product, activeVariant, clampQty(detailQty, product, activeVariant), false);
+      };
+    }
+    const popupBuyBtn = rootEl.querySelector('#pdp-popup-buy');
+    if (popupBuyBtn) {
+      popupBuyBtn.onclick = () => {
+        if (!activeVariant || outOfStock) return;
+        addToCart(product, activeVariant, clampQty(detailQty, product, activeVariant), true);
+      };
+    }
   }
 
   if (showReviewsModal) {

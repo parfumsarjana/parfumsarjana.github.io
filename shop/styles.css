@@ -1153,21 +1153,25 @@ body.has-bottom-bar .site-footer {
   align-items: center;
   gap: 8px;
   overflow-x: auto;
+  overflow-y: hidden;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
+  -ms-overflow-style: none;
   touch-action: pan-x pan-y;
   padding-bottom: 2px;
 }
 
 .variant-scroll-strip::-webkit-scrollbar {
   display: none;
+  width: 0;
+  height: 0;
 }
 
 .variant-option-btn {
   flex-shrink: 0;
   white-space: nowrap;
-  padding: 7px 13px;
-  border-radius: 6px;
+  padding: 7px 14px;
+  border-radius: 8px;
   font-size: 12px;
   font-weight: 500;
   border: 1px solid var(--border);
@@ -1178,7 +1182,7 @@ body.has-bottom-bar .site-footer {
 
 .variant-option-btn.selected {
   border-color: #000000;
-  background: #f4f4f5;
+  background: #ffffff;
   color: #000000;
   font-weight: 600;
 }
@@ -1187,6 +1191,26 @@ body.has-bottom-bar .site-footer {
   opacity: 0.4;
   text-decoration: line-through;
   cursor: not-allowed;
+}
+
+.cart-variant-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  border: 1px solid var(--border);
+  background: #f4f4f5;
+  color: #262626;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.cart-variant-trigger:hover {
+  border-color: #cbd5e1;
+  background: #e4e4e7;
 }
 
 .qty-stepper {
@@ -1225,6 +1249,51 @@ body.has-bottom-bar .site-footer {
   font-size: 13px;
   font-weight: 600;
   background: #f8fafc;
+}
+
+.pdp-mobile-quick-variants {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.variant-preview-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  touch-action: pan-x pan-y;
+  padding-bottom: 2px;
+}
+
+.variant-preview-row::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.variant-preview-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.variant-preview-group + .variant-preview-group {
+  padding-left: 12px;
+  border-left: 1px solid var(--hairline);
+}
+
+.variant-preview-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .pdp-desktop-purchase {

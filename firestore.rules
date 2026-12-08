@@ -287,7 +287,7 @@ service cloud.firestore {
       allow get: if isValidId(lookupId);
       allow list: if false;
       allow create: if isValidId(lookupId) && isValidOrderLookup(incoming())
-        && incoming().orderCodes.size() == 1
+        && (incoming().orderCodes.size() == 1 || isAdmin())
         && incoming().updatedAt == request.time
         && existsAfter(/databases/$(database)/documents/orderTracking/$(incoming().lastOrderCode));
       allow update: if isValidId(lookupId) && isValidOrderLookup(incoming())
