@@ -2,6 +2,7 @@ import {
   CART_STORAGE_KEY,
   DEFAULT_STORE_SETTINGS,
   VOUCHER_STORAGE_KEY,
+  closeAllPopupsAndNavigate,
   esc,
   formatCompactIdr,
   formatDisplayReviewCount,
@@ -12,6 +13,7 @@ import {
   normalizeImageUrl,
   renderBadgeHtml,
   renderImg,
+  setPopupLayerOpen,
   setStoredJson,
   showToast,
 } from './config.js';
@@ -168,27 +170,6 @@ function getProductTiers(prod, variants) {
   return derived;
 }
 
-function getTierOptionStockStats(variants, tierIdx, optLabel) {
-  const target = optLabel.toLowerCase();
-  let minPrice = Infinity;
-  let totalStock = 0;
-  let firstVariant = null;
-  for (const v of variants) {
-    const val = (getVariantTierValues(v)[tierIdx] || '').toLowerCase();
-    if (val !== target) continue;
-    minPrice = Math.min(minPrice, Number(v.price || 0));
-    totalStock += Math.max(0, Number(v.stock || 0));
-    if (!firstVariant || (firstVariant.stock <= 0 && v.stock > 0)) {
-      firstVariant = v;
-    }
-  }
-  return {
-    minPrice: Number.isFinite(minPrice) ? minPrice : 0,
-    totalStock,
-    firstVariant,
-  };
-}
-
 function getProductImages(prod) {
   if (!prod) return [];
   const list = Array.isArray(prod.images)
@@ -320,7 +301,7 @@ function addToCart(prod, variant, quantity, buyNow) {
       appliedPromo: nextPromo,
       appliedShippingPromo: nextShip,
     });
-    window.location.assign('../checkout/');
+    closeAllPopupsAndNavigate('../checkout/');
   } else {
     render();
     const suffix =
@@ -399,7 +380,7 @@ function renderVariantSelectorsHtml(prod, variants, activeVariant, tiers, select
     <div style="${isSingleMode ? '' : 'padding-top:12px;border-top:1px solid var(--hairline);'}display:flex;align-items:center;justify-content:space-between;gap:8px">
       <div>
         <span style="font-size:13px;font-weight:500;color:var(--ink)">Jumlah</span>
-        <span class="tabular-nums" style="font-size:11px;color:var(--muted);margin-left:8px">Stok: ${maxStock}${activeVariant?.sku ? ` · SKU: ${esc(activeVariant.sku)}` : ''}</span>
+        <span class="tabular-nums" style="font-size:11px;color:var(--muted);margin-left:8px">Stok: ${maxStock}</span>
         ${(minOrderQty > 1 || (prod.maxOrderQty && prod.maxOrderQty > 0)) ? `
           <p class="tabular-nums" style="margin:2px 0 0;font-size:11px;color:var(--muted)">
             Min. ${minOrderQty}${prod.maxOrderQty && prod.maxOrderQty > 0 ? ` · Maks. ${prod.maxOrderQty}` : ''}
@@ -481,17 +462,6 @@ function render() {
   const isSingleMode =
     product.hasVariants === false || (tiers.length === 0 && variants.length <= 1);
   const selectedValues = getVariantTierValues(activeVariant);
-
-  const firstTier = tiers[0] || null;
-  const firstTierQuickList =
-    !isSingleMode && firstTier
-      ? firstTier.options
-          .map((opt) => ({
-            tierLabel: opt.label,
-            ...getTierOptionStockStats(variants, 0, opt.label),
-          }))
-          .filter((t) => t.firstVariant)
-      : [];
 
   const maxStock = Math.max(0, activeVariant?.stock ?? 0);
   const minOrderQty = Math.max(1, product.minOrderQty || 1);
@@ -589,30 +559,6 @@ function render() {
             <span style="vertical-align:middle">${esc(product.title)}</span>
           </h2>
         </section>
-
-        ${firstTierQuickList.length > 0 ? `
-          <section class="pdp-block pdp-mobile-quick-variants">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
-              <span style="font-size:12px;font-weight:500;color:#334155">${firstTierQuickList.length} Varian ${firstTier?.name ? `(${esc(firstTier.name)})` : 'Tersedia'}</span>
-              <span style="font-size:11px;color:var(--muted-light)">Geser kiri/kanan</span>
-            </div>
-            <div class="variant-scroll">
-              ${firstTierQuickList.map((t) => {
-                const isSelected = t.tierLabel.toLowerCase() === (selectedValues[0] || '').toLowerCase();
-                const quickPrice = getBestVoucherPrice(t.minPrice, publicVouchers, 1).finalPrice;
-                return `
-                  <button type="button" class="variant-pill-card ${isSelected ? 'selected' : ''}" data-quick-variant="${esc(t.firstVariant.id)}" ${t.totalStock <= 0 ? 'disabled' : ''}>
-                    <div style="width:36px;height:36px;border-radius:4px;overflow:hidden;border:1px solid var(--hairline);flex-shrink:0">
-                      <div class="img-wrap">${renderImg(images[0] || product.imageUrl, t.tierLabel)}</div>
-                    </div>
-                    <div style="min-width:0">
-                      <div style="font-size:12px;font-weight:500;color:var(--ink);white-space:nowrap">${esc(t.tierLabel)}</div>
-                      <div class="tabular-nums" style="font-size:11px;font-weight:600;color:var(--accent-orange);white-space:nowrap">${formatCompactIdr(quickPrice)}</div>
-                    </div>
-                  </button>`;
-              }).join('')}
-            </div>
-          </section>` : ''}
 
         <section class="pdp-block pdp-desktop-purchase">
           ${renderVariantSelectorsHtml(product, variants, activeVariant, tiers, selectedValues, isSingleMode)}
@@ -723,7 +669,7 @@ function render() {
                 ${hasActiveDiscount && activeDiscountPct > 0 ? `<span class="discount-chip tabular-nums">-${activeDiscountPct}%</span>` : ''}
                 ${(hasVouchers || hasActiveDiscount) ? `<span style="color:var(--accent-orange);display:inline-flex">${icon('ticket', 16)}</span>` : ''}
               </div>
-              <p class="tabular-nums" style="margin:6px 0 0;font-size:12px;color:var(--muted)">Stok: ${maxStock}${activeVariant?.sku ? ` · SKU: ${esc(activeVariant.sku)}` : ''}</p>
+              <p class="tabular-nums" style="margin:6px 0 0;font-size:12px;color:var(--muted)">Stok: ${maxStock}</p>
             </div>
             <button type="button" id="pdp-action-close" class="btn-icon" style="position:absolute;top:12px;right:12px" aria-label="Tutup popup varian">${icon('x', 18)}</button>
           </div>
@@ -806,16 +752,6 @@ function bindEvents(images, variants, activeVariant, selectedValues, outOfStock)
   rootEl.querySelectorAll('[data-img-idx]').forEach((dot) => {
     dot.onclick = () => {
       activeImgIdx = Number(dot.getAttribute('data-img-idx')) || 0;
-      render();
-    };
-  });
-
-  rootEl.querySelectorAll('[data-quick-variant]').forEach((btn) => {
-    btn.onclick = () => {
-      selectedVariantId = btn.getAttribute('data-quick-variant') || selectedVariantId;
-      const v = variants.find((item) => item.id === selectedVariantId) || activeVariant;
-      detailQty = clampQty(minOrderQty, product, v);
-      actionPopupMode = 'cart';
       render();
     };
   });
@@ -928,6 +864,15 @@ function bindEvents(images, variants, activeVariant, selectedValues, outOfStock)
   const mobileBuyBtn = rootEl.querySelector('#pdp-open-buy-popup');
   if (mobileCartBtn) mobileCartBtn.onclick = () => openPopup('cart');
   if (mobileBuyBtn) mobileBuyBtn.onclick = () => openPopup('buy');
+
+  setPopupLayerOpen('pdp-action', Boolean(actionPopupMode), () => {
+    actionPopupMode = null;
+    render();
+  });
+  setPopupLayerOpen('pdp-reviews', Boolean(showReviewsModal), () => {
+    showReviewsModal = false;
+    render();
+  });
 
   if (actionPopupMode) {
     const backdrop = rootEl.querySelector('#pdp-action-backdrop');

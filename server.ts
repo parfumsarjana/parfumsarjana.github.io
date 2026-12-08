@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -209,25 +210,47 @@ async function fetchBiteship(
   return firstRes;
 }
 
+function cleanEnvValue(val: string | undefined): string {
+  return (val || '')
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .trim();
+}
+
+function getDokuConfig() {
+  const clientId = cleanEnvValue(process.env.DOKU_CLIENT_ID).replace(
+    /^client[\s_-]*id\s*[:=]\s*/i,
+    '',
+  ).trim();
+  const secretKey = cleanEnvValue(process.env.DOKU_SECRET_KEY);
+  const explicitEnv = cleanEnvValue(process.env.DOKU_ENV).toLowerCase();
+  const dokuEnv: 'sandbox' | 'production' = explicitEnv === 'production' ? 'production' : 'sandbox';
+  const baseUrl = dokuEnv === 'production' ? 'https://api.doku.com' : 'https://api-sandbox.doku.com';
+  const requestTarget = '/checkout/v1/payment';
+  const apiUrl = `${baseUrl}${requestTarget}`;
+  const dokuScriptUrl =
+    dokuEnv === 'production'
+      ? 'https://jokul.doku.com/jokul-checkout-js/v1/jokul-checkout-1.0.0.js'
+      : 'https://sandbox.doku.com/jokul-checkout-js/v1/jokul-checkout-1.0.0.js';
+  return {
+    configured: Boolean(clientId && secretKey),
+    clientId,
+    secretKey,
+    dokuEnv,
+    requestTarget,
+    apiUrl,
+    dokuScriptUrl,
+  };
+}
+
 function getMidtransConfig() {
-  const serverKey = (
-    process.env.MIDTRANS_SERVER_KEY ||
-    process.env.PAYMENT_GATEWAY_SERVER_KEY ||
-    ''
-  )
-    .trim()
-    .replace(/^["']|["']$/g, '')
-    .trim();
-  const clientKey = (
-    process.env.MIDTRANS_CLIENT_KEY ||
-    process.env.PAYMENT_GATEWAY_CLIENT_KEY ||
-    ''
-  )
-    .trim()
-    .replace(/^["']|["']$/g, '')
-    .trim();
-  const provider = (process.env.PAYMENT_GATEWAY_PROVIDER || 'midtrans').toLowerCase();
-  const explicitEnv = (process.env.MIDTRANS_ENV || '').trim().toLowerCase();
+  const serverKey = cleanEnvValue(
+    process.env.MIDTRANS_SERVER_KEY || process.env.PAYMENT_GATEWAY_SERVER_KEY,
+  );
+  const clientKey = cleanEnvValue(
+    process.env.MIDTRANS_CLIENT_KEY || process.env.PAYMENT_GATEWAY_CLIENT_KEY,
+  );
+  const explicitEnv = cleanEnvValue(process.env.MIDTRANS_ENV).toLowerCase();
   const midtransEnv: 'sandbox' | 'production' =
     explicitEnv === 'production' || explicitEnv === 'sandbox'
       ? explicitEnv
@@ -244,7 +267,19 @@ function getMidtransConfig() {
     midtransEnv === 'production'
       ? 'https://app.midtrans.com/snap/snap.js'
       : 'https://app.sandbox.midtrans.com/snap/snap.js';
-  return { serverKey, clientKey, provider, midtransEnv, apiUrl, snapScriptUrl };
+  return { serverKey, clientKey, midtransEnv, apiUrl, snapScriptUrl };
+}
+
+function resolvePaymentProvider(
+  doku: ReturnType<typeof getDokuConfig>,
+  midtrans: ReturnType<typeof getMidtransConfig>,
+): 'doku' | 'midtrans' {
+  const explicit = cleanEnvValue(process.env.PAYMENT_GATEWAY_PROVIDER).toLowerCase();
+  if (explicit === 'midtrans') return 'midtrans';
+  if (doku.configured) return 'doku';
+  if (explicit === 'doku') return 'doku';
+  if (midtrans.serverKey) return 'midtrans';
+  return 'doku';
 }
 
 function computeEstimatorZoneMultiplier(postalCode: string): { label: string; factor: number; extraDay: number } {
@@ -259,14 +294,22 @@ function computeEstimatorZoneMultiplier(postalCode: string): { label: string; fa
 
 app.get('/api/health', (_req: Request, res: Response) => {
   const biteship = getBiteshipConfig();
+  const doku = getDokuConfig();
   const midtrans = getMidtransConfig();
+  const paymentProvider = resolvePaymentProvider(doku, midtrans);
+  const paymentGatewayConfigured =
+    paymentProvider === 'doku' ? doku.configured : Boolean(midtrans.serverKey);
+
   res.json({
     ok: true,
     shippingMode: biteship.authHeader ? 'biteship' : 'estimator',
     biteshipEnv: biteship.envMode,
     lastBiteshipError: lastBiteshipError || null,
-    paymentGatewayConfigured: Boolean(midtrans.serverKey),
-    paymentProvider: midtrans.provider,
+    paymentGatewayConfigured,
+    paymentProvider,
+    dokuConfigured: doku.configured,
+    dokuEnv: doku.dokuEnv,
+    dokuScriptUrl: doku.dokuScriptUrl,
     midtransEnv: midtrans.midtransEnv,
     midtransClientKey: midtrans.clientKey,
     snapScriptUrl: midtrans.snapScriptUrl,
@@ -748,6 +791,193 @@ app.post('/api/shipping/orders/:id/cancel', async (req: Request, res: Response) 
   }
 });
 
+const ALLOWED_MIDTRANS_CHANNELS = new Set([
+  'credit_card',
+  'cimb_clicks',
+  'bca_klikbca',
+  'bca_klikpay',
+  'bri_epay',
+  'echannel',
+  'permata_va',
+  'bca_va',
+  'bni_va',
+  'bri_va',
+  'cimb_va',
+  'other_va',
+  'gopay',
+  'indomaret',
+  'alfamart',
+  'danamon_online',
+  'akulaku',
+  'shopeepay',
+  'kredivo',
+  'uob_ezpay',
+  'qris',
+  'other_qris',
+]);
+
+const ALLOWED_DOKU_CHANNELS = new Set([
+  'QRIS',
+  'VIRTUAL_ACCOUNT_BCA',
+  'VIRTUAL_ACCOUNT_BANK_MANDIRI',
+  'VIRTUAL_ACCOUNT_BNI',
+  'VIRTUAL_ACCOUNT_BRI',
+  'VIRTUAL_ACCOUNT_PERMATA',
+  'VIRTUAL_ACCOUNT_BANK_PERMATA',
+  'VIRTUAL_ACCOUNT_BANK_CIMB',
+  'VIRTUAL_ACCOUNT_BANK_DANAMON',
+  'VIRTUAL_ACCOUNT_BSI',
+  'VIRTUAL_ACCOUNT_DOKU',
+  'EMONEY_OVO',
+  'EMONEY_SHOPEE_PAY',
+  'EMONEY_DANA',
+  'EMONEY_LINKAJA',
+  'EMONEY_GOPAY',
+  'CREDIT_CARD',
+  'ONLINE_TO_OFFLINE_ALFA',
+  'ONLINE_TO_OFFLINE_INDOMARET',
+]);
+
+function sanitizeEnabledPayments(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const clean = item.trim().toLowerCase();
+    if (!ALLOWED_MIDTRANS_CHANNELS.has(clean) || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+    if (out.length >= 15) break;
+  }
+  return out;
+}
+
+function sanitizeDokuMethodTypes(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const clean = item.trim().toUpperCase();
+    if (!ALLOWED_DOKU_CHANNELS.has(clean) || seen.has(clean)) continue;
+    seen.add(clean);
+    out.push(clean);
+    if (out.length >= 15) break;
+  }
+  return out;
+}
+
+function sanitizeHttpsCallbackUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 500) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:') {
+      return parsed.toString();
+    }
+  } catch {
+    // Ignore invalid URL
+  }
+  return null;
+}
+
+function isAllowedDokuPaymentUrl(rawUrl: unknown): rawUrl is string {
+  if (typeof rawUrl !== 'string') return false;
+  try {
+    const parsed = new URL(rawUrl);
+    return (
+      parsed.protocol === 'https:' &&
+      (parsed.hostname === 'doku.com' || parsed.hostname.endsWith('.doku.com'))
+    );
+  } catch {
+    return false;
+  }
+}
+
+function buildDokuSignature(
+  clientId: string,
+  secretKey: string,
+  requestId: string,
+  requestTimestamp: string,
+  requestTarget: string,
+  rawBody: string,
+): string {
+  const digest = crypto.createHash('sha256').update(rawBody, 'utf8').digest('base64');
+  const componentSignature = [
+    `Client-Id:${clientId}`,
+    `Request-Id:${requestId}`,
+    `Request-Timestamp:${requestTimestamp}`,
+    `Request-Target:${requestTarget}`,
+    `Digest:${digest}`,
+  ].join('\n');
+  const hmac = crypto
+    .createHmac('sha256', secretKey)
+    .update(componentSignature, 'utf8')
+    .digest('base64');
+  return `HMACSHA256=${hmac}`;
+}
+
+function extractDokuError(data: unknown, status: number): string {
+  if (data && typeof data === 'object') {
+    const obj = data as Record<string, unknown>;
+    if (obj.error && typeof obj.error === 'object') {
+      const errObj = obj.error as Record<string, unknown>;
+      if (typeof errObj.message === 'string' && errObj.message) return errObj.message;
+    }
+    if (Array.isArray(obj.error_messages) && typeof obj.error_messages[0] === 'string') {
+      return obj.error_messages[0];
+    }
+    if (Array.isArray(obj.message) && typeof obj.message[0] === 'string') {
+      return obj.message[0];
+    }
+    if (typeof obj.message === 'string' && obj.message) {
+      return obj.message;
+    }
+  }
+  return `DOKU HTTP ${status}`;
+}
+
+async function postDokuCheckout(
+  doku: ReturnType<typeof getDokuConfig>,
+  payload: Record<string, unknown>,
+) {
+  const requestId = crypto.randomUUID();
+  const requestTimestamp = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
+  const rawBody = JSON.stringify(payload);
+  const signature = buildDokuSignature(
+    doku.clientId,
+    doku.secretKey,
+    requestId,
+    requestTimestamp,
+    doku.requestTarget,
+    rawBody,
+  );
+  const upstream = await fetch(doku.apiUrl, {
+    method: 'POST',
+    headers: {
+      'Client-Id': doku.clientId,
+      'Request-Id': requestId,
+      'Request-Timestamp': requestTimestamp,
+      Signature: signature,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: rawBody,
+  });
+  const data = (await upstream.json().catch(() => ({}))) as {
+    response?: {
+      order?: { invoice_number?: string };
+      payment?: { url?: string; token_id?: string; expired_date?: string };
+    };
+    error?: { message?: string };
+    error_messages?: string[];
+    message?: string | string[];
+  };
+  return { upstream, data };
+}
+
 app.post('/api/payments/create', async (req: Request, res: Response) => {
   const body = (req.body || {}) as {
     orderCode?: string;
@@ -755,11 +985,17 @@ app.post('/api/payments/create', async (req: Request, res: Response) => {
     amount?: number;
     customerName?: string;
     customerWhatsapp?: string;
+    enabledPayments?: unknown;
+    dokuMethodTypes?: unknown;
+    callbackUrl?: unknown;
   };
 
   const orderCode = typeof body.orderCode === 'string' ? body.orderCode.trim() : '';
   const method = typeof body.method === 'string' ? body.method.trim() : '';
   const amount = Math.round(Number(body.amount) || 0);
+  const enabledPayments = sanitizeEnabledPayments(body.enabledPayments);
+  const dokuMethodTypes = sanitizeDokuMethodTypes(body.dokuMethodTypes);
+  const callbackUrl = sanitizeHttpsCallbackUrl(body.callbackUrl);
 
   if (
     !/^[a-zA-Z0-9_-]{4,64}$/.test(orderCode) ||
@@ -770,35 +1006,156 @@ app.post('/api/payments/create', async (req: Request, res: Response) => {
     return res.status(400).json({ error: 'Data pesanan tidak valid.' });
   }
 
+  const doku = getDokuConfig();
   const midtrans = getMidtransConfig();
+  const provider = resolvePaymentProvider(doku, midtrans);
 
-  if (midtrans.serverKey && method === 'gateway' && midtrans.provider === 'midtrans') {
+  if (method === 'gateway' && provider === 'doku' && doku.configured) {
+    try {
+      const cleanName = String(body.customerName || 'Pelanggan')
+        .replace(/[\r\n\t]+/g, ' ')
+        .trim()
+        .slice(0, 60) || 'Pelanggan';
+      const cleanPhone = String(body.customerWhatsapp || '')
+        .replace(/[^0-9]/g, '')
+        .slice(0, 20);
+
+      const orderObj: Record<string, unknown> = {
+        amount,
+        invoice_number: orderCode,
+        currency: 'IDR',
+      };
+      if (callbackUrl) {
+        orderObj.callback_url = callbackUrl;
+        orderObj.callback_url_result = callbackUrl;
+      }
+
+      const customerObj: Record<string, unknown> = {
+        name: cleanName,
+      };
+      if (cleanPhone) {
+        customerObj.phone = cleanPhone;
+      }
+
+      const baseDokuPayload: Record<string, unknown> = {
+        order: orderObj,
+        payment: {
+          payment_due_date: 60,
+        },
+        customer: customerObj,
+      };
+
+      const firstPayload: Record<string, unknown> =
+        dokuMethodTypes.length > 0
+          ? {
+              ...baseDokuPayload,
+              payment: {
+                payment_due_date: 60,
+                payment_method_types: dokuMethodTypes,
+              },
+            }
+          : baseDokuPayload;
+
+      let { upstream: dokuRes, data: dokuData } = await postDokuCheckout(doku, firstPayload);
+
+      // If DOKU rejects a specific payment_method_types array (e.g., channel not yet enabled in merchant Back Office),
+      // regenerate signature and retry once with all merchant-enabled channels.
+      if (!dokuRes.ok && dokuMethodTypes.length > 0) {
+        console.warn(
+          `DOKU Checkout rejected payment_method_types [${dokuMethodTypes.join(',')}], retrying all channels:`,
+          extractDokuError(dokuData, dokuRes.status),
+        );
+        ({ upstream: dokuRes, data: dokuData } = await postDokuCheckout(doku, baseDokuPayload));
+      }
+
+      const paymentUrl = dokuData?.response?.payment?.url;
+      if (dokuRes.ok && isAllowedDokuPaymentUrl(paymentUrl)) {
+        return res.json({
+          mode: 'gateway',
+          provider: 'doku',
+          dokuEnv: doku.dokuEnv,
+          orderCode,
+          paymentUrl,
+          redirectUrl: paymentUrl,
+          dokuScriptUrl: doku.dokuScriptUrl,
+        });
+      }
+
+      const errMsg = extractDokuError(dokuData, dokuRes.status);
+      console.warn(`DOKU Checkout error (${dokuRes.status}):`, errMsg);
+      return res.status(502).json({
+        mode: 'manual',
+        provider: 'doku',
+        error: errMsg,
+      });
+    } catch (err) {
+      console.warn('DOKU payment gateway error:', err);
+      return res.status(502).json({
+        mode: 'manual',
+        provider: 'doku',
+        error: 'Gagal menghubungi server DOKU.',
+      });
+    }
+  }
+
+  if (midtrans.serverKey && method === 'gateway' && provider === 'midtrans') {
     try {
       const authHeader = Buffer.from(`${midtrans.serverKey}:`).toString('base64');
-      const snapRes = await fetch(midtrans.apiUrl, {
+      const baseSnapPayload: Record<string, unknown> = {
+        transaction_details: {
+          order_id: orderCode,
+          gross_amount: amount,
+        },
+        customer_details: {
+          first_name: String(body.customerName || 'Pelanggan').slice(0, 60),
+          phone: String(body.customerWhatsapp || '').slice(0, 25),
+        },
+      };
+      const firstPayload =
+        enabledPayments.length > 0
+          ? { ...baseSnapPayload, enabled_payments: enabledPayments }
+          : baseSnapPayload;
+
+      let snapRes = await fetch(midtrans.apiUrl, {
         method: 'POST',
         headers: {
           Authorization: `Basic ${authHeader}`,
           'Content-Type': 'application/json',
           Accept: 'application/json',
         },
-        body: JSON.stringify({
-          transaction_details: {
-            order_id: orderCode,
-            gross_amount: amount,
-          },
-          customer_details: {
-            first_name: String(body.customerName || 'Pelanggan').slice(0, 60),
-            phone: String(body.customerWhatsapp || '').slice(0, 25),
-          },
-        }),
+        body: JSON.stringify(firstPayload),
       });
-      const snapData = (await snapRes.json().catch(() => ({}))) as {
+      let snapData = (await snapRes.json().catch(() => ({}))) as {
         token?: string;
         redirect_url?: string;
         error_messages?: string[];
         status_message?: string;
       };
+
+      // If Midtrans rejects a specific enabled_payments channel (e.g. unactivated on merchant account),
+      // retry once without enabled_payments so checkout never fails.
+      if (!snapRes.ok && enabledPayments.length > 0) {
+        console.warn(
+          `Midtrans Snap rejected enabled_payments [${enabledPayments.join(',')}], retrying all channels:`,
+          snapData.error_messages?.[0] || snapRes.status,
+        );
+        snapRes = await fetch(midtrans.apiUrl, {
+          method: 'POST',
+          headers: {
+            Authorization: `Basic ${authHeader}`,
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+          },
+          body: JSON.stringify(baseSnapPayload),
+        });
+        snapData = (await snapRes.json().catch(() => ({}))) as {
+          token?: string;
+          redirect_url?: string;
+          error_messages?: string[];
+          status_message?: string;
+        };
+      }
+
       if (snapRes.ok && (snapData.token || snapData.redirect_url)) {
         return res.json({
           mode: 'gateway',
@@ -833,7 +1190,7 @@ app.post('/api/payments/create', async (req: Request, res: Response) => {
 
   return res.json({
     mode: 'manual',
-    provider: midtrans.serverKey ? midtrans.provider : 'direct',
+    provider: provider === 'doku' ? (doku.configured ? 'doku' : 'direct') : midtrans.serverKey ? 'midtrans' : 'direct',
     orderCode,
     amount,
     method,

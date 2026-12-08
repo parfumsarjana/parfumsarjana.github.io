@@ -100,6 +100,23 @@ async function copyText(text) {
   }
 }
 
+function isAllowedGatewayRedirectUrl(rawUrl) {
+  if (typeof rawUrl !== 'string') return false;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return false;
+    const h = parsed.hostname.toLowerCase();
+    return (
+      h === 'doku.com' ||
+      h.endsWith('.doku.com') ||
+      h === 'midtrans.com' ||
+      h.endsWith('.midtrans.com')
+    );
+  } catch {
+    return false;
+  }
+}
+
 function render() {
   const activeStepIdx = tracking ? STEPS.findIndex((s) => s.key === tracking.status) : -1;
   const waMessage = tracking
@@ -239,7 +256,7 @@ function render() {
 
             ${tracking.paymentMethod === 'gateway' ? `
               <div class="card-box" style="font-size:13px;color:#334155">
-                ${gatewayRedirectUrl && /^https:\/\//i.test(gatewayRedirectUrl)
+                ${isAllowedGatewayRedirectUrl(gatewayRedirectUrl)
                   ? `<a href="${esc(gatewayRedirectUrl)}" target="_blank" rel="noreferrer" class="btn btn-dark">Lanjutkan Pembayaran Otomatis</a>`
                   : gatewayError
                     ? `<p style="margin:0;color:#b91c1c">${esc(gatewayError)} Silakan konfirmasi via WhatsApp admin.</p>`

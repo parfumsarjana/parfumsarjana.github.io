@@ -1,4 +1,4 @@
-import { esc, formatCompactIdr, formatIdr, icon } from './config.js';
+import { esc, formatCompactIdr, formatIdr, icon, setPopupLayerOpen } from './config.js';
 import { db, doc, getDoc, handleFirestoreError, OperationType } from './firebase.js';
 
 export function createVoucherModal({
@@ -26,6 +26,7 @@ export function createVoucherModal({
 
   const close = () => {
     root.classList.add('hidden');
+    setPopupLayerOpen('voucher-modal', false);
   };
 
   const render = () => {
@@ -193,6 +194,7 @@ export function createVoucherModal({
     open() {
       message = '';
       root.classList.remove('hidden');
+      setPopupLayerOpen('voucher-modal', true, close);
       render();
     },
     close,

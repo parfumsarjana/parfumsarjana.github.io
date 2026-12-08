@@ -551,3 +551,229 @@ export function icon(name, size = 16, extra = '') {
   const path = ICONS[name] || '';
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ${extra}>${path}</svg>`;
 }
+
+const POPUP_STACK = [];
+const NON_LOCKING_LAYERS = new Set(['store-search']);
+let suppressPopCount = 0;
+let pendingNavigate = null;
+let lastTouchY = 0;
+
+function hasActiveModalLayer() {
+  if (POPUP_STACK.some((entry) => !NON_LOCKING_LAYERS.has(entry.key))) {
+    return true;
+  }
+  if (typeof document !== 'undefined') {
+    return Boolean(document.querySelector('.overlay:not(.hidden)'));
+  }
+  return false;
+}
+
+export function syncScrollLock() {
+  if (typeof document === 'undefined') return;
+  const locked = hasActiveModalLayer();
+  document.documentElement.classList.toggle('ps-scroll-locked', locked);
+  if (document.body) {
+    document.body.classList.toggle('ps-scroll-locked', locked);
+  }
+}
+
+function findScrollableInOverlay(target) {
+  let el = target && target.nodeType === 1 ? target : target?.parentElement || null;
+  while (el && el !== document.body && el !== document.documentElement) {
+    if (el.classList && el.classList.contains('overlay')) {
+      return null;
+    }
+    const style = window.getComputedStyle(el);
+    if (
+      (style.overflowY === 'auto' || style.overflowY === 'scroll') &&
+      el.scrollHeight > el.clientHeight + 1
+    ) {
+      if (el.closest('.overlay:not(.hidden)')) {
+        return el;
+      }
+      return null;
+    }
+    el = el.parentElement;
+  }
+  return null;
+}
+
+function initGlobalUiGuards() {
+  if (typeof window === 'undefined' || window.__psUiGuardsReady) return;
+  window.__psUiGuardsReady = true;
+
+  // Prevent pinch-zoom and multi-touch zoom; track single-finger Y for scroll containment
+  document.addEventListener(
+    'touchstart',
+    (e) => {
+      if (e.touches && e.touches.length > 1) {
+        e.preventDefault();
+        return;
+      }
+      if (e.touches && e.touches.length === 1) {
+        lastTouchY = e.touches[0].clientY;
+      }
+    },
+    { passive: false },
+  );
+
+  document.addEventListener(
+    'touchmove',
+    (e) => {
+      if (e.touches && e.touches.length > 1) {
+        e.preventDefault();
+        return;
+      }
+      if (!hasActiveModalLayer()) return;
+
+      const currentY = e.touches && e.touches.length === 1 ? e.touches[0].clientY : lastTouchY;
+      const deltaY = currentY - lastTouchY;
+      lastTouchY = currentY;
+
+      const scroller = findScrollableInOverlay(e.target);
+      if (!scroller) {
+        e.preventDefault();
+        return;
+      }
+
+      const atTop = scroller.scrollTop <= 0;
+      const atBottom = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1;
+      if ((deltaY > 0 && atTop) || (deltaY < 0 && atBottom)) {
+        e.preventDefault();
+      }
+    },
+    { passive: false },
+  );
+
+  // Prevent iOS Safari gesture zoom
+  const blockGesture = (e) => e.preventDefault();
+  document.addEventListener('gesturestart', blockGesture, { passive: false });
+  document.addEventListener('gesturechange', blockGesture, { passive: false });
+  document.addEventListener('gestureend', blockGesture, { passive: false });
+
+  // Prevent Ctrl/Cmd + Wheel zoom AND background wheel scrolling when modal popup is open
+  window.addEventListener(
+    'wheel',
+    (e) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        return;
+      }
+      if (!hasActiveModalLayer()) return;
+
+      const scroller = findScrollableInOverlay(e.target);
+      if (!scroller) {
+        e.preventDefault();
+        return;
+      }
+
+      const atTop = scroller.scrollTop <= 0;
+      const atBottom = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1;
+      if ((e.deltaY < 0 && atTop) || (e.deltaY > 0 && atBottom)) {
+        e.preventDefault();
+      }
+    },
+    { passive: false },
+  );
+
+  // Prevent Ctrl/Cmd + (+ / - / 0) keyboard zoom
+  window.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && ['+', '=', '-', '_', '0'].includes(e.key)) {
+      e.preventDefault();
+    }
+  });
+
+  // Layered History API popup dismissal on Back button / swipe-back
+  window.addEventListener('popstate', () => {
+    if (pendingNavigate) {
+      const targetUrl = pendingNavigate.url;
+      clearTimeout(pendingNavigate.timer);
+      pendingNavigate = null;
+      if (suppressPopCount > 0) suppressPopCount -= 1;
+      syncScrollLock();
+      window.location.assign(targetUrl);
+      return;
+    }
+    if (suppressPopCount > 0) {
+      suppressPopCount -= 1;
+      syncScrollLock();
+      return;
+    }
+    if (POPUP_STACK.length > 0) {
+      const top = POPUP_STACK.pop();
+      if (top && typeof top.onBackClose === 'function') {
+        try {
+          top.onBackClose();
+        } catch {
+          // Ignore handler error
+        }
+      }
+      syncScrollLock();
+    }
+  });
+}
+
+initGlobalUiGuards();
+
+export function setPopupLayerOpen(key, isOpen, onBackClose) {
+  if (typeof window === 'undefined' || !key) return;
+  initGlobalUiGuards();
+  const idx = POPUP_STACK.findIndex((entry) => entry.key === key);
+
+  if (isOpen) {
+    if (idx !== -1) {
+      POPUP_STACK[idx].onBackClose = onBackClose;
+    } else {
+      POPUP_STACK.push({ key, onBackClose });
+      try {
+        window.history.pushState({ psPopupLayer: key }, '');
+      } catch {
+        // Ignore history restrictions
+      }
+    }
+    syncScrollLock();
+    return;
+  }
+
+  if (idx !== -1) {
+    const removedCount = POPUP_STACK.splice(idx).length;
+    suppressPopCount += 1;
+    try {
+      window.history.go(-removedCount);
+    } catch {
+      suppressPopCount = Math.max(0, suppressPopCount - 1);
+    }
+  }
+  syncScrollLock();
+}
+
+export function closeAllPopupsAndNavigate(url) {
+  if (typeof window === 'undefined') return;
+  if (POPUP_STACK.length === 0) {
+    syncScrollLock();
+    window.location.assign(url);
+    return;
+  }
+  const count = POPUP_STACK.length;
+  POPUP_STACK.length = 0;
+  syncScrollLock();
+  suppressPopCount += 1;
+  pendingNavigate = {
+    url,
+    timer: window.setTimeout(() => {
+      if (pendingNavigate) {
+        pendingNavigate = null;
+        window.location.assign(url);
+      }
+    }, 140),
+  };
+  try {
+    window.history.go(-count);
+  } catch {
+    if (pendingNavigate) {
+      clearTimeout(pendingNavigate.timer);
+      pendingNavigate = null;
+    }
+    window.location.assign(url);
+  }
+}

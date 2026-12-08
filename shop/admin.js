@@ -13,6 +13,7 @@ import {
   normalizeImageUrl,
   renderBadgeHtml,
   renderImg,
+  setPopupLayerOpen,
   showToast,
   slugify,
 } from './config.js';
@@ -4256,6 +4257,19 @@ function bindDashboardEvents() {
     const confirmBtn = root.querySelector('#rev-imp-confirm');
     if (confirmBtn) confirmBtn.onclick = confirmImportReviews;
   }
+
+  setPopupLayerOpen('admin-product', showProductForm, () => {
+    showProductForm = false;
+    render();
+  });
+  setPopupLayerOpen('admin-import', showImportModal, () => {
+    showImportModal = false;
+    render();
+  });
+  setPopupLayerOpen('admin-review-import', showReviewImportModal, () => {
+    showReviewImportModal = false;
+    render();
+  });
 }
 
 // Init

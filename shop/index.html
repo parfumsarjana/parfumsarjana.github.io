@@ -2,7 +2,7 @@
 <html lang="id">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <title>Parfum Sarjana — Marketplace Resmi</title>
     <meta
       name="description"
@@ -24,32 +24,51 @@
   <body class="has-bottom-bar">
     <header class="store-header" id="store-navbar">
       <div class="container store-header-inner">
-        <div class="search-box">
-          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-          <input
-            id="store-search-input"
-            type="search"
-            placeholder="Cari parfum, aroma, varian..."
-            aria-label="Cari parfum, aroma, varian"
-          />
-          <button
-            id="store-search-clear"
-            type="button"
-            class="search-clear hidden"
-            aria-label="Hapus pencarian"
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
-          </button>
-        </div>
-
-        <a
-          href="./keranjang/"
-          class="cart-btn"
-          aria-label="Keranjang Belanja"
-        >
-          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></svg>
-          <span id="navbar-cart-badge" class="cart-badge tabular-nums hidden">0</span>
+        <a href="../" class="store-brand-logo" id="store-brand-logo" aria-label="Parfum Sarjana">
+          <img src="../assets/img/Logo%20Parfum%20Sarjana%20Baru%20500p.png" alt="Parfum Sarjana" />
         </a>
+
+        <div class="store-nav-actions">
+          <div class="search-expand-wrap" id="store-search-wrap">
+            <div class="search-box">
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <input
+                id="store-search-input"
+                type="search"
+                placeholder="Cari parfum, aroma, varian..."
+                aria-label="Cari parfum, aroma, varian"
+              />
+              <button
+                id="store-search-clear"
+                type="button"
+                class="search-clear hidden"
+                aria-label="Hapus pencarian"
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <button
+            id="store-search-toggle"
+            type="button"
+            class="nav-icon-btn"
+            aria-label="Cari produk"
+            aria-expanded="false"
+            aria-controls="store-search-input"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          </button>
+
+          <a
+            href="./keranjang/"
+            class="cart-btn"
+            aria-label="Keranjang Belanja"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></svg>
+            <span id="navbar-cart-badge" class="cart-badge tabular-nums hidden">0</span>
+          </a>
+        </div>
       </div>
     </header>
 

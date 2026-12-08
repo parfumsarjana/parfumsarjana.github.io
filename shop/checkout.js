@@ -6,12 +6,14 @@ import {
   LOCAL_FALLBACK_AREAS,
   VOUCHER_STORAGE_KEY,
   buildFallbackRates,
+  closeAllPopupsAndNavigate,
   esc,
   formatCompactIdr,
   getApiUrl,
   getStoredJson,
   icon,
   renderImg,
+  setPopupLayerOpen,
   setStoredJson,
 } from './config.js';
 import {
@@ -27,9 +29,84 @@ import {
 } from './firebase.js';
 import { createVoucherModal } from './voucher-modal.js';
 
-const PAYMENT_LABEL_MAP = {
-  gateway: 'Payment Gateway (Midtrans)',
-};
+const VA_BANKS = [
+  { id: 'bca_va', dokuCode: 'VIRTUAL_ACCOUNT_BCA', label: 'BCA' },
+  { id: 'echannel', dokuCode: 'VIRTUAL_ACCOUNT_BANK_MANDIRI', label: 'Mandiri' },
+  { id: 'bni_va', dokuCode: 'VIRTUAL_ACCOUNT_BNI', label: 'BNI' },
+  { id: 'bri_va', dokuCode: 'VIRTUAL_ACCOUNT_BRI', label: 'BRI' },
+  { id: 'permata_va', dokuCode: 'VIRTUAL_ACCOUNT_BANK_PERMATA', label: 'Permata' },
+  { id: 'cimb_va', dokuCode: 'VIRTUAL_ACCOUNT_BANK_CIMB', label: 'CIMB Niaga' },
+  { id: 'other_va', dokuCode: 'VIRTUAL_ACCOUNT_DOKU', label: 'Bank Lain' },
+];
+
+const DIRECT_PAYMENT_CHANNELS = [
+  {
+    id: 'qris',
+    title: 'QRIS',
+    subtitle: 'GoPay, OVO, DANA, ShopeePay & semua M-Banking',
+    iconName: 'qrCode',
+    enabledPayments: ['other_qris', 'qris'],
+    dokuMethods: ['QRIS'],
+  },
+  {
+    id: 'ovo',
+    title: 'OVO',
+    subtitle: 'Bayar langsung lewat aplikasi OVO',
+    iconName: 'creditCard',
+    enabledPayments: ['other_qris', 'qris'],
+    dokuMethods: ['EMONEY_OVO'],
+    dokuOnly: true,
+  },
+  {
+    id: 'dana',
+    title: 'DANA',
+    subtitle: 'Bayar langsung dengan saldo DANA',
+    iconName: 'creditCard',
+    enabledPayments: ['other_qris', 'qris'],
+    dokuMethods: ['EMONEY_DANA'],
+    dokuOnly: true,
+  },
+  {
+    id: 'shopeepay',
+    title: 'ShopeePay',
+    subtitle: 'Bayar langsung dengan saldo ShopeePay',
+    iconName: 'creditCard',
+    enabledPayments: ['shopeepay'],
+    dokuMethods: ['EMONEY_SHOPEE_PAY'],
+  },
+  {
+    id: 'gopay',
+    title: 'GoPay',
+    subtitle: 'Bayar langsung lewat aplikasi GoPay / Gojek',
+    iconName: 'creditCard',
+    enabledPayments: ['gopay'],
+    dokuMethods: ['EMONEY_GOPAY'],
+  },
+  {
+    id: 'va',
+    title: 'Virtual Account Bank',
+    subtitle: 'Transfer VA otomatis tanpa perlu upload bukti',
+    iconName: 'banknote',
+    enabledPayments: ['bca_va'],
+    dokuMethods: ['VIRTUAL_ACCOUNT_BCA'],
+  },
+  {
+    id: 'card',
+    title: 'Kartu Kredit / Debit',
+    subtitle: 'Visa, Mastercard, JCB, Amex',
+    iconName: 'creditCard',
+    enabledPayments: ['credit_card'],
+    dokuMethods: ['CREDIT_CARD'],
+  },
+  {
+    id: 'retail',
+    title: 'Alfamart / Indomaret',
+    subtitle: 'Bayar tunai di gerai minimarket terdekat',
+    iconName: 'banknote',
+    enabledPayments: ['alfamart', 'indomaret'],
+    dokuMethods: ['ONLINE_TO_OFFLINE_ALFA', 'ONLINE_TO_OFFLINE_INDOMARET'],
+  },
+];
 
 let storeSettings = { ...DEFAULT_STORE_SETTINGS };
 let allCartItems = Array.isArray(getStoredJson(CART_STORAGE_KEY, []))
@@ -67,13 +144,41 @@ let rates = orderRatesWithPickupLast(buildFallbackRates(postalCode, 250));
 let ratesMode = 'estimator';
 let biteshipEnv = 'none';
 let gatewayConfigured = false;
+let paymentProvider = 'doku';
+let dokuScriptUrl = 'https://sandbox.doku.com/jokul-checkout-js/v1/jokul-checkout-1.0.0.js';
 let midtransClientKey = '';
 let midtransSnapScriptUrl = 'https://app.sandbox.midtrans.com/snap/snap.js';
+let pendingDokuCheckout = null;
 let loadingRates = false;
 let selectedRateId = '';
 let userPickedPickup = false;
 let lastRatePostal = '';
 const paymentMethod = 'gateway';
+let selectedPaymentChannel = 'qris';
+let selectedVaBank = 'bca_va';
+
+function getVisiblePaymentChannels() {
+  return DIRECT_PAYMENT_CHANNELS.filter((ch) =>
+    paymentProvider === 'midtrans' ? !ch.dokuOnly : true,
+  );
+}
+
+function getSelectedEnabledPayments() {
+  if (selectedPaymentChannel === 'va') {
+    return [selectedVaBank || 'bca_va'];
+  }
+  const ch = DIRECT_PAYMENT_CHANNELS.find((c) => c.id === selectedPaymentChannel);
+  return ch ? ch.enabledPayments : ['other_qris', 'qris'];
+}
+
+function getSelectedDokuMethods() {
+  if (selectedPaymentChannel === 'va') {
+    const bank = VA_BANKS.find((b) => b.id === selectedVaBank);
+    return [bank?.dokuCode || 'VIRTUAL_ACCOUNT_BCA'];
+  }
+  const ch = DIRECT_PAYMENT_CHANNELS.find((c) => c.id === selectedPaymentChannel);
+  return ch ? ch.dokuMethods : ['QRIS'];
+}
 
 let showAddressModal = false;
 let showShippingModal = false;
@@ -204,6 +309,37 @@ async function refreshShippingRates(preferCourier = false) {
 }
 
 function render() {
+  if (pendingDokuCheckout) {
+    root.innerHTML = `
+      <div class="card-box" style="margin:24px 14px;text-align:center;padding:34px 20px;display:flex;flex-direction:column;align-items:center;gap:12px">
+        <div style="width:48px;height:48px;border-radius:999px;background:#000000;color:#ffffff;display:inline-flex;align-items:center;justify-content:center">
+          ${icon('creditCard', 22)}
+        </div>
+        <div style="font-size:16px;font-weight:700;color:var(--ink)">Selesaikan Pembayaran DOKU</div>
+        <p style="margin:0;font-size:13px;color:var(--muted);max-width:360px">
+          Kode Pesanan <strong class="tabular-nums" style="color:var(--ink)">${esc(pendingDokuCheckout.orderCode)}</strong> · Total
+          <strong class="tabular-nums" style="color:var(--accent-orange)">${formatCompactIdr(pendingDokuCheckout.amount)}</strong>
+        </p>
+        <div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:8px">
+          <button type="button" id="co-doku-reopen" class="btn btn-black" style="padding:11px 20px;font-size:13px">Buka Pembayaran DOKU</button>
+          <a href="../cek-pesanan/" class="btn btn-outline" style="padding:11px 18px;font-size:13px">Cek Status Pesanan</a>
+        </div>
+      </div>`;
+    const reopenBtn = root.querySelector('#co-doku-reopen');
+    if (reopenBtn) {
+      reopenBtn.onclick = async () => {
+        const opened = await openDokuCheckoutPopup(
+          pendingDokuCheckout.paymentUrl,
+          pendingDokuCheckout.scriptUrl,
+        );
+        if (!opened && isAllowedDokuPaymentUrl(pendingDokuCheckout.paymentUrl)) {
+          window.location.assign(pendingDokuCheckout.paymentUrl);
+        }
+      };
+    }
+    return;
+  }
+
   if (items.length === 0) {
     root.innerHTML = `
       <div class="card-box" style="margin:24px 14px;text-align:center;padding:42px 20px">
@@ -389,12 +525,44 @@ function render() {
         </span>
       </button>
 
-      <section class="checkout-card" style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+      <section class="checkout-card" style="display:flex;flex-direction:column;gap:12px">
         <div>
-          <div style="font-size:14px">Metode Pembayaran</div>
-          <p style="margin:2px 0 0;font-size:11px;color:var(--muted)">QRIS, Virtual Account, GoPay, OVO, DANA, Kartu</p>
+          <h2 style="margin:0;font-size:14px;font-weight:600">Metode Pembayaran</h2>
+          <p style="margin:2px 0 0;font-size:11px;color:var(--muted)">Pilih langsung kanal pembayaran — langsung menuju pembayaran tanpa menu tambahan</p>
         </div>
-        <strong style="font-size:13px;font-weight:600;color:#111111;text-align:right">${esc(PAYMENT_LABEL_MAP[paymentMethod])}</strong>
+        <div class="pay-channel-list" role="radiogroup" aria-label="Pilih metode pembayaran">
+          ${getVisiblePaymentChannels()
+            .map((ch) => {
+              const active = selectedPaymentChannel === ch.id;
+              const bankName =
+                ch.id === 'va'
+                  ? VA_BANKS.find((b) => b.id === selectedVaBank)?.label || 'BCA'
+                  : '';
+              return `
+                <div style="display:flex;flex-direction:column;gap:6px">
+                  <button type="button" role="radio" aria-checked="${active ? 'true' : 'false'}" data-pay-channel="${esc(ch.id)}" class="pay-channel-btn ${active ? 'active' : ''}">
+                    <div style="display:flex;align-items:center;gap:10px;min-width:0">
+                      <span style="width:32px;height:32px;border-radius:8px;background:${active ? '#000000' : '#f4f4f5'};color:${active ? '#ffffff' : '#334155'};display:inline-flex;align-items:center;justify-content:center;flex-shrink:0">
+                        ${icon(ch.iconName, 16)}
+                      </span>
+                      <div style="min-width:0">
+                        <div style="font-size:13px;font-weight:600;color:var(--ink)">${esc(ch.title)}${ch.id === 'va' && active ? ` (${esc(bankName)})` : ''}</div>
+                        <div style="font-size:11px;color:var(--muted);margin-top:1px">${esc(ch.subtitle)}</div>
+                      </div>
+                    </div>
+                    <span class="pay-channel-radio">${active ? icon('check', 11) : ''}</span>
+                  </button>
+                  ${ch.id === 'va' && active ? `
+                    <div class="va-bank-grid">
+                      ${VA_BANKS.map((bank) => {
+                        const bankSel = selectedVaBank === bank.id;
+                        return `<button type="button" data-va-bank="${esc(bank.id)}" class="va-bank-chip ${bankSel ? 'active' : ''}">${esc(bank.label)}</button>`;
+                      }).join('')}
+                    </div>` : ''}
+                </div>`;
+            })
+            .join('')}
+        </div>
       </section>
 
       <section class="checkout-card" style="display:flex;flex-direction:column;gap:8px;font-size:13px">
@@ -454,6 +622,19 @@ function render() {
     render();
   };
   root.querySelector('#co-open-voucher').onclick = () => voucherModal.open();
+  root.querySelectorAll('[data-pay-channel]').forEach((btn) => {
+    btn.onclick = () => {
+      selectedPaymentChannel = btn.getAttribute('data-pay-channel') || 'qris';
+      render();
+    };
+  });
+  root.querySelectorAll('[data-va-bank]').forEach((btn) => {
+    btn.onclick = () => {
+      selectedPaymentChannel = 'va';
+      selectedVaBank = btn.getAttribute('data-va-bank') || 'bca_va';
+      render();
+    };
+  });
   root.querySelector('#co-submit-btn').onclick = () =>
     submitOrder({
       subtotal,
@@ -648,20 +829,34 @@ async function searchAreasRemote(q) {
 
 function renderAreaDropdownInPlace() {
   const dd = root.querySelector('#co-area-dropdown');
-  if (!dd) return;
+  if (!dd) {
+    setPopupLayerOpen('co-area-dd', false);
+    return;
+  }
+  const syncDropdownBackLayer = (visible) => {
+    setPopupLayerOpen('co-area-dd', visible, () => {
+      areaSearching = false;
+      areaHasSearched = false;
+      areaResults = [];
+      renderAreaDropdownInPlace();
+    });
+  };
   if (areaSearching) {
     dd.innerHTML = '<div style="padding:10px 12px;font-size:12px;color:var(--muted)">Mencari wilayah...</div>';
     dd.classList.remove('hidden');
+    syncDropdownBackLayer(true);
     return;
   }
   if (!areaResults || areaResults.length === 0) {
     if (areaHasSearched && areaQuery.trim().length >= 2 && !selectedArea) {
       dd.innerHTML = '<div style="padding:10px 12px;font-size:12px;color:var(--muted)">Wilayah tidak ditemukan. Pilih Provinsi/Kabupaten/Kecamatan di bawah ini.</div>';
       dd.classList.remove('hidden');
+      syncDropdownBackLayer(true);
       return;
     }
     dd.innerHTML = '';
     dd.classList.add('hidden');
+    syncDropdownBackLayer(false);
     return;
   }
   dd.innerHTML = areaResults
@@ -676,6 +871,7 @@ function renderAreaDropdownInPlace() {
     )
     .join('');
   dd.classList.remove('hidden');
+  syncDropdownBackLayer(true);
 
   dd.querySelectorAll('[data-area-id]').forEach((btn) => {
     btn.onmousedown = (e) => {
@@ -779,6 +975,19 @@ async function syncRegionSelects() {
 }
 
 function bindModalEvents() {
+  setPopupLayerOpen('co-addr', showAddressModal, () => {
+    showAddressModal = false;
+    areaSearching = false;
+    areaHasSearched = false;
+    areaResults = [];
+    setPopupLayerOpen('co-area-dd', false);
+    render();
+  });
+  setPopupLayerOpen('co-ship', showShippingModal, () => {
+    showShippingModal = false;
+    render();
+  });
+
   if (showAddressModal) {
     const ov = root.querySelector('#co-addr-overlay');
     ov.onclick = (e) => {
@@ -808,6 +1017,7 @@ function bindModalEvents() {
       if (areaWrap && !areaWrap.contains(e.target)) {
         const dd = root.querySelector('#co-area-dropdown');
         if (dd) dd.classList.add('hidden');
+        setPopupLayerOpen('co-area-dd', false);
       }
     });
 
@@ -1072,11 +1282,18 @@ async function submitOrder({
     await batch.commit();
 
     let gatewayRedirectUrl = null;
+    let gatewayProvider = paymentProvider;
+    let dokuPaymentUrl = null;
+    let resolvedDokuScriptUrl = dokuScriptUrl;
     let snapToken = null;
     let resolvedClientKey = midtransClientKey;
     let resolvedSnapUrl = midtransSnapScriptUrl;
     let gatewayError = null;
     try {
+      const callbackUrl = new URL(
+        `../cek-pesanan/?code=${encodeURIComponent(orderCode)}&last4=${encodeURIComponent(whatsappLast4)}`,
+        window.location.href,
+      ).toString();
       const payRes = await fetch(getApiUrl('/api/payments/create'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1086,11 +1303,21 @@ async function submitOrder({
           amount: grandTotal,
           customerName: cleanName,
           customerWhatsapp: cleanWa,
+          enabledPayments: getSelectedEnabledPayments(),
+          dokuMethodTypes: getSelectedDokuMethods(),
+          callbackUrl,
         }),
       });
       const payData = await payRes.json().catch(() => ({}));
       if (payRes.ok) {
-        gatewayRedirectUrl = payData.redirectUrl || null;
+        if (payData.provider) gatewayProvider = String(payData.provider);
+        gatewayRedirectUrl = payData.redirectUrl || payData.paymentUrl || null;
+        if (isAllowedDokuPaymentUrl(payData.paymentUrl)) {
+          dokuPaymentUrl = payData.paymentUrl;
+        }
+        if (isAllowedDokuScriptUrl(payData.dokuScriptUrl)) {
+          resolvedDokuScriptUrl = payData.dokuScriptUrl;
+        }
         snapToken = payData.snapToken || null;
         if (payData.clientKey) resolvedClientKey = payData.clientKey;
         if (payData.snapScriptUrl) resolvedSnapUrl = payData.snapScriptUrl;
@@ -1146,6 +1373,7 @@ async function submitOrder({
 
     // Remove checked-out items and vouchers
     allCartItems = allCartItems.filter((item) => !item.selected);
+    items = [];
     setStoredJson(CART_STORAGE_KEY, allCartItems);
     setStoredJson(VOUCHER_STORAGE_KEY, { appliedPromo: null, appliedShippingPromo: null });
     setStoredJson(LAST_ORDER_STORAGE_KEY, {
@@ -1157,16 +1385,92 @@ async function submitOrder({
       biteshipError,
     });
 
+    if (paymentMethod === 'gateway' && gatewayProvider === 'doku' && dokuPaymentUrl) {
+      pendingDokuCheckout = {
+        orderCode,
+        amount: grandTotal,
+        paymentUrl: dokuPaymentUrl,
+        scriptUrl: resolvedDokuScriptUrl,
+      };
+      submitting = false;
+      render();
+      const opened = await openDokuCheckoutPopup(dokuPaymentUrl, resolvedDokuScriptUrl);
+      if (!opened) {
+        window.location.assign(dokuPaymentUrl);
+      }
+      return;
+    }
+
     if (paymentMethod === 'gateway' && snapToken && resolvedClientKey) {
       const opened = await openMidtransSnapPopup(snapToken, resolvedSnapUrl, resolvedClientKey);
       if (opened) return;
     }
 
-    window.location.assign('../cek-pesanan/');
+    closeAllPopupsAndNavigate('../cek-pesanan/');
   } catch (err) {
     submitting = false;
     render();
     handleFirestoreError(err, OperationType.WRITE, `orders/${orderCode}`);
+  }
+}
+
+function isAllowedDokuPaymentUrl(url) {
+  if (typeof url !== 'string') return false;
+  try {
+    const parsed = new URL(url);
+    return (
+      parsed.protocol === 'https:' &&
+      (parsed.hostname === 'doku.com' || parsed.hostname.endsWith('.doku.com'))
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isAllowedDokuScriptUrl(url) {
+  return (
+    url === 'https://sandbox.doku.com/jokul-checkout-js/v1/jokul-checkout-1.0.0.js' ||
+    url === 'https://jokul.doku.com/jokul-checkout-js/v1/jokul-checkout-1.0.0.js'
+  );
+}
+
+function loadDokuCheckoutScript(scriptUrl) {
+  return new Promise((resolve) => {
+    if (typeof window.loadJokulCheckout === 'function') {
+      resolve(true);
+      return;
+    }
+    const safeUrl = isAllowedDokuScriptUrl(scriptUrl)
+      ? scriptUrl
+      : 'https://sandbox.doku.com/jokul-checkout-js/v1/jokul-checkout-1.0.0.js';
+    const existing = document.getElementById('doku-checkout-script');
+    if (existing) {
+      existing.addEventListener('load', () =>
+        resolve(typeof window.loadJokulCheckout === 'function'),
+      );
+      existing.addEventListener('error', () => resolve(false));
+      return;
+    }
+    const script = document.createElement('script');
+    script.id = 'doku-checkout-script';
+    script.src = safeUrl;
+    script.onload = () => resolve(typeof window.loadJokulCheckout === 'function');
+    script.onerror = () => resolve(false);
+    document.head.appendChild(script);
+  });
+}
+
+async function openDokuCheckoutPopup(paymentUrl, scriptUrl) {
+  if (!isAllowedDokuPaymentUrl(paymentUrl)) return false;
+  const ready = await loadDokuCheckoutScript(scriptUrl);
+  if (!ready || typeof window.loadJokulCheckout !== 'function') {
+    return false;
+  }
+  try {
+    window.loadJokulCheckout(paymentUrl);
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -1207,7 +1511,7 @@ async function openMidtransSnapPopup(snapToken, scriptUrl, clientKey) {
   if (!ready || !window.snap || typeof window.snap.pay !== 'function') {
     return false;
   }
-  const goTracking = () => window.location.assign('../cek-pesanan/');
+  const goTracking = () => closeAllPopupsAndNavigate('../cek-pesanan/');
   try {
     window.snap.pay(snapToken, {
       onSuccess: goTracking,
@@ -1238,6 +1542,13 @@ fetch(getApiUrl('/api/health'))
   .then((r) => r.json())
   .then((d) => {
     gatewayConfigured = Boolean(d.paymentGatewayConfigured);
+    if (d.paymentProvider === 'doku' || d.paymentProvider === 'midtrans') {
+      paymentProvider = d.paymentProvider;
+      if (paymentProvider === 'midtrans' && (selectedPaymentChannel === 'ovo' || selectedPaymentChannel === 'dana')) {
+        selectedPaymentChannel = 'qris';
+      }
+    }
+    if (isAllowedDokuScriptUrl(d.dokuScriptUrl)) dokuScriptUrl = d.dokuScriptUrl;
     if (d.biteshipEnv) biteshipEnv = d.biteshipEnv;
     if (d.midtransClientKey) midtransClientKey = String(d.midtransClientKey);
     if (isAllowedSnapScriptUrl(d.snapScriptUrl)) midtransSnapScriptUrl = d.snapScriptUrl;

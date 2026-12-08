@@ -11,6 +11,7 @@ import {
   icon,
   renderBadgeHtml,
   renderImg,
+  setPopupLayerOpen,
   setStoredJson,
   showToast,
 } from './config.js';
@@ -35,7 +36,10 @@ let hasLoadedSettings = false;
 let storeSettings = { ...DEFAULT_STORE_SETTINGS };
 let searchQuery = '';
 let selectedCategory = 'Semua';
+let isSearchOpen = false;
 
+const storeNavbarEl = document.getElementById('store-navbar');
+const searchToggleBtn = document.getElementById('store-search-toggle');
 const searchInput = document.getElementById('store-search-input');
 const searchClearBtn = document.getElementById('store-search-clear');
 const cartBadgeEl = document.getElementById('navbar-cart-badge');
@@ -352,10 +356,9 @@ function renderStoreVoucherModal() {
     </div>`;
 
   storeVoucherModalEl.onclick = (e) => {
-    if (e.target === storeVoucherModalEl) storeVoucherModalEl.classList.add('hidden');
+    if (e.target === storeVoucherModalEl) closeStoreVoucherModal();
   };
-  storeVoucherModalEl.querySelector('#sv-close').onclick = () =>
-    storeVoucherModalEl.classList.add('hidden');
+  storeVoucherModalEl.querySelector('#sv-close').onclick = closeStoreVoucherModal;
 
   storeVoucherModalEl.querySelectorAll('[data-copy-voucher]').forEach((btn) => {
     btn.onclick = async () => {
@@ -399,6 +402,50 @@ function renderStoreVoucherModal() {
   });
 }
 
+const SEARCH_OPEN_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
+const SEARCH_CLOSED_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>';
+
+function openSearchBar() {
+  if (isSearchOpen) return;
+  isSearchOpen = true;
+  if (storeNavbarEl) storeNavbarEl.classList.add('search-open');
+  if (searchToggleBtn) {
+    searchToggleBtn.innerHTML = SEARCH_OPEN_SVG;
+    searchToggleBtn.setAttribute('aria-label', 'Tutup pencarian');
+    searchToggleBtn.setAttribute('aria-expanded', 'true');
+  }
+  setPopupLayerOpen('store-search', true, closeSearchBar);
+  window.setTimeout(() => {
+    searchInput.focus();
+  }, 60);
+}
+
+function closeSearchBar() {
+  if (!isSearchOpen) return;
+  isSearchOpen = false;
+  if (storeNavbarEl) storeNavbarEl.classList.remove('search-open');
+  if (searchToggleBtn) {
+    searchToggleBtn.innerHTML = SEARCH_CLOSED_SVG;
+    searchToggleBtn.setAttribute('aria-label', 'Cari produk');
+    searchToggleBtn.setAttribute('aria-expanded', 'false');
+  }
+  setPopupLayerOpen('store-search', false);
+  searchInput.blur();
+  if (searchQuery) {
+    searchQuery = '';
+    searchInput.value = '';
+    searchClearBtn.classList.add('hidden');
+    renderCatalog();
+  }
+}
+
+if (searchToggleBtn) {
+  searchToggleBtn.onclick = () => {
+    if (isSearchOpen) closeSearchBar();
+    else openSearchBar();
+  };
+}
+
 // Event Listeners
 searchInput.oninput = (e) => {
   searchQuery = e.target.value;
@@ -412,7 +459,14 @@ searchClearBtn.onclick = () => {
   searchInput.value = '';
   searchClearBtn.classList.add('hidden');
   renderCatalog();
+  searchInput.focus();
 };
+
+function closeStoreVoucherModal() {
+  if (!storeVoucherModalEl) return;
+  storeVoucherModalEl.classList.add('hidden');
+  setPopupLayerOpen('store-voucher', false);
+}
 
 if (openVoucherBtn) {
   openVoucherBtn.onclick = () => {
@@ -420,8 +474,9 @@ if (openVoucherBtn) {
     if (isHidden) {
       renderStoreVoucherModal();
       storeVoucherModalEl.classList.remove('hidden');
+      setPopupLayerOpen('store-voucher', true, closeStoreVoucherModal);
     } else {
-      storeVoucherModalEl.classList.add('hidden');
+      closeStoreVoucherModal();
     }
   };
 }
@@ -429,7 +484,9 @@ if (openVoucherBtn) {
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (storeVoucherModalEl && !storeVoucherModalEl.classList.contains('hidden')) {
-      storeVoucherModalEl.classList.add('hidden');
+      closeStoreVoucherModal();
+    } else if (isSearchOpen) {
+      closeSearchBar();
     }
   }
 });
