@@ -65,6 +65,7 @@
         "orderCode": { "type": "string", "minLength": 6, "maxLength": 64, "pattern": "^[a-zA-Z0-9_-]+$" },
         "customerName": { "type": "string", "minLength": 2, "maxLength": 100 },
         "customerWhatsapp": { "type": "string", "minLength": 8, "maxLength": 24 },
+        "customerEmail": { "type": "string", "maxLength": 120 },
         "address": { "type": "string", "minLength": 5, "maxLength": 400 },
         "areaName": { "type": "string", "minLength": 2, "maxLength": 160 },
         "postalCode": { "type": "string", "minLength": 5, "maxLength": 10 },
@@ -150,6 +151,7 @@
           "enum": ["pending_payment", "packed", "shipped", "completed", "cancelled"]
         },
         "trackingNumber": { "type": "string", "maxLength": 64 },
+        "paymentUrl": { "type": "string", "maxLength": 500 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -232,6 +234,17 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["email", "createdAt"]
+    },
+    "OrderLookup": {
+      "title": "OrderLookup",
+      "description": "Hashed lookup index mapping SHA-256 normalized email or phone to order codes without exposing PII",
+      "type": "object",
+      "properties": {
+        "orderCodes": { "type": "array" },
+        "lastOrderCode": { "type": "string", "minLength": 6, "maxLength": 64, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderCodes", "lastOrderCode", "updatedAt"]
     }
   },
   "firestore": {
@@ -246,6 +259,10 @@
     "/orderTracking/{orderCode}": {
       "schema": { "$ref": "#/entities/OrderTracking" },
       "description": "Public non-PII order status summary keyed by order code"
+    },
+    "/orderLookups/{lookupId}": {
+      "schema": { "$ref": "#/entities/OrderLookup" },
+      "description": "Hashed email/phone index resolving to customer order codes"
     },
     "/storeSettings/{settingId}": {
       "schema": { "$ref": "#/entities/StoreSettings" },

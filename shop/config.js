@@ -577,6 +577,29 @@ export function syncScrollLock() {
   }
 }
 
+let lastTouchX = 0;
+
+function findHorizontalScrollableInOverlay(target) {
+  let el = target && target.nodeType === 1 ? target : target?.parentElement || null;
+  while (el && el !== document.body && el !== document.documentElement) {
+    if (el.classList && el.classList.contains('overlay')) {
+      return null;
+    }
+    const style = window.getComputedStyle(el);
+    if (
+      (style.overflowX === 'auto' || style.overflowX === 'scroll') &&
+      el.scrollWidth > el.clientWidth + 1
+    ) {
+      if (el.closest('.overlay:not(.hidden)')) {
+        return el;
+      }
+      return null;
+    }
+    el = el.parentElement;
+  }
+  return null;
+}
+
 function findScrollableInOverlay(target) {
   let el = target && target.nodeType === 1 ? target : target?.parentElement || null;
   while (el && el !== document.body && el !== document.documentElement) {
@@ -602,7 +625,7 @@ function initGlobalUiGuards() {
   if (typeof window === 'undefined' || window.__psUiGuardsReady) return;
   window.__psUiGuardsReady = true;
 
-  // Prevent pinch-zoom and multi-touch zoom; track single-finger Y for scroll containment
+  // Prevent pinch-zoom and multi-touch zoom; track single-finger X/Y for scroll containment
   document.addEventListener(
     'touchstart',
     (e) => {
@@ -611,6 +634,7 @@ function initGlobalUiGuards() {
         return;
       }
       if (e.touches && e.touches.length === 1) {
+        lastTouchX = e.touches[0].clientX;
         lastTouchY = e.touches[0].clientY;
       }
     },
@@ -626,9 +650,17 @@ function initGlobalUiGuards() {
       }
       if (!hasActiveModalLayer()) return;
 
+      const currentX = e.touches && e.touches.length === 1 ? e.touches[0].clientX : lastTouchX;
       const currentY = e.touches && e.touches.length === 1 ? e.touches[0].clientY : lastTouchY;
+      const deltaX = currentX - lastTouchX;
       const deltaY = currentY - lastTouchY;
+      lastTouchX = currentX;
       lastTouchY = currentY;
+
+      const horizScroller = findHorizontalScrollableInOverlay(e.target);
+      if (horizScroller && Math.abs(deltaX) >= Math.abs(deltaY)) {
+        return;
+      }
 
       const scroller = findScrollableInOverlay(e.target);
       if (!scroller) {
@@ -777,3 +809,33 @@ export function closeAllPopupsAndNavigate(url) {
     window.location.assign(url);
   }
 }
+
+export function normalizeLookupEmail(raw) {
+  return String(raw || '').trim().toLowerCase();
+}
+
+export function normalizeLookupPhone(raw) {
+  let digits = String(raw || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('0')) {
+    digits = `62${digits.slice(1)}`;
+  } else if (digits.startsWith('8')) {
+    digits = `62${digits}`;
+  }
+  return digits;
+}
+
+export async function computeLookupId(prefix, normalizedValue) {
+  const cleanPrefix = String(prefix || '').replace(/[^a-zA-Z0-9]/g, '') || 'lk';
+  const cleanVal = String(normalizedValue || '').trim();
+  if (!cleanVal || typeof crypto === 'undefined' || !crypto.subtle) return '';
+  const data = new TextEncoder().encode(cleanVal);
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  const bytes = new Uint8Array(digest);
+  let hex = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    hex += bytes[i].toString(16).padStart(2, '0');
+  }
+  return `${cleanPrefix}_${hex}`;
+}
+

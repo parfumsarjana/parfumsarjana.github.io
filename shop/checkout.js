@@ -7,11 +7,14 @@ import {
   VOUCHER_STORAGE_KEY,
   buildFallbackRates,
   closeAllPopupsAndNavigate,
+  computeLookupId,
   esc,
   formatCompactIdr,
   getApiUrl,
   getStoredJson,
   icon,
+  normalizeLookupEmail,
+  normalizeLookupPhone,
   renderImg,
   setPopupLayerOpen,
   setStoredJson,
@@ -20,6 +23,7 @@ import {
   collection,
   db,
   doc,
+  getDoc,
   handleFirestoreError,
   onSnapshot,
   OperationType,
@@ -43,28 +47,10 @@ const DIRECT_PAYMENT_CHANNELS = [
   {
     id: 'qris',
     title: 'QRIS',
-    subtitle: 'GoPay, OVO, DANA, ShopeePay & semua M-Banking',
+    subtitle: 'ShopeePay, Seabank, GoPay, OVO, DANA, BCA & semua Bank',
     iconName: 'qrCode',
     enabledPayments: ['other_qris', 'qris'],
     dokuMethods: ['QRIS'],
-  },
-  {
-    id: 'ovo',
-    title: 'OVO',
-    subtitle: 'Bayar langsung lewat aplikasi OVO',
-    iconName: 'creditCard',
-    enabledPayments: ['other_qris', 'qris'],
-    dokuMethods: ['EMONEY_OVO'],
-    dokuOnly: true,
-  },
-  {
-    id: 'dana',
-    title: 'DANA',
-    subtitle: 'Bayar langsung dengan saldo DANA',
-    iconName: 'creditCard',
-    enabledPayments: ['other_qris', 'qris'],
-    dokuMethods: ['EMONEY_DANA'],
-    dokuOnly: true,
   },
   {
     id: 'shopeepay',
@@ -124,6 +110,7 @@ let appliedShippingPromo = storedVouchers?.appliedShippingPromo || null;
 const savedAddress = getStoredJson(ADDRESS_STORAGE_KEY, {});
 let customerName = savedAddress?.customerName || '';
 let customerWhatsapp = savedAddress?.customerWhatsapp || '';
+let customerEmail = savedAddress?.customerEmail || '';
 let selectedProvince = savedAddress?.selectedProvince || savedAddress?.selectedArea?.province || '';
 let selectedCity = savedAddress?.selectedCity || savedAddress?.selectedArea?.city || '';
 let selectedDistrict = savedAddress?.selectedDistrict || savedAddress?.selectedArea?.district || '';
@@ -137,9 +124,6 @@ let provincesCache = [];
 const regenciesCache = new Map();
 const districtsCache = new Map();
 
-let areaResults = [];
-let areaSearching = false;
-let areaHasSearched = false;
 let rates = orderRatesWithPickupLast(buildFallbackRates(postalCode, 250));
 let ratesMode = 'estimator';
 let biteshipEnv = 'none';
@@ -157,10 +141,16 @@ const paymentMethod = 'gateway';
 let selectedPaymentChannel = 'qris';
 let selectedVaBank = 'bca_va';
 
+function isValidCustomerEmail(val) {
+  const clean = normalizeLookupEmail(val);
+  return clean.length > 3 && clean.length <= 120 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean);
+}
+
 function getVisiblePaymentChannels() {
-  return DIRECT_PAYMENT_CHANNELS.filter((ch) =>
-    paymentProvider === 'midtrans' ? !ch.dokuOnly : true,
-  );
+  if (paymentProvider === 'doku') {
+    return DIRECT_PAYMENT_CHANNELS.filter((ch) => ch.id === 'qris');
+  }
+  return DIRECT_PAYMENT_CHANNELS.filter((ch) => !ch.dokuOnly);
 }
 
 function getSelectedEnabledPayments() {
@@ -172,6 +162,9 @@ function getSelectedEnabledPayments() {
 }
 
 function getSelectedDokuMethods() {
+  if (paymentProvider === 'doku') {
+    return ['QRIS'];
+  }
   if (selectedPaymentChannel === 'va') {
     const bank = VA_BANKS.find((b) => b.id === selectedVaBank);
     return [bank?.dokuCode || 'VIRTUAL_ACCOUNT_BCA'];
@@ -220,6 +213,7 @@ function persistAddress() {
   setStoredJson(ADDRESS_STORAGE_KEY, {
     customerName,
     customerWhatsapp,
+    customerEmail,
     selectedProvince,
     selectedCity,
     selectedDistrict,
@@ -416,6 +410,7 @@ function render() {
   const hasValidAddress =
     customerName.trim().length >= 2 &&
     customerWhatsapp.replace(/\D/g, '').length >= 8 &&
+    isValidCustomerEmail(customerEmail) &&
     postalCode.replace(/\D/g, '').length === 5 &&
     address.trim().length >= 5;
 
@@ -436,12 +431,13 @@ function render() {
                 <strong>${esc(customerName)}</strong>
                 <span class="tabular-nums" style="color:var(--muted);font-size:12px"> (${esc(customerWhatsapp)})</span>
               </p>
+              <p style="margin:2px 0 0;font-size:12px;color:var(--muted)">${esc(normalizeLookupEmail(customerEmail))}</p>
               <p style="margin:4px 0 0;font-size:13px;color:#262626">${esc(address)}</p>
               <p style="margin:2px 0 0;font-size:11px;color:var(--muted);text-transform:uppercase">${esc(displayRegionText)}, ID ${esc(postalCode)}</p>
             </div>` : `
             <div>
               <p style="margin:0;font-size:14px;font-weight:600;color:var(--accent-orange)">Isi Alamat Pengiriman</p>
-              <p style="margin:2px 0 0;font-size:12px;color:var(--muted)">Pilih provinsi, kabupaten/kota, kecamatan, kode pos &amp; alamat lengkap</p>
+              <p style="margin:2px 0 0;font-size:12px;color:var(--muted)">Isi nama, WhatsApp, email, alamat lengkap, provinsi, kabupaten/kota &amp; kode pos</p>
             </div>`}
         </div>
         <span style="color:var(--muted-light);flex-shrink:0">${icon('chevronRight', 16)}</span>
@@ -671,13 +667,17 @@ function renderAddressModalHtml() {
             </div>
           </div>
 
-          <div id="co-area-wrap" style="position:relative">
-            <label class="label">Cari Wilayah / Kecamatan / Kode Pos</label>
-            <input id="co-area" type="text" class="input" value="${esc(areaQuery)}" placeholder="Ketik kecamatan / kabupaten / kode pos (mis. Kartasura)" autocomplete="off" />
-            <div id="co-area-dropdown" class="${areaResults.length > 0 || areaSearching ? '' : 'hidden'}" style="position:absolute;left:0;right:0;top:100%;z-index:25;margin-top:4px;background:#fff;border:1px solid var(--border);border-radius:8px;box-shadow:var(--shadow-md);max-height:210px;overflow-y:auto"></div>
-            <p id="co-area-hint" style="margin:4px 0 0;font-size:11px;color:var(--muted)">
-              Ketik nama kecamatan/kode pos atau pilih Provinsi, Kabupaten/Kota, dan Kecamatan di bawah ini
-            </p>
+          <div>
+            <label class="label">Email</label>
+            <input id="co-email" type="email" required class="input" value="${esc(customerEmail)}" placeholder="nama@email.com" autocomplete="email" />
+            <p style="margin:4px 0 0;font-size:11px;color:var(--muted)">Untuk menerima update pesanan dan pembayaran</p>
+          </div>
+
+          <hr style="border:0;border-top:1px solid var(--border);margin:2px 0" />
+
+          <div>
+            <label class="label">Alamat Lengkap</label>
+            <textarea id="co-address" rows="2" required class="textarea" placeholder="Nama jalan, nomor rumah/kos, RT/RW, patokan">${esc(address)}</textarea>
           </div>
 
           <div class="grid-2" style="gap:12px">
@@ -706,11 +706,6 @@ function renderAddressModalHtml() {
               <label class="label">Kode Pos (5 digit)</label>
               <input id="co-postal" type="text" required maxlength="5" class="input tabular-nums" value="${esc(postalCode)}" placeholder="57165" />
             </div>
-          </div>
-
-          <div>
-            <label class="label">Alamat Lengkap</label>
-            <textarea id="co-address" rows="2" required class="textarea" placeholder="Nama jalan, nomor rumah/kos, RT/RW, patokan">${esc(address)}</textarea>
           </div>
 
           <button type="submit" class="btn btn-black" style="width:100%;padding:12px;font-size:14px">Simpan Alamat</button>
@@ -754,7 +749,6 @@ function renderShippingModalHtml(totalWeightGrams) {
 
 
 
-let areaDebounce = null;
 const WILAYAH_API = 'https://www.emsifa.com/api-wilayah-indonesia/api';
 
 function normalizeRegionName(name) {
@@ -827,79 +821,6 @@ async function searchAreasRemote(q) {
   return { areas: localMatches };
 }
 
-function renderAreaDropdownInPlace() {
-  const dd = root.querySelector('#co-area-dropdown');
-  if (!dd) {
-    setPopupLayerOpen('co-area-dd', false);
-    return;
-  }
-  const syncDropdownBackLayer = (visible) => {
-    setPopupLayerOpen('co-area-dd', visible, () => {
-      areaSearching = false;
-      areaHasSearched = false;
-      areaResults = [];
-      renderAreaDropdownInPlace();
-    });
-  };
-  if (areaSearching) {
-    dd.innerHTML = '<div style="padding:10px 12px;font-size:12px;color:var(--muted)">Mencari wilayah...</div>';
-    dd.classList.remove('hidden');
-    syncDropdownBackLayer(true);
-    return;
-  }
-  if (!areaResults || areaResults.length === 0) {
-    if (areaHasSearched && areaQuery.trim().length >= 2 && !selectedArea) {
-      dd.innerHTML = '<div style="padding:10px 12px;font-size:12px;color:var(--muted)">Wilayah tidak ditemukan. Pilih Provinsi/Kabupaten/Kecamatan di bawah ini.</div>';
-      dd.classList.remove('hidden');
-      syncDropdownBackLayer(true);
-      return;
-    }
-    dd.innerHTML = '';
-    dd.classList.add('hidden');
-    syncDropdownBackLayer(false);
-    return;
-  }
-  dd.innerHTML = areaResults
-    .map(
-      (a) => `
-    <button type="button" data-area-id="${esc(a.id)}" style="width:100%;border:0;border-bottom:1px solid var(--hairline);background:#fff;text-align:left;padding:9px 12px;cursor:pointer">
-      <div style="font-size:12px;font-weight:600;color:var(--ink)">${esc(a.name)}</div>
-      <div style="font-size:11px;color:var(--muted);margin-top:2px">
-        ${[a.district, a.city, a.province].filter(Boolean).map(esc).join(' · ')}${a.postal_code ? ` · Kode Pos ${esc(a.postal_code)}` : ''}
-      </div>
-    </button>`,
-    )
-    .join('');
-  dd.classList.remove('hidden');
-  syncDropdownBackLayer(true);
-
-  dd.querySelectorAll('[data-area-id]').forEach((btn) => {
-    btn.onmousedown = (e) => {
-      e.preventDefault();
-    };
-    btn.onclick = () => {
-      const id = btn.getAttribute('data-area-id');
-      const found = areaResults.find((a) => a.id === id);
-      if (!found) return;
-      selectedArea = found;
-      areaQuery = found.name;
-      if (found.province) selectedProvince = found.province;
-      if (found.city) selectedCity = found.city;
-      if (found.district) selectedDistrict = found.district;
-      if (found.postal_code) postalCode = String(found.postal_code);
-      areaResults = [];
-      areaHasSearched = false;
-
-      const areaEl = root.querySelector('#co-area');
-      const postalEl = root.querySelector('#co-postal');
-      if (areaEl) areaEl.value = areaQuery;
-      if (postalEl && found.postal_code) postalEl.value = postalCode;
-      renderAreaDropdownInPlace();
-      syncRegionSelects();
-    };
-  });
-}
-
 async function syncRegionSelects() {
   const provSel = root.querySelector('#co-province');
   const citySel = root.querySelector('#co-city');
@@ -909,9 +830,9 @@ async function syncRegionSelects() {
   const provinces = await loadProvinces();
   if (!root.querySelector('#co-province')) return;
   if (provinces.length === 0) {
-    provSel.innerHTML = `<option value="${esc(selectedProvince)}">${esc(selectedProvince || 'Ketik wilayah di atas')}</option>`;
-    citySel.innerHTML = `<option value="${esc(selectedCity)}">${esc(selectedCity || 'Ketik wilayah di atas')}</option>`;
-    distSel.innerHTML = `<option value="${esc(selectedDistrict)}">${esc(selectedDistrict || 'Ketik wilayah di atas')}</option>`;
+    provSel.innerHTML = `<option value="${esc(selectedProvince)}">${esc(selectedProvince || 'Pilih Provinsi')}</option>`;
+    citySel.innerHTML = `<option value="${esc(selectedCity)}">${esc(selectedCity || 'Pilih Kabupaten / Kota')}</option>`;
+    distSel.innerHTML = `<option value="${esc(selectedDistrict)}">${esc(selectedDistrict || 'Pilih Kecamatan')}</option>`;
     return;
   }
 
@@ -977,10 +898,6 @@ async function syncRegionSelects() {
 function bindModalEvents() {
   setPopupLayerOpen('co-addr', showAddressModal, () => {
     showAddressModal = false;
-    areaSearching = false;
-    areaHasSearched = false;
-    areaResults = [];
-    setPopupLayerOpen('co-area-dd', false);
     render();
   });
   setPopupLayerOpen('co-ship', showShippingModal, () => {
@@ -1002,54 +919,14 @@ function bindModalEvents() {
     };
     root.querySelector('#co-name').oninput = (e) => (customerName = e.target.value);
     root.querySelector('#co-wa').oninput = (e) => (customerWhatsapp = e.target.value);
+    root.querySelector('#co-email').oninput = (e) => (customerEmail = e.target.value);
     root.querySelector('#co-address').oninput = (e) => (address = e.target.value);
     root.querySelector('#co-postal').oninput = (e) => {
       postalCode = e.target.value.replace(/\D/g, '').slice(0, 5);
       e.target.value = postalCode;
     };
 
-    const areaInput = root.querySelector('#co-area');
-    const areaWrap = root.querySelector('#co-area-wrap');
-    renderAreaDropdownInPlace();
     syncRegionSelects();
-
-    ov.addEventListener('click', (e) => {
-      if (areaWrap && !areaWrap.contains(e.target)) {
-        const dd = root.querySelector('#co-area-dropdown');
-        if (dd) dd.classList.add('hidden');
-        setPopupLayerOpen('co-area-dd', false);
-      }
-    });
-
-    areaInput.onfocus = () => {
-      if (areaResults.length > 0) {
-        renderAreaDropdownInPlace();
-      }
-    };
-
-    areaInput.oninput = (e) => {
-      areaQuery = e.target.value;
-      selectedArea = null;
-      clearTimeout(areaDebounce);
-      const q = areaQuery.trim();
-      if (q.length < 2) {
-        areaSearching = false;
-        areaHasSearched = false;
-        areaResults = [];
-        renderAreaDropdownInPlace();
-        return;
-      }
-      areaSearching = true;
-      areaHasSearched = false;
-      renderAreaDropdownInPlace();
-      areaDebounce = window.setTimeout(async () => {
-        const result = await searchAreasRemote(q);
-        areaSearching = false;
-        areaHasSearched = true;
-        areaResults = result.areas || [];
-        renderAreaDropdownInPlace();
-      }, 220);
-    };
 
     const provSel = root.querySelector('#co-province');
     const citySel = root.querySelector('#co-city');
@@ -1077,10 +954,7 @@ function bindModalEvents() {
       selectedDistrict = opt?.getAttribute('data-name') || '';
       if (!selectedDistrict) return;
       const cleanCity = selectedCity.replace(/^(KAB\.|KABUPATEN|KOTA)\s+/i, '').trim();
-      const queryLabel = [selectedDistrict, cleanCity, selectedProvince].filter(Boolean).join(', ');
-      areaQuery = queryLabel;
-      const areaEl = root.querySelector('#co-area');
-      if (areaEl) areaEl.value = queryLabel;
+      areaQuery = [selectedDistrict, cleanCity, selectedProvince].filter(Boolean).join(', ');
 
       const lookup = await searchAreasRemote(`${selectedDistrict} ${cleanCity}`.trim());
       const normDist = normalizeRegionName(selectedDistrict);
@@ -1092,7 +966,6 @@ function bindModalEvents() {
         selectedArea = match;
         if (match.name) {
           areaQuery = match.name;
-          if (areaEl) areaEl.value = match.name;
         }
         if (match.postal_code) {
           postalCode = String(match.postal_code);
@@ -1115,8 +988,8 @@ function bindModalEvents() {
         render();
         return;
       }
-      if (postalCode.replace(/\D/g, '').length !== 5) {
-        addressError = 'Mohon pilih kecamatan atau isi 5 digit kode pos.';
+      if (!isValidCustomerEmail(customerEmail)) {
+        addressError = 'Mohon isi alamat email yang valid untuk update pesanan.';
         render();
         return;
       }
@@ -1125,6 +998,12 @@ function bindModalEvents() {
         render();
         return;
       }
+      if (postalCode.replace(/\D/g, '').length !== 5) {
+        addressError = 'Mohon pilih kecamatan atau isi 5 digit kode pos.';
+        render();
+        return;
+      }
+      customerEmail = normalizeLookupEmail(customerEmail);
       if (!areaQuery.trim() && (selectedDistrict || selectedCity || selectedProvince)) {
         areaQuery = [selectedDistrict, selectedCity, selectedProvince].filter(Boolean).join(', ');
       }
@@ -1161,6 +1040,30 @@ function bindModalEvents() {
   }
 }
 
+async function buildLookupBatchEntries(lookupId, orderCode) {
+  if (!lookupId) return null;
+  let existingCodes = [];
+  try {
+    const snap = await getDoc(doc(db, 'orderLookups', lookupId));
+    if (snap.exists() && Array.isArray(snap.data()?.orderCodes)) {
+      existingCodes = snap
+        .data()
+        .orderCodes.filter((c) => typeof c === 'string' && c.length >= 6 && c.length <= 64);
+    }
+  } catch {
+    return null;
+  }
+  const hasCode = existingCodes.includes(orderCode);
+  const nextCodes = hasCode ? existingCodes : [...existingCodes, orderCode];
+  if (nextCodes.length === 0 || nextCodes.length > 100) {
+    return null;
+  }
+  return {
+    lookupRef: doc(collection(db, 'orderLookups'), lookupId),
+    orderCodes: nextCodes,
+  };
+}
+
 async function submitOrder({
   subtotal,
   shippingCost,
@@ -1175,6 +1078,7 @@ async function submitOrder({
   const cleanName = customerName.trim();
   const cleanWa = customerWhatsapp.replace(/\s+/g, '').trim();
   const waDigits = cleanWa.replace(/\D/g, '');
+  const cleanEmail = normalizeLookupEmail(customerEmail);
   const cleanAddress = address.trim();
   const cleanPostal = postalCode.replace(/\D/g, '').slice(0, 5);
   const areaLabel = selectedArea?.name || areaQuery.trim() || 'Solo Raya';
@@ -1182,10 +1086,11 @@ async function submitOrder({
   if (
     cleanName.length < 2 ||
     waDigits.length < 8 ||
+    !isValidCustomerEmail(cleanEmail) ||
     cleanPostal.length !== 5 ||
     cleanAddress.length < 5
   ) {
-    addressError = 'Lengkapi data alamat & nomor WhatsApp terlebih dahulu.';
+    addressError = 'Lengkapi nama, nomor WhatsApp, email, dan alamat pengiriman terlebih dahulu.';
     showAddressModal = true;
     render();
     return;
@@ -1196,6 +1101,7 @@ async function submitOrder({
     return;
   }
 
+  customerEmail = cleanEmail;
   persistAddress();
   submitting = true;
   render();
@@ -1219,6 +1125,64 @@ async function submitOrder({
     .slice(0, 40);
 
   try {
+    let gatewayRedirectUrl = null;
+    let gatewayProvider = paymentProvider;
+    let dokuPaymentUrl = null;
+    let resolvedDokuScriptUrl = dokuScriptUrl;
+    let snapToken = null;
+    let resolvedClientKey = midtransClientKey;
+    let resolvedSnapUrl = midtransSnapScriptUrl;
+    let gatewayError = null;
+
+    try {
+      const callbackUrl = new URL(
+        `../cek-pesanan/?code=${encodeURIComponent(orderCode)}`,
+        window.location.href,
+      ).toString();
+      const payRes = await fetch(getApiUrl('/api/payments/create'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderCode,
+          method: paymentMethod,
+          amount: grandTotal,
+          customerName: cleanName,
+          customerWhatsapp: cleanWa,
+          customerEmail: cleanEmail,
+          enabledPayments: getSelectedEnabledPayments(),
+          dokuMethodTypes: getSelectedDokuMethods(),
+          callbackUrl,
+        }),
+      });
+      const payData = await payRes.json().catch(() => ({}));
+      if (payRes.ok) {
+        if (payData.provider) gatewayProvider = String(payData.provider);
+        gatewayRedirectUrl = payData.redirectUrl || payData.paymentUrl || null;
+        if (isAllowedDokuPaymentUrl(payData.paymentUrl)) {
+          dokuPaymentUrl = payData.paymentUrl;
+        }
+        if (isAllowedDokuScriptUrl(payData.dokuScriptUrl)) {
+          resolvedDokuScriptUrl = payData.dokuScriptUrl;
+        }
+        snapToken = payData.snapToken || null;
+        if (payData.clientKey) resolvedClientKey = payData.clientKey;
+        if (payData.snapScriptUrl) resolvedSnapUrl = payData.snapScriptUrl;
+      } else {
+        gatewayError = payData.error || 'Gagal membuat transaksi pembayaran.';
+      }
+    } catch {
+      // Static GitHub Pages uses manual payment confirmation when Worker URL not set
+    }
+
+    const emailLookupId = await computeLookupId('em', cleanEmail);
+    const phoneLookupId = await computeLookupId('ph', normalizeLookupPhone(cleanWa));
+    const lookupIds = [emailLookupId, phoneLookupId].filter(
+      (id, idx, arr) => id && arr.indexOf(id) === idx,
+    );
+    const lookupEntries = (
+      await Promise.all(lookupIds.map((id) => buildLookupBatchEntries(id, orderCode)))
+    ).filter(Boolean);
+
     const batch = writeBatch(db);
     const orderRef = doc(collection(db, 'orders'), orderCode);
     const trackingRef = doc(collection(db, 'orderTracking'), orderCode);
@@ -1227,6 +1191,7 @@ async function submitOrder({
       orderCode,
       customerName: cleanName.slice(0, 100),
       customerWhatsapp: cleanWa.slice(0, 24),
+      customerEmail: cleanEmail.slice(0, 120),
       address: cleanAddress.slice(0, 400),
       areaName: areaLabel.slice(0, 160),
       postalCode: cleanPostal,
@@ -1259,7 +1224,13 @@ async function submitOrder({
       updatedAt: serverTimestamp(),
     });
 
-    batch.set(trackingRef, {
+    const storedPaymentUrl =
+      dokuPaymentUrl ||
+      (typeof gatewayRedirectUrl === 'string' && gatewayRedirectUrl.startsWith('https://')
+        ? gatewayRedirectUrl
+        : '');
+
+    const trackingPayload = {
       orderCode,
       whatsappLast4,
       recipientInitial,
@@ -1277,56 +1248,21 @@ async function submitOrder({
       trackingNumber: '',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (storedPaymentUrl && storedPaymentUrl.length <= 500) {
+      trackingPayload.paymentUrl = storedPaymentUrl;
+    }
+    batch.set(trackingRef, trackingPayload);
+
+    for (const entry of lookupEntries) {
+      batch.set(entry.lookupRef, {
+        orderCodes: entry.orderCodes,
+        lastOrderCode: orderCode,
+        updatedAt: serverTimestamp(),
+      });
+    }
 
     await batch.commit();
-
-    let gatewayRedirectUrl = null;
-    let gatewayProvider = paymentProvider;
-    let dokuPaymentUrl = null;
-    let resolvedDokuScriptUrl = dokuScriptUrl;
-    let snapToken = null;
-    let resolvedClientKey = midtransClientKey;
-    let resolvedSnapUrl = midtransSnapScriptUrl;
-    let gatewayError = null;
-    try {
-      const callbackUrl = new URL(
-        `../cek-pesanan/?code=${encodeURIComponent(orderCode)}&last4=${encodeURIComponent(whatsappLast4)}`,
-        window.location.href,
-      ).toString();
-      const payRes = await fetch(getApiUrl('/api/payments/create'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          orderCode,
-          method: paymentMethod,
-          amount: grandTotal,
-          customerName: cleanName,
-          customerWhatsapp: cleanWa,
-          enabledPayments: getSelectedEnabledPayments(),
-          dokuMethodTypes: getSelectedDokuMethods(),
-          callbackUrl,
-        }),
-      });
-      const payData = await payRes.json().catch(() => ({}));
-      if (payRes.ok) {
-        if (payData.provider) gatewayProvider = String(payData.provider);
-        gatewayRedirectUrl = payData.redirectUrl || payData.paymentUrl || null;
-        if (isAllowedDokuPaymentUrl(payData.paymentUrl)) {
-          dokuPaymentUrl = payData.paymentUrl;
-        }
-        if (isAllowedDokuScriptUrl(payData.dokuScriptUrl)) {
-          resolvedDokuScriptUrl = payData.dokuScriptUrl;
-        }
-        snapToken = payData.snapToken || null;
-        if (payData.clientKey) resolvedClientKey = payData.clientKey;
-        if (payData.snapScriptUrl) resolvedSnapUrl = payData.snapScriptUrl;
-      } else {
-        gatewayError = payData.error || 'Gagal membuat transaksi pembayaran.';
-      }
-    } catch {
-      // Static GitHub Pages uses manual payment confirmation when Worker URL not set
-    }
 
     let biteshipOrderId = null;
     let biteshipError = null;
@@ -1378,6 +1314,8 @@ async function submitOrder({
     setStoredJson(VOUCHER_STORAGE_KEY, { appliedPromo: null, appliedShippingPromo: null });
     setStoredJson(LAST_ORDER_STORAGE_KEY, {
       orderCode,
+      email: cleanEmail,
+      phone: cleanWa,
       last4: whatsappLast4,
       gatewayRedirectUrl,
       gatewayError,
@@ -1544,7 +1482,12 @@ fetch(getApiUrl('/api/health'))
     gatewayConfigured = Boolean(d.paymentGatewayConfigured);
     if (d.paymentProvider === 'doku' || d.paymentProvider === 'midtrans') {
       paymentProvider = d.paymentProvider;
-      if (paymentProvider === 'midtrans' && (selectedPaymentChannel === 'ovo' || selectedPaymentChannel === 'dana')) {
+      if (paymentProvider === 'doku') {
+        selectedPaymentChannel = 'qris';
+      } else if (
+        paymentProvider === 'midtrans' &&
+        (selectedPaymentChannel === 'ovo' || selectedPaymentChannel === 'dana')
+      ) {
         selectedPaymentChannel = 'qris';
       }
     }

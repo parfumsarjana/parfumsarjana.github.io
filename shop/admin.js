@@ -2256,7 +2256,7 @@ function renderOrdersTabHtml() {
                     <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;padding-bottom:12px;border-bottom:1px solid var(--hairline)">
                       <div>
                         <p class="tabular-nums" style="margin:0;font-size:14px;font-weight:700">${esc(order.orderCode)}</p>
-                        <p style="margin:4px 0 0;font-size:12px;color:#475569">${esc(order.customerName)} · ${esc(order.customerWhatsapp)}</p>
+                        <p style="margin:4px 0 0;font-size:12px;color:#475569">${esc(order.customerName)} · ${esc(order.customerWhatsapp)}${order.customerEmail ? ` · ${esc(order.customerEmail)}` : ''}</p>
                         <p style="margin:2px 0 0;font-size:12px;color:var(--muted)">${esc(order.address)}, ${esc(order.areaName)} (${esc(order.postalCode)})</p>
                         ${order.notes ? `<p style="margin:4px 0 0;font-size:11px;color:#b45309">Catatan: ${esc(order.notes)}</p>` : ''}
                       </div>

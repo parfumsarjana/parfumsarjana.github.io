@@ -985,6 +985,7 @@ app.post('/api/payments/create', async (req: Request, res: Response) => {
     amount?: number;
     customerName?: string;
     customerWhatsapp?: string;
+    customerEmail?: string;
     enabledPayments?: unknown;
     dokuMethodTypes?: unknown;
     callbackUrl?: unknown;
@@ -996,6 +997,8 @@ app.post('/api/payments/create', async (req: Request, res: Response) => {
   const enabledPayments = sanitizeEnabledPayments(body.enabledPayments);
   const dokuMethodTypes = sanitizeDokuMethodTypes(body.dokuMethodTypes);
   const callbackUrl = sanitizeHttpsCallbackUrl(body.callbackUrl);
+  const rawEmail = typeof body.customerEmail === 'string' ? body.customerEmail.replace(/[\r\n\t]+/g, '').trim().toLowerCase() : '';
+  const cleanEmail = rawEmail && rawEmail.length <= 120 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail) ? rawEmail : '';
 
   if (
     !/^[a-zA-Z0-9_-]{4,64}$/.test(orderCode) ||
@@ -1033,6 +1036,9 @@ app.post('/api/payments/create', async (req: Request, res: Response) => {
       const customerObj: Record<string, unknown> = {
         name: cleanName,
       };
+      if (cleanEmail) {
+        customerObj.email = cleanEmail;
+      }
       if (cleanPhone) {
         customerObj.phone = cleanPhone;
       }
@@ -1101,15 +1107,19 @@ app.post('/api/payments/create', async (req: Request, res: Response) => {
   if (midtrans.serverKey && method === 'gateway' && provider === 'midtrans') {
     try {
       const authHeader = Buffer.from(`${midtrans.serverKey}:`).toString('base64');
+      const customerDetails: Record<string, unknown> = {
+        first_name: String(body.customerName || 'Pelanggan').slice(0, 60),
+        phone: String(body.customerWhatsapp || '').slice(0, 25),
+      };
+      if (cleanEmail) {
+        customerDetails.email = cleanEmail;
+      }
       const baseSnapPayload: Record<string, unknown> = {
         transaction_details: {
           order_id: orderCode,
           gross_amount: amount,
         },
-        customer_details: {
-          first_name: String(body.customerName || 'Pelanggan').slice(0, 60),
-          phone: String(body.customerWhatsapp || '').slice(0, 25),
-        },
+        customer_details: customerDetails,
       };
       const firstPayload =
         enabledPayments.length > 0

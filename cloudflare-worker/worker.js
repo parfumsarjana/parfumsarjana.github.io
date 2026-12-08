@@ -874,6 +874,14 @@ export default {
       const orderCode = typeof body.orderCode === 'string' ? body.orderCode.trim() : '';
       const method = typeof body.method === 'string' ? body.method.trim() : '';
       const amount = Math.round(Number(body.amount) || 0);
+      const rawEmail =
+        typeof body.customerEmail === 'string'
+          ? body.customerEmail.replace(/[\r\n\t]+/g, '').trim().toLowerCase()
+          : '';
+      const cleanEmail =
+        rawEmail && rawEmail.length <= 120 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)
+          ? rawEmail
+          : '';
 
       const enabledPayments = [];
       if (Array.isArray(body.enabledPayments)) {
@@ -948,6 +956,9 @@ export default {
           }
 
           const customerObj = { name: cleanName };
+          if (cleanEmail) {
+            customerObj.email = cleanEmail;
+          }
           if (cleanPhone) {
             customerObj.phone = cleanPhone;
           }
@@ -1007,15 +1018,19 @@ export default {
       if (midtrans.serverKey && method === 'gateway' && provider === 'midtrans') {
         try {
           const authHeader = btoa(`${midtrans.serverKey}:`);
+          const customerDetails = {
+            first_name: String(body.customerName || 'Pelanggan').slice(0, 60),
+            phone: String(body.customerWhatsapp || '').slice(0, 25),
+          };
+          if (cleanEmail) {
+            customerDetails.email = cleanEmail;
+          }
           const baseSnapPayload = {
             transaction_details: {
               order_id: orderCode,
               gross_amount: amount,
             },
-            customer_details: {
-              first_name: String(body.customerName || 'Pelanggan').slice(0, 60),
-              phone: String(body.customerWhatsapp || '').slice(0, 25),
-            },
+            customer_details: customerDetails,
           };
           const firstPayload =
             enabledPayments.length > 0

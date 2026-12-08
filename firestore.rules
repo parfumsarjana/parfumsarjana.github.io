@@ -97,7 +97,7 @@ service cloud.firestore {
         'adminNote', 'createdAt', 'updatedAt'
       ])
       && data.keys().hasOnly([
-        'orderCode', 'customerName', 'customerWhatsapp', 'address',
+        'orderCode', 'customerName', 'customerWhatsapp', 'customerEmail', 'address',
         'areaName', 'postalCode', 'notes', 'items',
         'totalWeightGrams', 'subtotal', 'shippingCost', 'discount',
         'total', 'promoCode', 'shippingCourier', 'shippingService',
@@ -107,6 +107,7 @@ service cloud.firestore {
       && data.orderCode is string && data.orderCode == orderCode && data.orderCode.size() >= 6 && data.orderCode.size() <= 64
       && data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 100
       && data.customerWhatsapp is string && data.customerWhatsapp.size() >= 8 && data.customerWhatsapp.size() <= 24
+      && (!('customerEmail' in data) || (data.customerEmail is string && data.customerEmail.size() <= 120))
       && data.address is string && data.address.size() >= 5 && data.address.size() <= 400
       && data.areaName is string && data.areaName.size() >= 2 && data.areaName.size() <= 160
       && data.postalCode is string && data.postalCode.size() >= 5 && data.postalCode.size() <= 10
@@ -140,7 +141,7 @@ service cloud.firestore {
         'orderCode', 'whatsappLast4', 'recipientInitial', 'cityLabel',
         'itemCount', 'subtotal', 'shippingCost', 'discount',
         'total', 'shippingCourier', 'shippingService', 'paymentMethod',
-        'paymentStatus', 'status', 'trackingNumber', 'createdAt', 'updatedAt'
+        'paymentStatus', 'status', 'trackingNumber', 'paymentUrl', 'createdAt', 'updatedAt'
       ])
       && data.orderCode is string && data.orderCode == orderCode && data.orderCode.size() >= 6 && data.orderCode.size() <= 64
       && data.whatsappLast4 is string && data.whatsappLast4.size() == 4
@@ -157,7 +158,20 @@ service cloud.firestore {
       && data.paymentStatus in ['unpaid', 'paid', 'cod_pending', 'refunded']
       && data.status in ['pending_payment', 'packed', 'shipped', 'completed', 'cancelled']
       && data.trackingNumber is string && data.trackingNumber.size() <= 64
+      && (!('paymentUrl' in data) || (data.paymentUrl is string && data.paymentUrl.size() <= 500))
       && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidOrderLookup(data) {
+      return data.keys().hasAll(['orderCodes', 'lastOrderCode', 'updatedAt'])
+      && data.keys().hasOnly(['orderCodes', 'lastOrderCode', 'updatedAt'])
+      && data.lastOrderCode is string && isValidId(data.lastOrderCode)
+      && data.orderCodes is list
+      && data.orderCodes.size() >= 1
+      && data.orderCodes.size() <= 100
+      && data.orderCodes[0] is string
+      && data.lastOrderCode in data.orderCodes
       && data.updatedAt is timestamp;
     }
 
@@ -267,6 +281,24 @@ service cloud.firestore {
           'status', 'paymentStatus', 'trackingNumber', 'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(orderCode);
+    }
+
+    match /orderLookups/{lookupId} {
+      allow get: if isValidId(lookupId);
+      allow list: if false;
+      allow create: if isValidId(lookupId) && isValidOrderLookup(incoming())
+        && incoming().orderCodes.size() == 1
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/orderTracking/$(incoming().lastOrderCode));
+      allow update: if isValidId(lookupId) && isValidOrderLookup(incoming())
+        && incoming().orderCodes.size() >= existing().orderCodes.size()
+        && incoming().orderCodes.hasAll(existing().orderCodes)
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'orderCodes', 'lastOrderCode', 'updatedAt'
+        ])
+        && existsAfter(/databases/$(database)/documents/orderTracking/$(incoming().lastOrderCode));
+      allow delete: if isAdmin() && isValidId(lookupId);
     }
 
     match /storeSettings/{settingId} {

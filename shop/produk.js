@@ -331,7 +331,7 @@ function renderVariantSelectorsHtml(prod, variants, activeVariant, tiers, select
             return `
               <div>
                 <span class="label">${esc(tier.name)}</span>
-                <div style="display:flex;flex-wrap:wrap;gap:8px">
+                <div class="variant-scroll-strip">
                   ${tier.options
                     .map((opt) => {
                       const optLow = opt.label.toLowerCase();
@@ -362,7 +362,7 @@ function renderVariantSelectorsHtml(prod, variants, activeVariant, tiers, select
         ? `
           <div>
             <span class="label">${esc((prod.variantTier1Name || '').trim() || 'Pilih Varian')}</span>
-            <div style="display:flex;flex-wrap:wrap;gap:8px">
+            <div class="variant-scroll-strip">
               ${variants
                 .map((v) => {
                   const isSel = v.id === activeVariant?.id;
