@@ -929,4 +929,27 @@ test("filterNotificationsForUser excludes sales and scopes staff strictly to the
   assert.deepEqual(staffUns.map(n => n.id), ["n3"]);
 });
 
+test("filterNotificationsForUser hides duplicate pending notifications once approved or rejected", async () => {
+  const { calcNotifStockDelta } = await import("./logic.js");
+  const notifs = [
+    { id: "n-pend-1", reqId: "RQ1", bk: "ums", branch: "UMS", kind: "stok_masuk", status: "pending", by: "andi", summary: "Stok masuk 1 produk" },
+    { id: "n-app-1", reqId: "RQ1", bk: "ums", branch: "UMS", kind: "stok_masuk", status: "approved", by: "andi", actorName: "Admin", summary: "Stok masuk 1 produk" },
+    { id: "n-pend-2", reqId: "RQ2", bk: "uns", branch: "UNS", kind: "cash_keluar", status: "pending", by: "budi", summary: "Cash keluar Rp 50.000" },
+    { id: "n-rej-2", reqId: "RQ2", bk: "uns", branch: "UNS", kind: "cash_keluar", status: "rejected", by: "budi", actorName: "Admin", summary: "Cash keluar Rp 50.000" },
+    { id: "n-pend-3", reqId: "RQ3", bk: "ums", branch: "UMS", kind: "opname", status: "pending", by: "andi", summary: "Opname 2 produk" }
+  ];
+
+  const adminAll = filterNotificationsForUser(notifs, { isAdmin: true });
+  assert.deepEqual(adminAll.map(n => n.id), ["n-app-1", "n-rej-2", "n-pend-3"]);
+
+  const adminPending = filterNotificationsForUser(notifs, { isAdmin: true, status: "pending" });
+  assert.deepEqual(adminPending.map(n => n.id), ["n-pend-3"]);
+
+  assert.equal(calcNotifStockDelta({ opType: "in", qty: 10, before: 5, after: 15 }), 10);
+  assert.equal(calcNotifStockDelta({ opType: "out", qty: 3.5, before: 20, after: 16.5 }), -3.5);
+  assert.equal(calcNotifStockDelta({ opType: "set", qty: 12, before: 10, after: 12, diff: 2 }), 2);
+  assert.equal(calcNotifStockDelta({ opType: "set", qty: 8, before: 10, after: 8, diff: -2 }), -2);
+  assert.equal(calcNotifStockDelta({ opType: "set", qty: 10, before: 10, after: 10 }), 0);
+});
+
 

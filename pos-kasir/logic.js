@@ -1026,12 +1026,40 @@ export function requiresAdminApproval(isAdmin, opKind) {
   return !isAdmin && APPROVAL_OPS.includes(opKind);
 }
 
+export function calcNotifStockDelta(item) {
+  if (!item) return 0;
+  if (typeof item.diff === "number" && Number.isFinite(item.diff)) {
+    return roundPts(item.diff);
+  }
+  const hasBefore = typeof item.before === "number" && Number.isFinite(item.before);
+  const hasAfter = typeof item.after === "number" && Number.isFinite(item.after);
+  if (item.opType === "in") {
+    const q = Math.abs(+item.qty || (hasBefore && hasAfter ? item.after - item.before : 0) || 0);
+    return roundPts(q);
+  }
+  if (item.opType === "out") {
+    const q = Math.abs(+item.qty || (hasBefore && hasAfter ? item.before - item.after : 0) || 0);
+    return roundPts(-q);
+  }
+  if (hasBefore && hasAfter) {
+    return roundPts(item.after - item.before);
+  }
+  return roundPts(+item.qty || 0);
+}
+
 export function filterNotificationsForUser(notifs = [], { isAdmin = false, branchKey = "", allowedBranches = [], status = "all", kind = "all", q = "" } = {}) {
   const qs = String(q || "").trim().toLowerCase();
   const branchSet = new Set((allowedBranches || []).filter(Boolean));
+  const resolvedReqIds = new Set();
+  (notifs || []).forEach(n => {
+    if (n && n.reqId && ["approved", "rejected", "applied"].includes(n.status)) {
+      resolvedReqIds.add(n.reqId);
+    }
+  });
   return (notifs || []).filter(n => {
     if (!n || !APPROVAL_OPS.includes(n.kind)) return false;
     if (n.kind === "penjualan" || n.src === "penjualan" || n.cat === "penjualan") return false;
+    if (n.status === "pending" && n.reqId && resolvedReqIds.has(n.reqId)) return false;
     if (!isAdmin) {
       if (branchKey) {
         if (n.bk !== branchKey) return false;

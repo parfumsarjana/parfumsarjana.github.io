@@ -43,6 +43,8 @@ let appliedShippingPromo = storedVouchers?.appliedShippingPromo || null;
 
 // Variant picker popup state when editing an item in cart
 let variantEditState = null; // { itemKey, productId, variantId, qty }
+let closingVariantEdit = false;
+let variantCloseTimer = null;
 
 const rootEl = document.getElementById('keranjang-root');
 const headerCountEl = document.getElementById('cart-header-count');
@@ -241,12 +243,41 @@ function commitVariantEdit() {
     }
   }
 
-  variantEditState = null;
-  saveCart();
-  render();
+  closeVariantPopup(false, () => {
+    saveCart();
+  });
 }
 
-function renderVariantEditPopupHtml() {
+function closeVariantPopup(immediate = false, afterClose) {
+  if (!variantEditState) {
+    if (afterClose) afterClose();
+    return;
+  }
+  if (immediate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    clearTimeout(variantCloseTimer);
+    closingVariantEdit = false;
+    variantEditState = null;
+    if (afterClose) afterClose();
+    render();
+    return;
+  }
+  if (closingVariantEdit) return;
+  closingVariantEdit = true;
+  const backdrop = rootEl.querySelector('#cart-var-backdrop');
+  if (backdrop) {
+    backdrop.classList.remove('no-enter');
+    backdrop.classList.add('closing');
+  }
+  clearTimeout(variantCloseTimer);
+  variantCloseTimer = setTimeout(() => {
+    closingVariantEdit = false;
+    variantEditState = null;
+    if (afterClose) afterClose();
+    render();
+  }, 170);
+}
+
+function renderVariantEditPopupHtml(wasVarOpen = false) {
   if (!variantEditState) return '';
   const prod = products.find((p) => p.id === variantEditState.productId);
   const item = cartItems.find((i) => i.key === variantEditState.itemKey);
@@ -294,7 +325,7 @@ function renderVariantEditPopupHtml() {
       : '1-3 Hari';
 
   return `
-    <div id="cart-var-backdrop" class="overlay z60">
+    <div id="cart-var-backdrop" class="overlay z60${closingVariantEdit ? ' closing' : wasVarOpen ? ' no-enter' : ''}">
       <div class="sheet" id="cart-var-sheet">
         <div style="padding:16px;display:flex;gap:14px;align-items:flex-start;position:relative">
           <div style="width:92px;height:92px;border-radius:8px;overflow:hidden;border:1px solid var(--border);flex-shrink:0">
@@ -398,6 +429,7 @@ function renderVariantEditPopupHtml() {
 }
 
 function render() {
+  const wasVarOpen = Boolean(rootEl.querySelector('#cart-var-backdrop'));
   const selectedItems = cartItems.filter((i) => i.selected);
   const allSelected = cartItems.length > 0 && selectedItems.length === cartItems.length;
   const subtotal = selectedItems.reduce((sum, i) => sum + i.price * i.quantity, 0);
@@ -540,7 +572,7 @@ function render() {
       </div>
     </div>
 
-    ${renderVariantEditPopupHtml()}
+    ${renderVariantEditPopupHtml(wasVarOpen)}
   `;
 
   rootEl.querySelectorAll('[data-toggle-key]').forEach((chk) => {
@@ -597,6 +629,8 @@ function render() {
       const k = btn.getAttribute('data-open-variant');
       const target = cartItems.find((i) => i.key === k);
       if (!target) return;
+      clearTimeout(variantCloseTimer);
+      closingVariantEdit = false;
       variantEditState = {
         itemKey: target.key,
         productId: target.productId,
@@ -622,8 +656,7 @@ function render() {
   };
 
   setPopupLayerOpen('cart-variant', Boolean(variantEditState), () => {
-    variantEditState = null;
-    render();
+    closeVariantPopup();
   });
 
   if (variantEditState) {
@@ -636,18 +669,12 @@ function render() {
     const backdrop = rootEl.querySelector('#cart-var-backdrop');
     if (backdrop) {
       backdrop.onclick = (e) => {
-        if (e.target === backdrop) {
-          variantEditState = null;
-          render();
-        }
+        if (e.target === backdrop) closeVariantPopup();
       };
     }
     const closeBtn = rootEl.querySelector('#cart-var-close');
     if (closeBtn) {
-      closeBtn.onclick = () => {
-        variantEditState = null;
-        render();
-      };
+      closeBtn.onclick = () => closeVariantPopup();
     }
 
     rootEl.querySelectorAll('[data-cv-tier-pick]').forEach((btn) => {
@@ -738,8 +765,7 @@ deleteSelectedBtn.onclick = () => {
 
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && variantEditState) {
-    variantEditState = null;
-    render();
+    closeVariantPopup();
   }
 });
 

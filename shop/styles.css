@@ -877,6 +877,60 @@ body.has-bottom-bar .site-footer {
 }
 
 /* Modal / Overlay */
+@keyframes psOverlayIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes psOverlayOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes psSheetUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 26px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes psSheetDown {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 26px, 0);
+  }
+}
+
+@keyframes psCenterIn {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes psCenterOut {
+  from {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.96) translate3d(0, 8px, 0);
+  }
+}
+
 .overlay {
   position: fixed;
   inset: 0;
@@ -888,6 +942,17 @@ body.has-bottom-bar .site-footer {
   padding: 0;
   overscroll-behavior: contain;
   touch-action: none;
+  animation: psOverlayIn 0.18s ease-out;
+}
+
+.overlay.closing {
+  pointer-events: none;
+  animation: psOverlayOut 0.17s ease-in forwards;
+}
+
+.overlay.no-enter,
+.overlay.no-enter .sheet {
+  animation: none !important;
 }
 
 .overlay.z60 {
@@ -935,11 +1000,30 @@ body.has-bottom-bar .site-footer {
   max-height: 90vh;
   max-height: 90dvh;
   overscroll-behavior: contain;
+  animation: psSheetUp 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform, opacity;
+}
+
+.overlay.closing .sheet {
+  animation: psSheetDown 0.17s ease-in forwards;
 }
 
 @media (min-width: 640px) {
   .sheet {
     border-radius: 16px;
+  }
+  .overlay:not(.voucher-overlay) .sheet {
+    animation: psCenterIn 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .overlay.closing:not(.voucher-overlay) .sheet {
+    animation: psCenterOut 0.16s ease-in forwards;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay,
+  .overlay .sheet {
+    animation-duration: 0.01ms !important;
   }
 }
 

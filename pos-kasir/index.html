@@ -123,9 +123,11 @@ td.n, th.n { text-align: right; white-space: nowrap; }
 .empty { color: var(--mute); padding: 30px 10px; text-align: center; }
 h2 { margin: 0 0 16px; font-size: 20px; font-weight: 800; letter-spacing: -.01em; }
 
-dialog { border: none; border-radius: 16px; background: var(--panel); color: var(--ink); max-width: 440px; width: 92%; padding: 24px; box-shadow: 0 20px 25px -5px rgba(0,0,0,.1); max-height: 92vh; overflow: auto; }
+html.dlg-open, body.dlg-open { overflow: hidden !important; height: 100% !important; overscroll-behavior: none; }
+body.dlg-open { position: fixed; left: 0; right: 0; width: 100%; }
+dialog { border: none; border-radius: 16px; background: var(--panel); color: var(--ink); max-width: 440px; width: 92%; padding: 24px; box-shadow: 0 20px 25px -5px rgba(0,0,0,.1); max-height: 92vh; overflow: auto; overscroll-behavior: contain; }
 dialog.wide { max-width: 680px; }
-dialog::backdrop { background: rgba(0,0,0,.6); }
+dialog::backdrop { background: rgba(0,0,0,.6); touch-action: none; }
 .dlg-actions { display: flex; gap: 10px; margin-top: 20px; justify-content: flex-end; flex-wrap: wrap; }
 
 #toast { position: fixed; left: 50%; bottom: 24px; --tx: -50%; transform: translate(var(--tx), 14px); opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .25s ease, transform .3s cubic-bezier(.2,.8,.2,1), visibility .25s; background: var(--ink); color: var(--bg); padding: 12px 20px; border-radius: 8px; font-weight: 600; box-shadow: 0 10px 15px -3px rgba(0,0,0,.1); z-index: 9999; }
@@ -392,6 +394,8 @@ dialog.closing::backdrop { animation: bdOut .15s ease-in forwards; }
 .opt .ck { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line); display: grid; place-items: center; flex: none; font-size: 12px; font-weight: 800; transition: all .15s; }
 .opt[aria-pressed="true"] .ck { background: var(--acc); border-color: var(--acc); }
 .bcard { border: 1px solid var(--line); border-radius: 12px; padding: 16px; background: var(--soft); margin-bottom: 12px; }
+.bcard.clickable { cursor: pointer; transition: border-color .15s, box-shadow .15s; }
+.bcard.clickable:hover { border-color: var(--acc); box-shadow: 0 4px 12px rgba(0,0,0,.06); }
 .bgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: stretch; }
 .bgrid.one { grid-template-columns: 1fr; }
 .bgrid .bcard { margin-bottom: 0; }
@@ -468,6 +472,8 @@ body.side-min header nav button.nav-btn .nav-bd { position: absolute; top: 4px; 
 .notif-push-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--soft); margin-bottom: 16px; }
 .notif-list { display: flex; flex-direction: column; gap: 10px; }
 .notif-card { border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; background: var(--panel); border-left: 3px solid var(--line); }
+.notif-card.clickable { cursor: pointer; transition: border-color .15s, box-shadow .15s; }
+.notif-card.clickable:hover { border-color: var(--acc); box-shadow: 0 3px 10px rgba(0,0,0,.06); }
 .notif-card.st-pending { border-left-color: #d97706; background: #fffbeb; }
 .notif-card.st-approved, .notif-card.st-applied { border-left-color: #16a34a; }
 .notif-card.st-rejected { border-left-color: var(--bad); }
@@ -1152,11 +1158,26 @@ const _logicFallback = {
   APPROVAL_OPS: ["stok_masuk", "stok_keluar", "opname", "cash_masuk", "cash_keluar", "audit_cash"],
   OP_LABELS: { stok_masuk: "Stok Masuk", stok_keluar: "Stok Keluar", opname: "Stok Opname", cash_masuk: "Cash Masuk", cash_keluar: "Cash Keluar", audit_cash: "Audit Cash" },
   requiresAdminApproval(isAdmin, opKind) { return !isAdmin && _logicFallback.APPROVAL_OPS.includes(opKind); },
+  calcNotifStockDelta(item) {
+    if (!item) return 0;
+    if (typeof item.diff === "number" && Number.isFinite(item.diff)) return _logicFallback.roundPts(item.diff);
+    const hb = typeof item.before === "number" && Number.isFinite(item.before);
+    const ha = typeof item.after === "number" && Number.isFinite(item.after);
+    if (item.opType === "in") return _logicFallback.roundPts(Math.abs(+item.qty || (hb && ha ? item.after - item.before : 0) || 0));
+    if (item.opType === "out") return _logicFallback.roundPts(-Math.abs(+item.qty || (hb && ha ? item.before - item.after : 0) || 0));
+    if (hb && ha) return _logicFallback.roundPts(item.after - item.before);
+    return _logicFallback.roundPts(+item.qty || 0);
+  },
   filterNotificationsForUser(notifs = [], { isAdmin = false, branchKey = "", allowedBranches = [], status = "all", kind = "all", q = "" } = {}) {
     const qs = String(q || "").trim().toLowerCase(), bs = new Set((allowedBranches || []).filter(Boolean));
+    const resolvedReqIds = new Set();
+    (notifs || []).forEach(n => {
+      if (n && n.reqId && ["approved", "rejected", "applied"].includes(n.status)) resolvedReqIds.add(n.reqId);
+    });
     return (notifs || []).filter(n => {
       if (!n || !_logicFallback.APPROVAL_OPS.includes(n.kind)) return false;
       if (n.kind === "penjualan" || n.src === "penjualan" || n.cat === "penjualan") return false;
+      if (n.status === "pending" && n.reqId && resolvedReqIds.has(n.reqId)) return false;
       if (!isAdmin) {
         if (branchKey) { if (n.bk !== branchKey) return false; }
         else if (bs.size) { if (!bs.has(n.bk)) return false; }
@@ -1179,7 +1200,7 @@ const _logicFallback = {
   }
 };
 const _logic = await import("./logic.js").catch(() => _logicFallback);
-const { DENOMS, roundPts, parsePtsInput, calcStaffPoints, calcStaffPointsFromDailyProd, calcDailyStaffPoints, validateKasirCheckout, sumDenomCounts, calcCashAudit, isBackdropOutsideClick, withTimeout, resolveInitialAuth, resolveLoginBranchSelection, staffDisplayName, calcStaffPerformance, getNavSubTabs, evalPromoBonus, calcPromo, bottleWeightOf, calcBibitMlFromWeight, parseImportDecimal, parseImportPrice, parseProductImportRows, calcStaffOwnSummary, filterStaffOwnSales, formatThousandDots, parseFormattedNumber, APPROVAL_OPS, OP_LABELS, requiresAdminApproval, filterNotificationsForUser } = { ..._logicFallback, ..._logic };
+const { DENOMS, roundPts, parsePtsInput, calcStaffPoints, calcStaffPointsFromDailyProd, calcDailyStaffPoints, validateKasirCheckout, sumDenomCounts, calcCashAudit, isBackdropOutsideClick, withTimeout, resolveInitialAuth, resolveLoginBranchSelection, staffDisplayName, calcStaffPerformance, getNavSubTabs, evalPromoBonus, calcPromo, bottleWeightOf, calcBibitMlFromWeight, parseImportDecimal, parseImportPrice, parseProductImportRows, calcStaffOwnSummary, filterStaffOwnSales, formatThousandDots, parseFormattedNumber, APPROVAL_OPS, OP_LABELS, requiresAdminApproval, calcNotifStockDelta, filterNotificationsForUser } = { ..._logicFallback, ..._logic };
 
 const app = initializeApp(firebaseConfig), db = getFirestore(app), auth = getAuth(app);
 
@@ -1230,20 +1251,38 @@ function toast(m) {
   clearTimeout(toastTimeout); toastTimeout = setTimeout(() => t.classList.remove("show"), 3200);
 }
 // Tutup popup dengan animasi (slide/fade), lalu benar-benar ditutup
+let _dlgLockScrollY = null;
+function syncDlgScrollLock() {
+  const anyOpen = !!document.querySelector("dialog[open]");
+  if (anyOpen && _dlgLockScrollY === null) {
+    _dlgLockScrollY = window.scrollY || document.documentElement.scrollTop || 0;
+    document.documentElement.classList.add("dlg-open");
+    document.body.classList.add("dlg-open");
+    document.body.style.top = (-_dlgLockScrollY) + "px";
+  } else if (!anyOpen && _dlgLockScrollY !== null) {
+    const restoreY = _dlgLockScrollY;
+    _dlgLockScrollY = null;
+    document.documentElement.classList.remove("dlg-open");
+    document.body.classList.remove("dlg-open");
+    document.body.style.top = "";
+    window.scrollTo(0, restoreY);
+  }
+}
 const _dlgClose = HTMLDialogElement.prototype.close;
 HTMLDialogElement.prototype.close = function (rv) {
   const dl = this;
   if (!dl.open || dl.classList.contains("closing")) return;
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return _dlgClose.call(dl, rv);
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) { _dlgClose.call(dl, rv); syncDlgScrollLock(); return; }
   dl.classList.add("closing");
   let done = false;
-  const fin = () => { if (done) return; done = true; clearTimeout(dl._ct); dl.classList.remove("closing"); if (dl.open) _dlgClose.call(dl, rv); };
+  const fin = () => { if (done) return; done = true; clearTimeout(dl._ct); dl.classList.remove("closing"); if (dl.open) _dlgClose.call(dl, rv); syncDlgScrollLock(); };
   dl.addEventListener("animationend", e => { if (e.target === dl) fin(); }, { once: true });
   dl._ct = setTimeout(fin, 300);
 };
 document.addEventListener("cancel", e => { const dl = e.target; if (dl && dl.tagName === "DIALOG") { e.preventDefault(); dl.close(); } }, true);
 ["dlg", "dlg2"].forEach(id => {
   const dl = $("#" + id);
+  dl.addEventListener("close", syncDlgScrollLock);
   let bdDown = false;
   dl.addEventListener("pointerdown", e => {
     if (e.target !== dl) { bdDown = false; return; }
@@ -1259,7 +1298,7 @@ function animView() { const v = $("#view"); if (!v) return; v.classList.remove("
 function modal(html, wide = false, id = "dlg") {
   const dl = $("#" + id);
   if (dl.open) { clearTimeout(dl._ct); dl.classList.remove("closing"); _dlgClose.call(dl); }
-  dl.className = wide ? "wide" : ""; dl.innerHTML = html; dl.showModal(); dlgLayer(id, dl); return dl;
+  dl.className = wide ? "wide" : ""; dl.innerHTML = html; dl.showModal(); syncDlgScrollLock(); dlgLayer(id, dl); return dl;
 }
 function customConfirm(msg, onYes) {
   modal(`<h3 style="margin-top:0">Konfirmasi</h3>
@@ -1313,7 +1352,8 @@ const S = {
   staffQ: "", spQ: "", roleQ: "",
   perf: { range: "bulan", from: "", to: "", q: "", daily: null },
   nameMap: {}, pSort: { k: "name", d: 1 }, reward: null,
-  stk: { sub: "produk", pBr: "Semua", view: "hist", from: "", to: "", br: "Semua", prod: "", type: "", kat: "", logs: null, q: "", cat: "Semua", sel: new Set(), ft: "in" },
+  stk: { sub: "produk", pBr: "Semua", sortDir: 0, view: "hist", from: "", to: "", br: "Semua", prod: "", type: "", kat: "", logs: null, q: "", cat: "Semua", sel: new Set(), ft: "in" },
+  branchHist: { bk: "", sales: null, q: "" },
   cashMap: {}, cash: { from: "", to: "", br: "Semua", type: "", kat: "", q: "", logs: null, ft: "in" },
   cashAudit: { bk: "", real: "", counts: {}, note: "" },
   notif: { status: "all", kind: "all", q: "", reqMap: {}, logMap: {}, pushedIds: new Set(), seenAt: 0 }
@@ -1525,6 +1565,7 @@ function subscribeBranchesCash() {
       S.cashMap[b.key] = snap.exists() ? snap.data() : { cash: 0 };
       if (S.tab === "cash" && !isViewBusy()) vCash();
       else if (S.tab === "cash_audit") updCashAudit();
+      else if (S.tab === "laporan" && S.lapTab !== "riwayat" && !isViewBusy()) renderLapSummaryBody();
     }, () => {}));
   });
   subscribeBranchesNotifs();
@@ -1940,7 +1981,7 @@ function receiptText(s, t = S.receipt) {
   while (out.length && out[out.length - 1] === "") out.pop();
   return out.join("\n");
 }
-function showNota(s, canVoid = false, canEdit = false) {
+function showNota(s, canVoid = false, canEdit = false, dlgId = "dlg") {
   S.cur = s;
   modal(`<div class="rc-box">${receiptHTML(s)}</div>
     <div style="margin-top:20px; display:flex; flex-direction:column; gap:8px">
@@ -1949,7 +1990,7 @@ function showNota(s, canVoid = false, canEdit = false) {
       ${canEdit ? `<button class="btn" data-editsale="${esc(s.id)}" style="width:100%">Edit Transaksi</button>` : ""}
       ${canVoid ? `<button class="btn del" data-void="${esc(s.id)}" style="width:100%">Batalkan Transaksi</button>` : ""}
       <button class="btn" data-close="1" style="width:100%">Tutup</button>
-    </div>`);
+    </div>`, false, dlgId);
 }
 function sendWA(s) {
   let ph = (s.member && s.member.phone || "").replace(/\D/g, "");
@@ -3310,9 +3351,104 @@ function reportCalc() {
     const k = b.kasir[x.by] || (b.kasir[x.by] = { by: x.by, name: kasirName(x), rev: 0, qty: 0, count: 0 });
     k.rev += rev; k.qty += qty; k.count += count;
   });
-  const branches = Object.values(per).map(b => ({ ...b, kasir: Object.values(b.kasir).filter(k => k.rev || k.count || k.qty).sort((a, c) => c.rev - a.rev) }));
+  const [rf, rt] = getRange(S.all ? S.vRange : "hari");
+  const fKey = dkey(rf), tKey = dkey(rt), todayKey = dkey(Date.now()), includesToday = sod(Date.now()) >= rf && sod(Date.now()) < rt;
+  Object.values(per).forEach(b => {
+    const activeMap = (S.cashMap[b.bk] && S.cashMap[b.bk].activeStaff) || {};
+    Object.values(activeMap).forEach(st => {
+      if (!st || !st.by || st.role === "admin") return;
+      if (S.fKasir !== "Semua" && S.fKasir !== st.by) return;
+      const inRange = (st.active === true && includesToday) || (st.day && st.day >= fKey && st.day < tKey);
+      if (!inRange) return;
+      if (!b.kasir[st.by]) {
+        b.kasir[st.by] = { by: st.by, name: S.nameMap[st.by] || st.name || st.by, rev: 0, qty: 0, count: 0, loggedIn: true };
+      } else {
+        b.kasir[st.by].loggedIn = true;
+      }
+    });
+    if (S.me && !S.admin && S.me.bk === b.bk && includesToday && (S.fKasir === "Semua" || S.fKasir === S.me.username)) {
+      if (!b.kasir[S.me.username]) {
+        b.kasir[S.me.username] = { by: S.me.username, name: staffDisplayName(S.me, S.me.username), rev: 0, qty: 0, count: 0, loggedIn: true };
+      } else {
+        b.kasir[S.me.username].loggedIn = true;
+      }
+    }
+  });
+  const branches = Object.values(per).map(b => ({
+    ...b,
+    kasir: Object.values(b.kasir)
+      .filter(k => k.rev || k.count || k.qty || k.loggedIn)
+      .sort((a, c) => (c.rev - a.rev) || String(a.name || "").localeCompare(String(c.name || "")))
+  }));
   const total = branches.reduce((a, b) => ({ rev: a.rev + b.rev, qty: a.qty + b.qty, count: a.count + b.count }), { rev: 0, qty: 0, count: 0 });
   return { docs, itemFilter, branches, total };
+}
+function renderBranchHistBody() {
+  const wrap = $("#bh-body"), sumEl = $("#bh-sum");
+  if (!wrap) return;
+  const bh = S.branchHist;
+  if (!bh.sales) { wrap.innerHTML = `<tr><td colspan="6" class="empty">Memuat transaksi…</td></tr>`; if (sumEl) sumEl.textContent = ""; return; }
+  const q = (bh.q || "").trim().toLowerCase();
+  const list = bh.sales.filter(s => {
+    if (!q) return true;
+    return String(s.id || "").toLowerCase().includes(q)
+      || kasirName(s).toLowerCase().includes(q)
+      || (s.member && ((s.member.name || "").toLowerCase().includes(q) || (s.member.phone || "").toLowerCase().includes(q)))
+      || String(s.method || "").toLowerCase().includes(q)
+      || (Array.isArray(s.items) && s.items.some(i => String(i.name || "").toLowerCase().includes(q)));
+  });
+  const tot = list.reduce((a, x) => a + (+x.total || 0), 0);
+  if (sumEl) sumEl.textContent = `${list.length} transaksi · Total ${rp(tot)}${bh.sales.length >= 300 ? " (maks. 300 terbaru)" : ""}`;
+  wrap.innerHTML = list.length ? list.map(s => `
+    <tr data-brsale="${esc(s.id)}" style="cursor:pointer">
+      <td><div style="font-size:13px">${new Date(s.ts).toLocaleString("id-ID")}</div></td>
+      <td><b>${esc(s.id)}</b>${Array.isArray(s.items) && s.items.some(i => i.note) ? ' <span class="tag bad">stok minus</span>' : ""}</td>
+      <td>${esc(kasirName(s))}</td>
+      <td>${s.member ? esc(s.member.name) : "-"}</td>
+      <td><span class="tag" style="background:var(--panel); border:1px solid var(--line)">${esc(s.method)}</span></td>
+      <td class="n"><b>${rp(s.total)}</b></td>
+    </tr>`).join("") : `<tr><td colspan="6" class="empty">Belum ada transaksi pada periode & filter ini.</td></tr>`;
+}
+async function openBranchSalesModal(bk) {
+  if (!bk) return;
+  S.branchHist = { bk, sales: null, q: "" };
+  const [f, t] = getRange(S.all ? S.vRange : "hari");
+  modal(`
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; margin-bottom:10px">
+      <div>
+        <h2 style="margin:0">Transaksi ${esc(brName(bk))}</h2>
+        <div style="color:var(--mute); font-size:13px; margin-top:2px">Periode: ${esc(rangeLabel())}</div>
+      </div>
+    </div>
+    <div class="form-group" style="margin-bottom:10px"><input type="search" id="bh-q" placeholder="Cari invoice, kasir, customer, atau produk..." value=""></div>
+    <div id="bh-sum" style="color:var(--mute); font-size:13px; margin-bottom:8px"></div>
+    <div class="wrap" style="max-height:52vh; overflow-y:auto">
+      <table><thead><tr><th>Waktu</th><th>Invoice</th><th>Kasir</th><th>Customer</th><th>Metode</th><th class="n">Total</th></tr></thead><tbody id="bh-body"></tbody></table>
+    </div>
+    <p style="font-size:12px; color:var(--mute); margin:10px 0 0; text-align:center">Klik baris transaksi untuk melihat nota.</p>
+    <div class="dlg-actions"><button class="btn" data-close="1">Tutup</button></div>`, true, "dlg");
+  renderBranchHistBody();
+  try {
+    const snap = await getDocs(query(collection(db, "branches", bk, "sales"), where("ts", ">=", ts(f)), where("ts", "<", ts(t)), orderBy("ts", "desc"), limit(300)));
+    let rows = snap.docs.map(d => ({ ...d.data(), id: d.id, ts: d.data().ts.toMillis() })).sort((a, b) => b.ts - a.ts);
+    if (!S.all) rows = rows.filter(x => x.by === S.me.username);
+    else if (S.fKasir !== "Semua") rows = rows.filter(x => x.by === S.fKasir);
+    if (S.fCat !== "Semua" || S.fProd) {
+      const pq = (S.fProd || "").trim().toLowerCase();
+      rows = rows.filter(x => Array.isArray(x.items) && x.items.some(i => (S.fCat === "Semua" || i.c === S.fCat) && (!pq || String(i.name || "").toLowerCase().includes(pq))));
+    }
+    rows.forEach(x => { S.salesMap[x.id] = x; if (x.byName) S.nameMap[x.by] = x.byName; });
+    if (S.branchHist.bk === bk) {
+      S.branchHist.sales = rows;
+      renderBranchHistBody();
+    }
+  } catch (e) {
+    if (S.branchHist.bk === bk) {
+      S.branchHist.sales = [];
+      renderBranchHistBody();
+    }
+    toast("Gagal memuat transaksi cabang: " + errMsg(e));
+  }
 }
 function renderLapSummaryBody() {
   const el = $("#lap-summary-body"); if (!el) return;
@@ -3332,7 +3468,7 @@ function renderLapSummaryBody() {
         <div class="stat"><span>Produk Terjual</span><b>${mine.qty}</b></div>
       </div>
       <div class="bgrid one">
-        <div class="bcard">
+        <div class="bcard clickable" data-branch-hist="${esc(S.me.bk)}" role="button" tabindex="0">
           <div class="row" style="padding:0"><b style="font-size:16px">${esc(myName)}</b><b style="font-size:18px">${rp(mine.rev)}</b></div>
           <div style="color:var(--mute); font-size:13px">${esc(S.me.branch)} · Hari ini · ${mine.itemFilter ? "" : mine.count + " transaksi · "}${mine.qty} produk terjual</div>
           ${mine.itemFilter ? "" : `<div class="hr"></div>
@@ -3342,6 +3478,7 @@ function renderLapSummaryBody() {
             ${mine.transfer > 0 ? `<div class="row" style="padding:0"><span>Transfer</span><b>${rp(mine.transfer)}</b></div>` : ""}
             ${mine.other > 0 ? `<div class="row" style="padding:0"><span>Lainnya</span><b>${rp(mine.other)}</b></div>` : ""}
           </div>`}
+          <div style="color:var(--mute); font-size:12px; font-weight:700; margin-top:10px; text-align:right">Lihat riwayat transaksi ›</div>
         </div>
       </div>`;
     return;
@@ -3351,14 +3488,14 @@ function renderLapSummaryBody() {
     <div class="stat"><span>Pendapatan ${R.itemFilter ? "Kotor" : "Bersih"}</span><b>${rp(r.rev)}</b></div>
     <div class="stat"><span>Total Transaksi</span><b>${R.itemFilter ? "-" : r.count}</b></div>
     <div class="stat"><span>Produk Terjual</span><b>${r.qty}</b></div></div>`;
-  const card = b => `<div class="bcard">
+  const card = b => `<div class="bcard clickable" data-branch-hist="${esc(b.bk)}" role="button" tabindex="0">
     <div class="row" style="padding:0"><b style="font-size:16px">${esc(b.name)}</b><b style="font-size:18px">${rp(b.rev)}</b></div>
-    <div style="color:var(--mute); font-size:13px">${R.itemFilter ? "" : b.count + " transaksi · "}${b.qty} produk terjual</div>
+    <div class="row" style="padding:0; color:var(--mute); font-size:13px"><span>${R.itemFilter ? "" : b.count + " transaksi · "}${b.qty} produk terjual</span><span style="font-size:12px; font-weight:700">Lihat transaksi ›</span></div>
     <div class="hr"></div>
     <div style="font-size:13px; font-weight:700; color:var(--mute); margin-bottom:4px">Omset Kasir</div>
     ${b.kasir.length ? b.kasir.map(k => `<div style="padding:8px 0">
       <div class="row" style="padding:0"><div><b>${esc(k.name)}</b><div style="color:var(--mute); font-size:12px">${R.itemFilter ? "" : k.count + " transaksi · "}${k.qty} produk</div></div><b>${rp(k.rev)}</b></div>
-      <div class="bar"><i style="width:${b.rev > 0 ? Math.max(2, Math.min(100, Math.round(k.rev / b.rev * 100))) : 0}%"></i></div></div>`).join("") : `<div class="empty" style="padding:10px">Belum ada penjualan.</div>`}
+      <div class="bar"><i style="width:${b.rev > 0 && k.rev > 0 ? Math.max(2, Math.min(100, Math.round(k.rev / b.rev * 100))) : 0}%"></i></div></div>`).join("") : `<div class="empty" style="padding:10px">Belum ada kasir aktif / penjualan.</div>`}
   </div>`;
   el.innerHTML = `
     ${multi ? `<h3 class="sec-t" style="margin-top:8px">Ringkasan Semua Cabang</h3>${stat(R.total)}` : ""}
@@ -5173,9 +5310,18 @@ function stkProdFiltered() {
 function renderStkProdBody() {
   const tb = $("#skp-body"), pg = $("#skp-pager"), th = $("#skp-stkh"); if (!tb) return;
   const brs = stkBrs(), pBr = S.all ? (S.stk.pBr && brs.some(b => b.key === S.stk.pBr) ? S.stk.pBr : "Semua") : S.me.bk;
-  if (th) th.textContent = pBr !== "Semua" && brs.length > 1 ? `Stok (${brName(pBr)})` : "Stok";
-  const list = stkProdFiltered(), { items, pager } = paginate(list, "sprod_stk");
+  const d = S.stk.sortDir || 0;
+  const brLabel = pBr !== "Semua" && brs.length > 1 ? `Stok (${brName(pBr)})` : "Stok";
+  if (th) {
+    th.innerHTML = `<button class="th-sort" data-skpsort="1" aria-label="Urutkan ${esc(brLabel)}">${esc(brLabel)}<svg class="sa" viewBox="0 0 8 12" aria-hidden="true"><path class="${d > 0 ? "on" : ""}" d="M4 0.5L7.5 5h-7z"/><path class="${d < 0 ? "on" : ""}" d="M4 11.5L0.5 7h7z"/></svg></button>`;
+  }
   const singleBr = pBr !== "Semua" ? pBr : (!S.all ? S.me.bk : (brs.length === 1 ? brs[0].key : ""));
+  const stockMetric = p => singleBr ? stockOf(p, singleBr) : brs.reduce((sum, b) => sum + stockOf(p, b.key), 0);
+  let list = stkProdFiltered();
+  if (d !== 0) {
+    list = list.slice().sort((a, b) => ((stockMetric(a) - stockMetric(b)) * d) || String(a.name || "").localeCompare(String(b.name || "")));
+  }
+  const { items, pager } = paginate(list, "sprod_stk");
   const fmtOne = (p, bk) => {
     const v = stockOf(p, bk), unit = isBibit(p) ? " ml" : "";
     return v < 0 ? `<span class="tag bad">${v}${unit}</span>` : `<b>${v}${unit}</b>`;
@@ -5341,7 +5487,7 @@ async function saveStockForm() {
   try {
     const itemsPreview = ents.map(e => {
       const bf = stockOf(e.p, bk), delta = ft === "in" ? e.qty : -e.qty;
-      return { pid: e.p.id, name: e.p.name, unit: isBibit(e.p) ? "ml" : "pcs", qty: e.qty, before: bf, after: r2(bf + delta), opType: ft };
+      return { pid: e.p.id, name: e.p.name, unit: isBibit(e.p) ? "ml" : "pcs", qty: e.qty, before: bf, after: r2(bf + delta), diff: r2(delta), opType: ft };
     });
     const totalQty = r2(ents.reduce((a, e) => a + e.qty, 0));
     const summary = `${ft === "in" ? "Stok masuk" : "Stok keluar"} ${ents.length} produk (${formatThousandDots(totalQty, { allowDecimal: true })})${note ? " · " + note : ""}`;
@@ -5739,13 +5885,25 @@ async function submitOpRequest({ bk, kind, note = "", summary = "", itemsPreview
   const notifId = "NF" + now + "-" + Math.random().toString(36).slice(2, 5);
   const batch = writeBatch(db);
   batch.set(doc(db, "branches", bk, "requests", reqId), {
-    ts: ts(now), updatedAt: ts(now), status: "pending", bk, branch: br, kind, by, byName, note, summary, itemsPreview, entries, amount, sysCash, realCash, counts
+    ts: ts(now), updatedAt: ts(now), status: "pending", pendingNotifId: notifId, bk, branch: br, kind, by, byName, note, summary, itemsPreview, entries, amount, sysCash, realCash, counts
   });
   batch.set(doc(db, "branches", bk, "notifications", notifId), {
     ts: ts(now), bk, branch: br, kind, event: "request_created", status: "pending", reqId, by, byName, actorBy: by, actorName: byName, note, summary, itemsPreview
   });
   await batch.commit();
   return reqId;
+}
+
+async function cleanupPendingReqNotifs(bk, reqId, excludeId = "") {
+  try {
+    const q = await getDocs(query(collection(db, "branches", bk, "notifications"), where("reqId", "==", reqId)));
+    const targets = q.docs.filter(d => d.id !== excludeId && d.data().status === "pending");
+    if (targets.length) {
+      const b = writeBatch(db);
+      targets.forEach(d => b.delete(d.ref));
+      await b.commit();
+    }
+  } catch (_) {}
 }
 
 async function logOpNotification({ bk, kind, event = "applied", status = "applied", reqId = "", summary = "", itemsPreview = [], note = "", reviewNote = "", by = S.me.username, byName = staffDisplayName(S.me, S.me.username), actorBy = S.me.username, actorName = staffDisplayName(S.me, S.me.username) }) {
@@ -5759,6 +5917,7 @@ async function approveOpRequest(bk, reqId) {
   if (!S.admin) return toast("Hanya admin yang bisa menyetujui permintaan");
   const by = S.me.username, byName = staffDisplayName(S.me, by);
   const now = Date.now();
+  const notifId = "NF" + now + "-" + Math.random().toString(36).slice(2, 5);
   try {
     await runTransaction(db, async tx => {
       const reqRef = doc(db, "branches", bk, "requests", reqId);
@@ -5810,7 +5969,7 @@ async function approveOpRequest(bk, reqId) {
             by: req.by || by, approvedBy: by, note: logNote, src: req.kind === "opname" ? "opname" : "approval", cat: req.kind === "opname" ? "opname" : "penyesuaian", ref: reqId
           });
         });
-        livePreview = ops.map(o => ({ pid: o.e.pid, name: o.e.pname || o.pd.name || "", unit: o.e.unit || (o.pd.gPerMl > 0 ? "ml" : "pcs"), qty: o.e.qty, before: o.before, after: o.after, opType: o.e.opType }));
+        livePreview = ops.map(o => ({ pid: o.e.pid, name: o.e.pname || o.pd.name || "", unit: o.e.unit || (o.pd.gPerMl > 0 ? "ml" : "pcs"), qty: o.e.qty, before: o.before, after: o.after, diff: r2(o.delta), opType: o.e.opType }));
       } else {
         const brSnap = await tx.get(brRef);
         const before = brSnap.exists() && typeof brSnap.data().cash === "number" ? brSnap.data().cash : 0;
@@ -5836,25 +5995,28 @@ async function approveOpRequest(bk, reqId) {
         livePreview = [{ name: (req.kind === "audit_cash" ? "Audit Cash " : "Cash ") + brLabel, unit: "Rp", amount, before, after, opType: cType }];
       }
 
+      if (req.pendingNotifId) tx.delete(doc(db, "branches", bk, "notifications", req.pendingNotifId));
       tx.update(reqRef, { status: "approved", reviewedAt: ts(now), reviewedBy: by, reviewedByName: byName, reviewNote: "", updatedAt: ts(now) });
-      const notifId = "NF" + now + "-" + Math.random().toString(36).slice(2, 5);
       tx.set(doc(db, "branches", bk, "notifications", notifId), {
         ts: ts(now), bk, branch: brLabel, kind: req.kind, event: "approved", status: "approved", reqId,
         by: req.by || "", byName: req.byName || req.by || "", actorBy: by, actorName: byName,
         summary: req.summary || "", note: req.note || "", reviewNote: "", itemsPreview: livePreview
       });
     });
+    cleanupPendingReqNotifs(bk, reqId, notifId);
     markNotifsSeen(now);
     toast("Permintaan disetujui & diterapkan");
     if (S.tab === "stok") { renderStkProdBody(); loadStock(); }
     else if (S.tab === "cash") loadCash();
     else view();
-  } catch (e) { toast("Gagal menyetujui: " + errMsg(e)); }
+    return true;
+  } catch (e) { toast("Gagal menyetujui: " + errMsg(e)); return false; }
 }
 
 async function rejectOpRequest(bk, reqId, reason = "") {
   if (!S.admin) return toast("Hanya admin yang bisa menolak permintaan");
   const by = S.me.username, byName = staffDisplayName(S.me, by), now = Date.now(), cleanReason = String(reason || "").trim();
+  const notifId = "NF" + now + "-" + Math.random().toString(36).slice(2, 5);
   try {
     await runTransaction(db, async tx => {
       const reqRef = doc(db, "branches", bk, "requests", reqId);
@@ -5862,18 +6024,20 @@ async function rejectOpRequest(bk, reqId, reason = "") {
       if (!reqSnap.exists()) throw new Error("Permintaan tidak ditemukan.");
       const req = reqSnap.data();
       if (req.status !== "pending") throw new Error("Permintaan ini sudah diproses sebelumnya.");
+      if (req.pendingNotifId) tx.delete(doc(db, "branches", bk, "notifications", req.pendingNotifId));
       tx.update(reqRef, { status: "rejected", reviewedAt: ts(now), reviewedBy: by, reviewedByName: byName, reviewNote: cleanReason, updatedAt: ts(now) });
-      const notifId = "NF" + now + "-" + Math.random().toString(36).slice(2, 5);
       tx.set(doc(db, "branches", bk, "notifications", notifId), {
         ts: ts(now), bk, branch: req.branch || brName(bk), kind: req.kind, event: "rejected", status: "rejected", reqId,
         by: req.by || "", byName: req.byName || req.by || "", actorBy: by, actorName: byName,
         summary: req.summary || "", note: req.note || "", reviewNote: cleanReason, itemsPreview: Array.isArray(req.itemsPreview) ? req.itemsPreview : []
       });
     });
+    cleanupPendingReqNotifs(bk, reqId, notifId);
     markNotifsSeen(now);
     toast("Permintaan ditolak");
     view();
-  } catch (e) { toast("Gagal menolak: " + errMsg(e)); }
+    return true;
+  } catch (e) { toast("Gagal menolak: " + errMsg(e)); return false; }
 }
 
 function openRejectDlg(bk, reqId) {
@@ -5886,16 +6050,66 @@ function openRejectDlg(bk, reqId) {
     <div class="dlg-actions"><button class="btn" data-close="1">Batal</button><button class="btn del" id="rj-go" data-rjbk="${esc(bk)}" data-rjid="${esc(reqId)}">Tolak Permintaan</button></div>`);
 }
 
-function fmtNotifItems(items = []) {
+function fmtNotifItems(items = [], { limit = 6 } = {}) {
   if (!Array.isArray(items) || !items.length) return "";
-  const shown = items.slice(0, 6).map(it => {
+  const list = Number.isFinite(limit) ? items.slice(0, limit) : items;
+  const shown = list.map(it => {
     const unit = it.unit || "";
     if (unit === "Rp") return `<div>${esc(it.name || "")}: ${rp(it.before || 0)} → <b>${rp(it.after || 0)}</b></div>`;
     const u = unit ? " " + esc(unit) : "";
-    return `<div>${esc(it.name || "")}: ${formatThousandDots(it.before || 0, { allowDecimal: unit === "ml" })}${u} → <b>${formatThousandDots(it.after || 0, { allowDecimal: unit === "ml" })}</b>${u}</div>`;
+    const delta = calcNotifStockDelta(it);
+    const absTxt = formatThousandDots(Math.abs(delta), { allowDecimal: unit === "ml" || Math.abs(delta) % 1 !== 0 });
+    const badge = delta > 0
+      ? `<span style="color:#166534; font-weight:700">Masuk +${absTxt}${u}</span>`
+      : delta < 0
+      ? `<span style="color:var(--bad); font-weight:700">Keluar -${absTxt}${u}</span>`
+      : `<span style="color:var(--mute); font-weight:700">Sesuai (0${u})</span>`;
+    return `<div>${esc(it.name || "")}: ${badge}</div>`;
   }).join("");
-  const extra = items.length > 6 ? `<div style="color:var(--mute)">+${items.length - 6} item lainnya</div>` : "";
+  const extra = Number.isFinite(limit) && items.length > limit ? `<div style="color:var(--mute)">+${items.length - limit} item lainnya (klik untuk detail)</div>` : "";
   return `<div class="notif-items">${shown}${extra}</div>`;
+}
+
+function openNotifDetailModal(item, isReq = false) {
+  if (!item) return;
+  const ST_MAP = {
+    pending: { label: "Menunggu Persetujuan", cls: "pending" },
+    approved: { label: "Disetujui", cls: "approved" },
+    applied: { label: "Oleh Admin", cls: "applied" },
+    rejected: { label: "Ditolak", cls: "rejected" }
+  };
+  const st = ST_MAP[item.status] || { label: item.status || "-", cls: "" };
+  const label = OP_LABELS[item.kind] || item.kind || "Notifikasi";
+  const br = item.branch || brName(item.bk);
+  const reqObj = item.status === "pending" && item.reqId ? (S.notif.reqMap[item.bk] || []).find(r => r.id === item.reqId && r.status === "pending") : (isReq && item.status === "pending" ? item : null);
+  const canAct = !!(S.admin && reqObj);
+  const approver = item.reviewedByName || item.actorName || item.reviewedBy || item.actorBy || "";
+  const noteTxt = item.note || "";
+  const revTxt = item.reviewNote || "";
+
+  modal(`
+    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap; margin-bottom:10px">
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap">
+        <span class="tag">${esc(label)}</span>
+        <span class="notif-st ${st.cls}">${esc(st.label)}</span>
+      </div>
+      <span style="color:var(--mute); font-size:12.5px">${fmtDT(item.ts)}</span>
+    </div>
+    <h2 style="margin:0 0 8px">${esc(br)}</h2>
+    <div style="display:grid; gap:6px; font-size:13.5px; background:var(--soft); border:1px solid var(--line); border-radius:10px; padding:12px; margin-bottom:12px">
+      <div class="row" style="padding:0"><span style="color:var(--mute)">Diajukan oleh</span><b>${esc(item.byName || item.by || "-")}</b></div>
+      ${approver && item.status !== "pending" ? `<div class="row" style="padding:0"><span style="color:var(--mute)">${item.status === "rejected" ? "Ditolak oleh" : item.status === "approved" ? "Disetujui oleh" : "Dilakukan oleh"}</span><b>${esc(approver)}</b></div>` : ""}
+      ${item.reviewedAt ? `<div class="row" style="padding:0"><span style="color:var(--mute)">Waktu proses</span><span>${fmtDT(item.reviewedAt && item.reviewedAt.toMillis ? item.reviewedAt.toMillis() : item.reviewedAt)}</span></div>` : ""}
+    </div>
+    ${item.summary ? `<div style="font-size:14px; font-weight:600; margin-bottom:10px">${esc(item.summary)}</div>` : ""}
+    ${noteTxt ? `<div style="font-size:13px; color:var(--mute); margin-bottom:10px">Catatan: <b style="color:var(--ink)">${esc(noteTxt)}</b></div>` : ""}
+    ${revTxt ? `<div style="font-size:13px; color:var(--bad); background:#fef2f2; border:1px solid #fecaca; border-radius:8px; padding:8px 10px; margin-bottom:10px">Alasan penolakan: <b>${esc(revTxt)}</b></div>` : ""}
+    <div style="font-size:13px; font-weight:700; color:var(--mute); margin-bottom:6px">Rincian Perubahan</div>
+    ${fmtNotifItems(item.itemsPreview, { limit: Infinity }) || `<div style="font-size:13px; color:var(--mute)">Tidak ada rincian item tambahan.</div>`}
+    <div class="dlg-actions">
+      ${canAct ? `<button class="btn del" data-reqno="${esc(reqObj.bk + "|" + reqObj.id)}">Tolak</button><button class="btn pri" data-reqok="${esc(reqObj.bk + "|" + reqObj.id)}">Setujui</button>` : ""}
+      <button class="btn" data-close="1">Tutup</button>
+    </div>`, true, "dlg");
 }
 
 function renderNotifList() {
@@ -5921,7 +6135,7 @@ function renderNotifList() {
           : n.status === "applied"
           ? `Diubah oleh ${esc(n.actorName || n.byName || n.by || "Admin")}`
           : `Diajukan oleh ${esc(n.byName || n.by)}${n.actorName ? ` · ${n.status === "rejected" ? "Ditolak" : "Disetujui"} oleh ${esc(n.actorName)}` : ""}`;
-        return `<div class="notif-card ${st.cls}${unread ? " unread" : ""}">
+        return `<div class="notif-card ${st.cls}${unread ? " unread" : ""} clickable" data-nfdetail="${esc(n.id)}" role="button" tabindex="0">
           <div class="notif-top">
             <div class="notif-title">${unread ? `<span class="notif-new" title="Belum dibaca"></span>` : ""}<span class="tag">${esc(label)}</span><b>${esc(n.branch || brName(n.bk))}</b><span class="notif-st ${st.cls}">${st.label}</span></div>
             <span class="notif-meta">${fmtDT(n.ts)}</span>
@@ -5971,7 +6185,7 @@ function vNotifikasi() {
       ${S.admin ? `
         <h3 class="sec-t" style="margin-top:4px">Menunggu Persetujuan Admin (${pend.length})</h3>
         ${pend.length ? `<div class="notif-list" style="margin-bottom:22px">${pend.map(r => `
-          <div class="notif-card st-pending">
+          <div class="notif-card st-pending clickable" data-reqdetail="${esc(r.bk + "|" + r.id)}" role="button" tabindex="0">
             <div class="notif-top">
               <div class="notif-title"><span class="tag">${esc(OP_LABELS[r.kind] || r.kind)}</span><b>${esc(r.branch || brName(r.bk))}</b><span class="notif-st st-pending">Menunggu</span></div>
               <span class="notif-meta">${fmtDT(r.ts)}</span>
@@ -6059,20 +6273,46 @@ function initBack() {
 function initPwaLock() {
   const isPWA = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
   let ptrY = 0;
-  const canScrollUp = el => {
+  const topOpenDlg = () => {
+    const d2 = $("#dlg2"); if (d2 && d2.open) return d2;
+    const d1 = $("#dlg"); if (d1 && d1.open) return d1;
+    return null;
+  };
+  const findScrollableIn = (target, boundEl, dy) => {
+    let el = target;
     while (el && el !== document.documentElement) {
-      if (el.scrollHeight > el.clientHeight && /(auto|scroll)/.test(getComputedStyle(el).overflowY) && el.scrollTop > 0) return true;
+      if (boundEl && !boundEl.contains(el)) break;
+      if (el.scrollHeight > el.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(el).overflowY)) {
+        if (dy > 0 && el.scrollTop > 0) return el;
+        if (dy < 0 && el.scrollTop + el.clientHeight < el.scrollHeight - 1) return el;
+        if (dy === 0) return el;
+      }
+      if (el === boundEl) break;
       el = el.parentElement;
     }
-    return false;
+    return null;
   };
+  const canScrollUp = el => !!findScrollableIn(el, null, 1);
   document.addEventListener("touchstart", e => {
     if (e.touches.length > 1) { if (e.cancelable) e.preventDefault(); return; }
     if (e.touches.length === 1) ptrY = e.touches[0].clientY;
   }, { passive: false });
   document.addEventListener("touchmove", e => {
     if (e.touches.length > 1) { if (e.cancelable) e.preventDefault(); return; }
-    if (e.touches.length === 1 && !e.target.closest(".rc-drag")) {
+    if (e.touches.length !== 1) return;
+    const openDlg = topOpenDlg();
+    if (openDlg) {
+      if (!openDlg.contains(e.target) || e.target === openDlg) {
+        if (e.cancelable) e.preventDefault();
+        return;
+      }
+      const dy = e.touches[0].clientY - ptrY;
+      if (Math.abs(dy) > 0 && !findScrollableIn(e.target, openDlg, dy)) {
+        if (e.cancelable) e.preventDefault();
+      }
+      return;
+    }
+    if (!e.target.closest(".rc-drag")) {
       const dy = e.touches[0].clientY - ptrY;
       if (dy > 0 && (window.scrollY || document.documentElement.scrollTop || 0) <= 0 && !canScrollUp(e.target)) {
         if (e.cancelable) e.preventDefault();
@@ -6083,7 +6323,18 @@ function initPwaLock() {
     document.addEventListener(ev, e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
   });
   document.addEventListener("wheel", e => {
-    if (isPWA() && (e.ctrlKey || e.metaKey) && e.cancelable) e.preventDefault();
+    if (isPWA() && (e.ctrlKey || e.metaKey) && e.cancelable) { e.preventDefault(); return; }
+    const openDlg = topOpenDlg();
+    if (openDlg) {
+      if (!openDlg.contains(e.target) || e.target === openDlg) {
+        if (e.cancelable) e.preventDefault();
+        return;
+      }
+      const dy = -e.deltaY;
+      if (dy !== 0 && !findScrollableIn(e.target, openDlg, dy)) {
+        if (e.cancelable) e.preventDefault();
+      }
+    }
   }, { passive: false });
   document.addEventListener("keydown", e => {
     if (isPWA() && (e.ctrlKey || e.metaKey) && ["+", "-", "=", "_", "0"].includes(e.key)) e.preventDefault();
@@ -6097,7 +6348,24 @@ initPwaLock();
 document.addEventListener("click", e => {
   if (S.navOpen && isFloatingNav() && !e.target.closest("#nav")) { S.navOpen = ""; nav(); }
   const t = e.target.closest("button, tr");
-  if (!t) return;
+  if (!t) {
+    const brCard = e.target.closest("[data-branch-hist]");
+    if (brCard) { openBranchSalesModal(brCard.dataset.branchHist); return; }
+    const reqCard = e.target.closest("[data-reqdetail]");
+    if (reqCard) {
+      const [bk, rid] = reqCard.dataset.reqdetail.split("|");
+      const req = (S.notif.reqMap[bk] || []).find(r => r.id === rid);
+      if (req) openNotifDetailModal(req, true);
+      return;
+    }
+    const nfCard = e.target.closest("[data-nfdetail]");
+    if (nfCard) {
+      const n = allNotifsList().find(x => x.id === nfCard.dataset.nfdetail);
+      if (n) openNotifDetailModal(n, false);
+      return;
+    }
+    return;
+  }
   const d = t.dataset;
 
   if (t.id === "side-tg") toggleSide();
@@ -6110,6 +6378,7 @@ document.addEventListener("click", e => {
   }
   else if (d.prodtab) { S.prodTab = d.prodtab; view(); }
   else if (d.skpcat) { S.stk.cat = d.skpcat; S.pg.sprod_stk = 1; vStok(); }
+  else if (d.skpsort) { S.stk.sortDir = S.stk.sortDir === 0 ? 1 : S.stk.sortDir === 1 ? -1 : 0; S.pg.sprod_stk = 1; renderStkProdBody(); }
   else if (d.perfref) loadStaffPerf();
   else if (d.perfexp) exportStaffPerforma();
   else if (d.openrange) openRangePop();
@@ -6185,7 +6454,7 @@ document.addEventListener("click", e => {
   else if (d.reqok) {
     const [bk, rid] = d.reqok.split("|");
     t.disabled = true;
-    approveOpRequest(bk, rid).finally(() => { if (t.isConnected) t.disabled = false; });
+    approveOpRequest(bk, rid).then(ok => { if (ok && $("#dlg").open) $("#dlg").close(); }).finally(() => { if (t.isConnected) t.disabled = false; });
   }
   else if (d.reqno) {
     const [bk, rid] = d.reqno.split("|");
@@ -6194,7 +6463,7 @@ document.addEventListener("click", e => {
   else if (t.id === "rj-go") {
     const bk = d.rjbk, rid = d.rjid, reason = $("#rj-reason") ? $("#rj-reason").value : "";
     t.disabled = true;
-    rejectOpRequest(bk, rid, reason).then(() => { if ($("#dlg").open) $("#dlg").close(); }).finally(() => { if (t.isConnected) t.disabled = false; });
+    rejectOpRequest(bk, rid, reason).then(ok => { if (ok && $("#dlg").open) $("#dlg").close(); }).finally(() => { if (t.isConnected) t.disabled = false; });
   }
   else if (d.void) voidSale(d.void);
   else if (d.close) { const dl = t.closest("dialog"); if (dl) dl.close(); }
@@ -6294,6 +6563,7 @@ document.addEventListener("click", e => {
   else if (t.id === "rc-reset") { S.receipt = { ...DEF_RECEIPT }; rSetStruk(); toast("Dikembalikan ke default (klik Simpan untuk menerapkan)"); }
 
   // Nota & cabang login
+  else if (d.brsale) { const s = S.salesMap[d.brsale]; if (s) showNota(s, false, false, "dlg2"); }
   else if (d.shownota) { const s = S.salesMap[d.shownota]; if (s) showNota(s, can("riwayat_batal") && isRiwayat(), S.admin && isRiwayat()); }
   else if (d.wa) sendWA(S.cur);
   else if (d.print) printNota(S.cur);
@@ -6340,6 +6610,7 @@ document.addEventListener("input", e => {
     const rEl = $("#ca-real"); if (rEl) rEl.value = formattedTot;
     updCashAudit();
   }
+  else if (id === "bh-q") { S.branchHist.q = el.value; renderBranchHistBody(); }
   else if (id === "nf-q") { S.notif.q = el.value; S.pg.notif = 1; renderNotifList(); }
   else if (id === "q") { S.q = el.value; renderGrid(); }
   else if (el.classList.contains("promo-sel")) { S.promo = el.value || null; renderCart(); renderPay(); }
@@ -6549,7 +6820,25 @@ function showBranchPicker(me, list, fullOpt = null) {
       </div>
     </div>`;
 }
+const safeStaffKey = u => String(u || "").replace(/[^a-zA-Z0-9_-]/g, "_");
 async function doLogout() {
+  if (S.me && S.me.bk && S.me.username && S.me.role !== "admin") {
+    await Promise.race([
+      setDoc(doc(db, "branches", S.me.bk), {
+        activeStaff: {
+          [safeStaffKey(S.me.username)]: {
+            by: S.me.username,
+            name: staffDisplayName(S.me, S.me.username),
+            role: S.me.role || "",
+            day: dkey(Date.now()),
+            active: false,
+            logoutAt: ts(Date.now())
+          }
+        }
+      }, { merge: true }).catch(() => {}),
+      new Promise(r => setTimeout(r, 500))
+    ]);
+  }
   unsubscribers.forEach(u => u());
   branchUnsubs.forEach(u => u()); branchUnsubs = [];
   notifUnsubs.forEach(u => u()); notifUnsubs = [];
@@ -6575,6 +6864,21 @@ async function startApp(me, br) {
     S.fBranch = (S.all || isFull) ? "Semua" : br.name;
     const reqTab = new URLSearchParams(location.search).get("tab");
     S.tab = reqTab === "notifikasi" && allowedTabs().some(x => x[0] === "notifikasi") ? "notifikasi" : homeTab();
+
+    if (!isFull && br.key && me.username && me.role !== "admin") {
+      setDoc(doc(db, "branches", br.key), {
+        activeStaff: {
+          [safeStaffKey(me.username)]: {
+            by: me.username,
+            name: nm || me.username,
+            role: me.role || "",
+            day: dkey(Date.now()),
+            loginAt: ts(Date.now()),
+            active: true
+          }
+        }
+      }, { merge: true }).catch(() => {});
+    }
 
     $("#who-name").textContent = nm; $("#who-name").title = nm;
     $("#who-br").textContent = S.me.branch; $("#who-br").title = S.me.branch;

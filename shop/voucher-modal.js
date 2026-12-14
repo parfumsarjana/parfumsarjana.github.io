@@ -23,13 +23,32 @@ export function createVoucherModal({
   let codeInput = '';
   let message = '';
   let checking = false;
+  let closeTimer = null;
 
   const close = () => {
-    root.classList.add('hidden');
-    setPopupLayerOpen('voucher-modal', false);
+    if (root.classList.contains('hidden')) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      clearTimeout(closeTimer);
+      root.classList.remove('closing', 'no-enter');
+      root.classList.add('hidden');
+      setPopupLayerOpen('voucher-modal', false);
+      return;
+    }
+    if (root.classList.contains('closing')) return;
+    root.classList.remove('no-enter');
+    root.classList.add('closing');
+    clearTimeout(closeTimer);
+    closeTimer = setTimeout(() => {
+      root.classList.remove('closing', 'no-enter');
+      root.classList.add('hidden');
+      setPopupLayerOpen('voucher-modal', false);
+    }, 170);
   };
 
   const render = () => {
+    if (!root.classList.contains('hidden') && root.firstElementChild) {
+      root.classList.add('no-enter');
+    }
     const subtotal = Number(getSubtotal() || 0);
     const vouchers = (getVouchers() || []).filter((v) => v.active);
     const shippingVouchers = vouchers.filter((v) => v.type === 'shipping');
@@ -192,8 +211,10 @@ export function createVoucherModal({
 
   return {
     open() {
+      clearTimeout(closeTimer);
       message = '';
-      root.classList.remove('hidden');
+      root.classList.remove('hidden', 'closing', 'no-enter');
+      root.innerHTML = '';
       setPopupLayerOpen('voucher-modal', true, close);
       render();
     },

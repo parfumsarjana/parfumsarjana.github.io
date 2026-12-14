@@ -45,7 +45,11 @@ let detailQty = 1;
 let activeImgIdx = 0;
 let expandedDesc = false;
 let actionPopupMode = null; // 'variant' | 'cart' | 'buy' | null
+let closingActionPopup = false;
+let actionCloseTimer = null;
 let showReviewsModal = false;
+let closingReviewsModal = false;
+let reviewsCloseTimer = null;
 
 let cartItems = Array.isArray(getStoredJson(CART_STORAGE_KEY, []))
   ? getStoredJson(CART_STORAGE_KEY, [])
@@ -395,7 +399,57 @@ function renderVariantSelectorsHtml(prod, variants, activeVariant, tiers, select
   `;
 }
 
+function closeActionPopup(immediate = false) {
+  if (!actionPopupMode) return;
+  if (immediate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    clearTimeout(actionCloseTimer);
+    closingActionPopup = false;
+    actionPopupMode = null;
+    render();
+    return;
+  }
+  if (closingActionPopup) return;
+  closingActionPopup = true;
+  const backdrop = rootEl.querySelector('#pdp-action-backdrop');
+  if (backdrop) {
+    backdrop.classList.remove('no-enter');
+    backdrop.classList.add('closing');
+  }
+  clearTimeout(actionCloseTimer);
+  actionCloseTimer = setTimeout(() => {
+    closingActionPopup = false;
+    actionPopupMode = null;
+    render();
+  }, 170);
+}
+
+function closeReviewsModal(immediate = false) {
+  if (!showReviewsModal) return;
+  if (immediate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    clearTimeout(reviewsCloseTimer);
+    closingReviewsModal = false;
+    showReviewsModal = false;
+    render();
+    return;
+  }
+  if (closingReviewsModal) return;
+  closingReviewsModal = true;
+  const backdrop = rootEl.querySelector('#pdp-reviews-backdrop');
+  if (backdrop) {
+    backdrop.classList.remove('no-enter');
+    backdrop.classList.add('closing');
+  }
+  clearTimeout(reviewsCloseTimer);
+  reviewsCloseTimer = setTimeout(() => {
+    closingReviewsModal = false;
+    showReviewsModal = false;
+    render();
+  }, 170);
+}
+
 function render() {
+  const wasActionOpen = Boolean(rootEl.querySelector('#pdp-action-backdrop'));
+  const wasReviewsOpen = Boolean(rootEl.querySelector('#pdp-reviews-backdrop'));
   if (!hasDbResponse && !product) {
     rootEl.innerHTML = `
       <div class="pdp-grid" aria-busy="true" aria-label="Memuat produk">
@@ -560,6 +614,18 @@ function render() {
           </h2>
         </section>
 
+        <section class="pdp-block" style="padding-top:2px;padding-bottom:2px">
+          <div style="padding:12px 0;border-bottom:1px solid var(--hairline);display:flex;align-items:center;gap:10px;font-size:13px">
+            <span style="color:var(--accent-teal);display:inline-flex">${icon('truck', 16)}</span>
+            <span style="color:var(--accent-teal-dark);font-weight:500">${esc(cfg.shippingEstimate || '1-3 Hari')}</span>
+            ${cfg.locationLabel ? `<span style="color:var(--muted)">· Dikirim dari ${esc(cfg.locationLabel)}</span>` : ''}
+          </div>
+          <div style="padding:12px 0;display:flex;align-items:center;gap:10px;font-size:13px;color:#334155">
+            <span style="color:var(--accent-red);display:inline-flex">${icon('shieldCheck', 16)}</span>
+            <span>100% Original · Garansi Kualitas Parfum Sarjana</span>
+          </div>
+        </section>
+
         ${!isSingleMode && (tiers.length > 0 || variants.length > 1) ? `
           <section class="pdp-block pdp-mobile-quick-variants">
             <button type="button" data-open-variant-popup style="width:100%;border:0;background:transparent;padding:0;display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;text-align:left">
@@ -608,18 +674,6 @@ function render() {
             <button type="button" id="pdp-desktop-buy" class="btn btn-black" style="padding:12px;font-size:13px" ${outOfStock ? 'disabled' : ''}>
               <span>${hasVouchers || hasActiveDiscount ? 'Beli Dengan Voucher' : 'Beli Sekarang'}</span>
             </button>
-          </div>
-        </section>
-
-        <section class="pdp-block" style="padding-top:2px;padding-bottom:2px">
-          <div style="padding:12px 0;border-bottom:1px solid var(--hairline);display:flex;align-items:center;gap:10px;font-size:13px">
-            <span style="color:var(--accent-teal);display:inline-flex">${icon('truck', 16)}</span>
-            <span style="color:var(--accent-teal-dark);font-weight:500">${esc(cfg.shippingEstimate || '1-3 Hari')}</span>
-            ${cfg.locationLabel ? `<span style="color:var(--muted)">· Dikirim dari ${esc(cfg.locationLabel)}</span>` : ''}
-          </div>
-          <div style="padding:12px 0;display:flex;align-items:center;gap:10px;font-size:13px;color:#334155">
-            <span style="color:var(--accent-red);display:inline-flex">${icon('shieldCheck', 16)}</span>
-            <span>100% Original · Garansi Kualitas Parfum Sarjana</span>
           </div>
         </section>
 
@@ -695,7 +749,7 @@ function render() {
     </div>
 
     ${actionPopupMode ? `
-      <div id="pdp-action-backdrop" class="overlay z60">
+      <div id="pdp-action-backdrop" class="overlay z60${closingActionPopup ? ' closing' : wasActionOpen ? ' no-enter' : ''}">
         <div class="sheet" id="pdp-action-sheet">
           <div style="padding:16px;display:flex;gap:14px;align-items:flex-start;position:relative">
             <div style="width:92px;height:92px;border-radius:8px;overflow:hidden;border:1px solid var(--border);flex-shrink:0">
@@ -743,7 +797,7 @@ function render() {
       </div>` : ''}
 
     ${showReviewsModal ? `
-      <div id="pdp-reviews-backdrop" class="overlay z60">
+      <div id="pdp-reviews-backdrop" class="overlay z60${closingReviewsModal ? ' closing' : wasReviewsOpen ? ' no-enter' : ''}">
         <div class="sheet" id="pdp-reviews-sheet">
           <div class="sheet-header">
             <div style="display:flex;align-items:center;gap:8px">
@@ -814,6 +868,8 @@ function bindEvents(images, variants, activeVariant, selectedValues, outOfStock)
   const reviewsBtn = rootEl.querySelector('#pdp-open-reviews');
   if (reviewsBtn) {
     reviewsBtn.onclick = () => {
+      clearTimeout(reviewsCloseTimer);
+      closingReviewsModal = false;
       showReviewsModal = true;
       render();
     };
@@ -903,6 +959,8 @@ function bindEvents(images, variants, activeVariant, selectedValues, outOfStock)
     }
     const target = variants.find((v) => v.id === selectedVariantId) || variants[0];
     detailQty = clampQty(minOrderQty, product, target);
+    clearTimeout(actionCloseTimer);
+    closingActionPopup = false;
     actionPopupMode = mode;
     render();
   };
@@ -916,26 +974,18 @@ function bindEvents(images, variants, activeVariant, selectedValues, outOfStock)
   });
 
   setPopupLayerOpen('pdp-action', Boolean(actionPopupMode), () => {
-    actionPopupMode = null;
-    render();
+    closeActionPopup();
   });
   setPopupLayerOpen('pdp-reviews', Boolean(showReviewsModal), () => {
-    showReviewsModal = false;
-    render();
+    closeReviewsModal();
   });
 
   if (actionPopupMode) {
     const backdrop = rootEl.querySelector('#pdp-action-backdrop');
     backdrop.onclick = (e) => {
-      if (e.target === backdrop) {
-        actionPopupMode = null;
-        render();
-      }
+      if (e.target === backdrop) closeActionPopup();
     };
-    rootEl.querySelector('#pdp-action-close').onclick = () => {
-      actionPopupMode = null;
-      render();
-    };
+    rootEl.querySelector('#pdp-action-close').onclick = () => closeActionPopup();
     const confirmBtn = rootEl.querySelector('#pdp-confirm-action');
     if (confirmBtn) {
       confirmBtn.onclick = () => {
@@ -967,26 +1017,18 @@ function bindEvents(images, variants, activeVariant, selectedValues, outOfStock)
   if (showReviewsModal) {
     const revBack = rootEl.querySelector('#pdp-reviews-backdrop');
     revBack.onclick = (e) => {
-      if (e.target === revBack) {
-        showReviewsModal = false;
-        render();
-      }
+      if (e.target === revBack) closeReviewsModal();
     };
-    rootEl.querySelector('#pdp-reviews-close').onclick = () => {
-      showReviewsModal = false;
-      render();
-    };
+    rootEl.querySelector('#pdp-reviews-close').onclick = () => closeReviewsModal();
   }
 }
 
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     if (showReviewsModal) {
-      showReviewsModal = false;
-      render();
+      closeReviewsModal();
     } else if (actionPopupMode) {
-      actionPopupMode = null;
-      render();
+      closeActionPopup();
     }
   }
 });
